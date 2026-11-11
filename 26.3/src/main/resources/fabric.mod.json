@@ -22,7 +22,8 @@
 		]
 	},
 	"mixins": [
-		"village-quest.mixins.json"
+		"village-quest.mixins.json",
+		"village-quest.timbertales.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=0.19.5",

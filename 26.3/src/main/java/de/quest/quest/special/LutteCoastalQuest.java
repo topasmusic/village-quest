@@ -58,6 +58,21 @@ public final class LutteCoastalQuest {
         if(index==null || index.state!=state){if(index!=null)VERIFIED.remove(world.getServer());index=new SignalIndex(state);INDEX.put(world.getServer(),index);}return index;
     }
     public static void prime(ServerLevel world) {index(world);}
+
+    public static boolean hasBuiltSignalBase(ServerLevel world, BlockPos position) {
+        if (world.dimension() != Level.OVERWORLD) return false;
+        var index = index(world);
+        for (var signal : index.blocks.getOrDefault(position, Set.of())) {
+            if (!signal.base().equals(position)) continue;
+            var data = index.state.getPlayersView().get(signal.player());
+            if (data == null) continue;
+            var progress = new FriendsQuestProgress(data);
+            if (progress.active("lutte") && progress.stage("lutte") == 1
+                    && progress.number(part(signal.signal(), 0)) == 1) return true;
+        }
+        return false;
+    }
+
     public static void finished(ServerLevel world,UUID player) {
         var index=INDEX.get(world.getServer());if(index!=null)index.remove(player);
         var proofs=VERIFIED.get(world.getServer());if(proofs!=null)proofs.removeIf(c->c.player().equals(player));

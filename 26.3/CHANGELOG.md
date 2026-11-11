@@ -1,3 +1,18 @@
+## 2.6.6-unreleased.4 — Timber Tales integration
+
+- Timber Tales felling now records terrain edits for Village Quest's site selection. Lutté's active signal bases stay intact during automatic felling and can still be broken by hand.
+- Village Quest checks protected quest blocks before Timber Tales can act. Breaking a partially cut log by itself counts toward **Fuel for the Workshop** once Minecraft confirms the break.
+- If a falling tree injures a protected villager or caravan member, the reputation system can identify who felled it.
+
+## 2.6.6-unreleased.3 — Timber Tales compatibility
+
+- **Fuel for the Workshop** counts logs from trees you fell with Timber Tales 1.1.3.
+
+## 2.6.6-unreleased.2 — Move the quest tracker and updated statistics notice
+
+- In **Journal → Quests**, select **Move tracker** and drag the preview with the left mouse button. **Save** applies the position and returns to the game. **Reset** previews the default top-left position. **Cancel** or Esc discards your changes.
+- Updated the optional statistics notice for 2.6.6. The private archive is planned for the stable release.
+
 ## 2.6.5 Stable — Living Kingdoms
 
 - **Making amends:** Submit aid and let recovery progress while the desk is open in singleplayer.

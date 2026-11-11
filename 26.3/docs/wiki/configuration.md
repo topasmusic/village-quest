@@ -80,6 +80,13 @@ prove failed dialogue delivery.
 
 Valid HUD positions are `TOP_LEFT`, `TOP_RIGHT`, `BOTTOM_LEFT`, and `BOTTOM_RIGHT`. Scale values accept `0.65` through `1.75`; opacity and sound volume use `0.0` through `1.0` except minimap opacity, whose safe minimum is `0.2`.
 
+Starting with 2.6.6, open **Journal → Quests → Move tracker** to drag the tracker
+with the left mouse button. **Save** applies the local position and returns to
+the game. **Reset** previews the default top-left corner, and **Cancel** or Esc
+discards edits. The position adapts to changes in the window and GUI scale.
+The chat commands `/vq questtracker left` and `/vq questtracker right` return
+the tracker to a corner on the selected side.
+
 The first shared tracker preference is copied to the player's saved tracker state once. Afterwards the `.` key, `/vq questtracker`, and the Journal all control that same authoritative state. The `,` key toggles the minimap. Both bindings appear under `Village Quest` in Minecraft Controls.
 
 ## Persistent Terrain Cache

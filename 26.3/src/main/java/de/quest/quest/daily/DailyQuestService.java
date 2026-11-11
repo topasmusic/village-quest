@@ -1607,6 +1607,24 @@ public final class DailyQuestService {
         WeeklyQuestService.onBlockBreak(world, player, pos, state);
     }
 
+    /** Captures the accepted daily so a queued tree cannot advance a replacement quest. */
+    public static java.util.function.IntConsumer captureWoodcuttingProgress(ServerLevel world, ServerPlayer player) {
+        UUID playerId = player.getUUID();
+        if (!(activeDefinition(world, playerId) instanceof de.quest.content.daily.WoodcuttingDailyQuest quest)) {
+            return null;
+        }
+        PlayerQuestData accepted = data(world, playerId);
+        long revision = accepted.dailyAcceptanceRevision();
+        ActiveQuestSlot slot = activeQuestSlot(world, playerId);
+        return count -> {
+            if (world.getServer().getPlayerList().getPlayer(playerId) == player && player.level() == world
+                    && data(world, playerId) == accepted && accepted.dailyAcceptanceRevision() == revision
+                    && activeQuestSlot(world, playerId) == slot) {
+                withTargetProfile(accepted, slot, () -> quest.onLogsChopped(world, player, count));
+            }
+        };
+    }
+
     public static void onEntityUse(ServerLevel world, ServerPlayer player, net.minecraft.world.entity.Entity entity, ItemStack inHand) {
         DailyQuestDefinition definition = activeDefinition(world, player.getUUID());
         if (definition != null) {

@@ -1,9 +1,11 @@
 package de.quest.reputation;
 
+import de.quest.compat.TimberTalesFelling;
 import de.quest.village.VillageLifeState.VillageKey;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.item.PrimedTnt;
@@ -124,7 +126,11 @@ public final class ReputationDamageAdapter {
         if (source == null) return null;
         // The current causing entity takes priority; never use an entity's stale lastHurtByPlayer.
         Entity cause = source.getEntity();
-        return playerOwner(cause != null ? cause : source.getDirectEntity(), 0);
+        UUID owner = playerOwner(cause != null ? cause : source.getDirectEntity(), 0);
+        if (owner == null && source.is(DamageTypes.FALLING_BLOCK)) {
+            return TimberTalesFelling.impactCutter(source.getDirectEntity());
+        }
+        return owner;
     }
     private static UUID playerOwner(Entity entity, int depth) {
         if (entity == null || depth > 4) return null;

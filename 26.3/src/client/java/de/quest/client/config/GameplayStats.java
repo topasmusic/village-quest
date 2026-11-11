@@ -26,9 +26,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 
-/** Optional official HTTPS statistics; consent version 2 is separate from local testing. */
+/** Optional official HTTPS statistics; public consent v3 is separate from local testing. */
 public final class GameplayStats {
     private static final boolean LOCAL_MODE = Boolean.getBoolean("villagequest.stats.local");
+    private static final String ADULT_CONSENT = LOCAL_MODE ? "yes-v2-adult" : "yes-v3-adult";
     private static final boolean AVAILABLE = true;
     private static final String COLLECTOR = "https://village-quest-stats.damp-bread-3f6b.workers.dev";
     private static String minecraftLine;
@@ -74,7 +75,7 @@ public final class GameplayStats {
     public static void init() {
         if (!AVAILABLE) return;
         Path config = FabricLoader.getInstance().getConfigDir();
-        String suffix = LOCAL_MODE ? "local-v2" : "public-v2";
+        String suffix = LOCAL_MODE ? "local-v2" : "public-v3";
         choiceFile = config.resolve("village-quest-stats-choice-" + suffix + ".txt");
         pendingFile = config.resolve("village-quest-stats-pending-" + suffix + ".json");
         stateFile = config.resolve("village-quest-stats-measurements-" + suffix + ".json");
@@ -88,7 +89,7 @@ public final class GameplayStats {
         try {
             String value = Files.readString(choiceFile);
             prompted = true;
-            enabled = value.equals("yes-v2-adult");
+            enabled = value.equals(ADULT_CONSENT);
         } catch (IOException ignored) {
             // Missing or unreadable consent always defaults to off.
         }
@@ -185,7 +186,7 @@ public final class GameplayStats {
         if (!AVAILABLE) return false;
         if (share == enabled) return true;
         if (share) {
-            if (!saveChoice("yes-v2-adult")) return false;
+            if (!saveChoice(ADULT_CONSENT)) return false;
             int generation = ++consentGeneration;
             WORKER.execute(() -> workerGeneration = generation);
             enabled = true;

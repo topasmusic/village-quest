@@ -70,33 +70,30 @@ public final class WoodcuttingDailyQuest implements DailyQuestDefinition {
 
     @Override
     public void onBlockBreak(ServerLevel world, ServerPlayer player, BlockPos pos, BlockState state) {
-        if (!DailyQuestService.isTrackingQuest(world, player.getUUID(), type())) return;
         if (state.is(BlockTags.LOGS)) {
-            incrementProgress(world, player, DailyQuestKeys.WOOD_PROGRESS, DailyQuestService.woodTarget());
-
+            onLogsChopped(world, player, 1);
         }
+    }
+
+    public void onLogsChopped(ServerLevel world, ServerPlayer player, int count) {
+        if (count <= 0 || !DailyQuestService.isTrackingQuest(world, player.getUUID(), type())) return;
+        incrementProgress(world, player, DailyQuestKeys.WOOD_PROGRESS, DailyQuestService.woodTarget(), count);
     }
 
     @Override
     public void onTrackedItemPickup(ServerLevel world, ServerPlayer player, ItemStack stack, int count) {
         if (count <= 0 || stack == null || !stack.is(Items.COAL)
                 || !DailyQuestService.isTrackingQuest(world, player.getUUID(), type())) return;
-        int current = DailyQuestService.getQuestInt(world, player.getUUID(), DailyQuestKeys.COAL_PROGRESS);
-        int target = DailyQuestService.coalTarget();
-        if (current >= target) return;
-        DailyQuestService.setQuestInt(world, player.getUUID(), DailyQuestKeys.COAL_PROGRESS,
-                (int) Math.min(target, (long) current + count));
-        DailyQuestService.completeIfEligible(world, player);
-        DailyQuestService.sendCurrentProgressActionbar(world, player);
+        incrementProgress(world, player, DailyQuestKeys.COAL_PROGRESS, DailyQuestService.coalTarget(), count);
     }
 
-    private void incrementProgress(ServerLevel world, ServerPlayer player, String key, int target) {
+    private void incrementProgress(ServerLevel world, ServerPlayer player, String key, int target, int count) {
         UUID playerId = player.getUUID();
         int current = DailyQuestService.getQuestInt(world, playerId, key);
         if (current >= target) {
             return;
         }
-        DailyQuestService.setQuestInt(world, playerId, key, Math.min(target, current + 1));
+        DailyQuestService.setQuestInt(world, playerId, key, (int) Math.min(target, (long) current + count));
         DailyQuestService.completeIfEligible(world, player);
         DailyQuestService.sendCurrentProgressActionbar(world, player);
     }

@@ -20,7 +20,7 @@ final class GameplayStatsPrivacyTest {
         try {
             assertFalse(GameplayStats.enabled());
             assertTrue(GameplayStats.choose(true));drain();
-            assertEquals("yes-v2-adult",Files.readString(dir.resolve("choice")));
+            assertEquals("yes-v3-adult",Files.readString(dir.resolve("choice")));
             call("record",new Class<?>[]{String.class},"quest.completed.daily_honey");
             call("record",new Class<?>[]{String.class},"quest.started.player_alice");
             call("flush",new Class<?>[]{});drain();

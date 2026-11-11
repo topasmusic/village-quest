@@ -37,8 +37,35 @@ final class QuestTrackerConfigTest {
         Path path=directory.resolve("client.properties");Files.writeString(path,"quest_tracker_position=TOP_LEFT\n");
         var config=VillageQuestClientConfig.load(path);
         Path blocked=directory.resolve("blocked");Files.createDirectory(blocked);Files.writeString(blocked.resolve("keep"),"data");
-        assertThrows(java.io.IOException.class,()->config.saveQuestTrackerPosition(blocked,VillageQuestClientConfig.HudPosition.TOP_RIGHT));
+        var placement = new VillageQuestClientConfig.TrackerPlacement(0.4, 0.7);
+        assertThrows(java.io.IOException.class, () -> config.saveTrackerPlacement(
+                blocked, VillageQuestClientConfig.HudPosition.TOP_RIGHT, placement));
         assertEquals(VillageQuestClientConfig.HudPosition.TOP_LEFT,config.questTrackerPosition());
+        assertNull(config.trackerPlacement());
         assertEquals("data",Files.readString(blocked.resolve("keep")));
+    }
+
+    @Test void draggedPositionSurvivesReloadAndResetRemovesBothCoordinates() throws Exception {
+        Path path = directory.resolve("client.properties");
+        Files.writeString(path, "quest_tracker_position=BOTTOM_RIGHT\nprivate_extra=keep\n");
+        var config = VillageQuestClientConfig.load(path);
+        var placement = new VillageQuestClientConfig.TrackerPlacement(0.33, 0.75);
+        config.saveTrackerPlacement(path, config.questTrackerPosition(), placement);
+        var reloaded = VillageQuestClientConfig.load(path);
+        assertEquals(placement, reloaded.trackerPlacement());
+        reloaded.saveTrackerPlacement(path, VillageQuestClientConfig.HudPosition.TOP_LEFT, null);
+        assertNull(VillageQuestClientConfig.load(path).trackerPlacement());
+        assertTrue(Files.readString(path).contains("private_extra=keep"));
+    }
+
+    @Test void malformedOrIncompleteCoordinatesFallBackToLegacyCorner() throws Exception {
+        Path path = directory.resolve("client.properties");
+        for (String coordinates : new String[]{"quest_tracker_x=0.2\n", "quest_tracker_x=NaN\nquest_tracker_y=0.5\n",
+                "quest_tracker_x=0.2\nquest_tracker_y=1.1\n"}) {
+            Files.writeString(path, "quest_tracker_position=BOTTOM_LEFT\n" + coordinates);
+            var config = VillageQuestClientConfig.load(path);
+            assertNull(config.trackerPlacement());
+            assertEquals(VillageQuestClientConfig.HudPosition.BOTTOM_LEFT, config.questTrackerPosition());
+        }
     }
 }

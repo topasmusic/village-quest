@@ -2,6 +2,9 @@ package de.quest.client.hud;
 
 import de.quest.VillageQuest;
 import de.quest.client.config.VillageQuestClientConfig;
+import de.quest.client.config.VillageQuestClientConfig.HudPosition;
+import de.quest.client.config.VillageQuestClientConfig.TrackerPlacement;
+import de.quest.client.screen.QuestTrackerPlacementScreen;
 import de.quest.client.config.QuestTrackerFocus;
 import de.quest.network.Payloads;
 import de.quest.client.ui.VillageUiTheme;
@@ -44,7 +47,7 @@ public final class QuestTrackerHud {
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.BOSS_BAR,
                 HUD_LAYER_ID,
-                (extractor, tickCounter) -> render(new GuiGraphics(extractor), tickCounter)
+                (extractor, tickCounter) -> render(new GuiGraphics(extractor))
         );
     }
 
@@ -74,18 +77,28 @@ public final class QuestTrackerHud {
         return new Page<>(List.copyOf(shown), page + 1, count, count>1 ? capacity : shown.size());
     }
 
-    private static void render(GuiGraphics drawContext, net.minecraft.client.DeltaTracker tickCounter) {
+    private static void render(GuiGraphics drawContext) {
         TrackerState tracker = state;
         if (!tracker.enabled() || tracker.entries().isEmpty()) {
             return;
         }
 
         Minecraft client = Minecraft.getInstance();
-        if (client.gui.hud.isHidden() || client.player == null) {
+        if (client.gui.hud.isHidden() || client.player == null || client.gui.screen() instanceof QuestTrackerPlacementScreen) {
             return;
         }
+        var config = VillageQuestClientConfig.get();
+        renderPanel(drawContext, tracker, config.questTrackerPosition(), config.trackerPlacement(), false);
+    }
 
-        Font renderer = client.font;
+    public static PanelBounds renderPlacementPreview(GuiGraphics drawContext, HudPosition corner,
+                                                      TrackerPlacement placement) {
+        return renderPanel(drawContext, state, corner, placement, true);
+    }
+
+    private static PanelBounds renderPanel(GuiGraphics drawContext, TrackerState tracker,
+                                           HudPosition corner, TrackerPlacement placement, boolean preview) {
+        Font renderer = Minecraft.getInstance().font;
         VillageQuestClientConfig config = VillageQuestClientConfig.get();
         float scale = config.questTrackerScale();
         int logicalWidth = Math.max(1, (int) Math.floor(drawContext.guiWidth() / scale));
@@ -101,6 +114,12 @@ public final class QuestTrackerHud {
             boolean chosen=pinned && entry.id().equals(focus.quest());
             if(pinned && focus.onlyPinned() && !chosen) continue;
             addSection(chosen?pinnedLines:renderLines,renderer,entry.title(),List.of(entry.shortObjective()),wrapWidth);
+        }
+        if (preview && pinnedLines.isEmpty() && renderLines.isEmpty()) {
+            var example = Component.translatable("screen.village-quest.tracker.placement.preview");
+            for (String line : wrapText(renderer, example.getString(), wrapWidth)) {
+                renderLines.add(new RenderEntry(List.of(line), VillageUiTheme.INK));
+            }
         }
 
         var pinnedFlat = new ArrayList<RenderEntry>();
@@ -118,16 +137,20 @@ public final class QuestTrackerHud {
         int capacity=Math.max(2,(logicalHeight-2*margin-42)/LINE_HEIGHT);
         var visible = page(pinnedFlat, otherFlat, capacity, System.currentTimeMillis());
         int pages=visible.count();
-        int boxWidth=Math.min(logicalWidth-2*margin,maxWidth+20);
+        int boxWidth=Math.max(1, Math.min(logicalWidth-2*margin,maxWidth+20));
         int boxHeight=visible.rows()*LINE_HEIGHT+30+(pages>1?12:0);
-        int x = switch (config.questTrackerPosition()) {
-            case TOP_LEFT, BOTTOM_LEFT -> margin;
-            case TOP_RIGHT, BOTTOM_RIGHT -> logicalWidth - boxWidth - margin;
+        int travelX = Math.max(0, logicalWidth - boxWidth - 2 * margin);
+        int travelY = Math.max(0, logicalHeight - boxHeight - 2 * margin);
+        double horizontal = placement != null ? placement.x() : switch (corner) {
+            case TOP_LEFT, BOTTOM_LEFT -> 0;
+            case TOP_RIGHT, BOTTOM_RIGHT -> 1;
         };
-        int y = switch (config.questTrackerPosition()) {
-            case TOP_LEFT, TOP_RIGHT -> margin;
-            case BOTTOM_LEFT, BOTTOM_RIGHT -> logicalHeight - boxHeight - margin;
+        double vertical = placement != null ? placement.y() : switch (corner) {
+            case TOP_LEFT, TOP_RIGHT -> 0;
+            case BOTTOM_LEFT, BOTTOM_RIGHT -> 1;
         };
+        int x = margin + (int) Math.round(horizontal * travelX);
+        int y = margin + (int) Math.round(vertical * travelY);
 
         var matrices = drawContext.pose();
         matrices.pushMatrix();
@@ -145,6 +168,24 @@ public final class QuestTrackerHud {
         if(pages>1) drawContext.drawString(renderer,
                 Component.translatable("screen.village-quest.journal.page",visible.number(),pages),textX,y+boxHeight-12,transparent?VillageUiTheme.LIGHT_TEXT:VillageUiTheme.MUTED,transparent);
         matrices.popMatrix();
+        return new PanelBounds(x * scale, y * scale, boxWidth * scale, boxHeight * scale,
+                margin * scale, travelX * scale, travelY * scale);
+    }
+
+    public record PanelBounds(float x, float y, float width, float height, float margin,
+                              float travelX, float travelY) {
+        public boolean contains(double mouseX, double mouseY) {
+            return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+        }
+
+        public TrackerPlacement placementAt(double left, double top, TrackerPlacement previous) {
+            return new TrackerPlacement(fraction(left, margin, travelX, previous.x()),
+                    fraction(top, margin, travelY, previous.y()));
+        }
+
+        private static double fraction(double pixel, float margin, float travel, double previous) {
+            return travel == 0 ? previous : Math.clamp((pixel - margin) / travel, 0, 1);
+        }
     }
 
     /** Every pixel of the panel receives one alpha layer, including the header. */

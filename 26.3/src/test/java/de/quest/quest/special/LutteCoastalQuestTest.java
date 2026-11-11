@@ -28,6 +28,24 @@ final class LutteCoastalQuestTest {
   try(var states=mockStatic(QuestState.class)) {states.when(()->QuestState.get(server)).thenReturn(state);LutteCoastalQuest.invalidate(world,new BlockPos(0,66,0));}
   assertEquals(0,p.number("lutte.built.0.2"));assertEquals(0,p.number("lutte.certified.0"));assertEquals(3,p.number("lutte.signals"));assertEquals(1,p.number("lutte.built.1.2"));
  }
+ @Test void onlyAnExistingSignalLogIsProtectedFromAutomaticTreeFelling() {
+  var world=mock(ServerLevel.class);
+  var server=mock(MinecraftServer.class);
+  when(world.dimension()).thenReturn(Level.OVERWORLD);
+  when(world.getServer()).thenReturn(server);
+  var state=QuestState.TYPE.constructor().get();
+  var progress=fixture(state.getPlayerData(UUID.randomUUID()));
+  var base=new BlockPos(0,64,0);
+  try(var states=mockStatic(QuestState.class)) {
+   states.when(()->QuestState.get(server)).thenReturn(state);
+   assertTrue(LutteCoastalQuest.hasBuiltSignalBase(world,base));
+   assertFalse(LutteCoastalQuest.hasBuiltSignalBase(world,base.above()));
+   assertFalse(LutteCoastalQuest.hasBuiltSignalBase(world,base.east()));
+   LutteCoastalQuest.invalidate(world,base);
+   assertFalse(LutteCoastalQuest.hasBuiltSignalBase(world,base));
+  }
+  assertEquals(0,progress.number("lutte.built.0.0"));
+ }
  @Test void targetSeparationUsesHorizontalDistanceWithoutIntegerOverflow() {
   assertEquals(262144,LutteCoastalQuest.horizontal(new BlockPos(0,1,0),new BlockPos(512,200,0)));
   assertTrue(LutteCoastalQuest.horizontal(new BlockPos(-30000000,64,0),new BlockPos(30000000,64,0))>Integer.MAX_VALUE);

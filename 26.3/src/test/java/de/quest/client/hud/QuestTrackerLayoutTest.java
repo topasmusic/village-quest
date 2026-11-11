@@ -7,6 +7,17 @@ import net.minecraft.client.gui.Font;
 import org.junit.jupiter.api.Test;
 
 final class QuestTrackerLayoutTest {
+    @Test void draggedTrackerClampsToAvailableAreaAndPreservesAnAxisWithNoRoom() {
+        var previous = new de.quest.client.config.VillageQuestClientConfig.TrackerPlacement(0.8, 0.75);
+        var bounds = new QuestTrackerHud.PanelBounds(128, 8, 100, 60, 8, 200, 0);
+        assertTrue(bounds.contains(128, 8));
+        assertFalse(bounds.contains(228, 8));
+        assertEquals(new de.quest.client.config.VillageQuestClientConfig.TrackerPlacement(0.5, 0.75),
+                bounds.placementAt(108, 20, previous));
+        assertEquals(0, bounds.placementAt(-100, 20, previous).x());
+        assertEquals(1, bounds.placementAt(400, 20, previous).x());
+    }
+
     @Test void completedMaterialKeepsItsStatusAndColorWhenAnotherMaterialIsStillMissing() {
         var group=de.quest.quest.QuestShortObjective.current(List.of(net.minecraft.network.chat.Component.translatable(
                 "quest.village-quest.story.failing_harvest.chapter_1.progress",16,16,0,8)));

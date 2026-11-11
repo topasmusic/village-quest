@@ -55,6 +55,9 @@ public class JournalScreen extends CompatScreen {
     private static final int TAB_HEIGHT = 29;
     private static final int TAB_GAP = 3;
     private static final int CONTENT_X = 104;
+    private static final int TRACKER_MOVE_X = 247;
+    private static final int TRACKER_MOVE_Y = 44;
+    private static final int TRACKER_MOVE_WIDTH = 112;
     private static final int CONTENT_Y = 40;
     private static final int CONTENT_WIDTH = 388;
     private static final int CONTENT_TOP = 66;
@@ -1289,6 +1292,13 @@ public class JournalScreen extends CompatScreen {
         if(section==Section.OVERVIEW)return;
         if (section==Section.QUESTS) {
             var focus = de.quest.client.config.QuestTrackerFocus.current();
+            if (!UiTestTour.active()) {
+                int moveX = left + TRACKER_MOVE_X;
+                int moveY = top + TRACKER_MOVE_Y;
+                drawButton(graphics, moveX, moveY, TRACKER_MOVE_WIDTH,
+                        Component.translatable("screen.village-quest.tracker.placement.title").getString(),
+                        within(mouseX, mouseY, moveX, moveY, TRACKER_MOVE_WIDTH, BUTTON_HEIGHT));
+            }
             int x=left+365;
             drawButton(graphics,x,top+44,120,Component.translatable(
                     "screen.village-quest.tracker."+(focus.onlyPinned()?"only":"all")).getString(),
@@ -1367,6 +1377,12 @@ public class JournalScreen extends CompatScreen {
         if (section == Section.NETWORK && handleNetworkTab(mouseX, mouseY, left, top)) return true;
         if (section == Section.OVERVIEW) return handleHomeClick(mouseX,mouseY,left,top);
 
+        if (section == Section.QUESTS && !UiTestTour.active() && click.button() == InputConstants.MOUSE_BUTTON_LEFT
+                && within(mouseX, mouseY, left + TRACKER_MOVE_X, top + TRACKER_MOVE_Y, TRACKER_MOVE_WIDTH, BUTTON_HEIGHT)) {
+            minecraft.gui.setScreen(new QuestTrackerPlacementScreen(this));
+            playClick();
+            return true;
+        }
         if (section==Section.QUESTS && within(mouseX,mouseY,left+365,top+44,120,BUTTON_HEIGHT)) {
             if (!UiTestTour.active()) de.quest.client.config.QuestTrackerFocus.current().toggleOnlyPinned();
             playClick(); return true;

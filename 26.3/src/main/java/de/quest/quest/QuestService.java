@@ -3,6 +3,7 @@ package de.quest.quest;
 import de.quest.archive.GuildArchiveService;
 import de.quest.config.ClientPreferenceService;
 import de.quest.caravan.TradeRouteService;
+import de.quest.compat.TimberTalesFelling;
 import de.quest.content.story.ShadowsTradeRoadEncounterService;
 import de.quest.content.story.EmptyCaravanStoryService;
 import de.quest.content.story.ShrinesBetweenRoadsStoryArc;
@@ -25,6 +26,7 @@ import de.quest.village.GuildCornerPlacementService;
 import de.quest.guildtown.GuildTownService;
 import de.quest.guild.VillageGuildState;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
+import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -32,6 +34,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
@@ -135,22 +138,30 @@ public final class QuestService {
             return InteractionResult.PASS;
         });
 
-        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
+        // Timber Tales can perform a cut and return false from the default Fabric phase.
+        var protectionPhase = Identifier.fromNamespaceAndPath("village-quest", "block_protection");
+        PlayerBlockBreakEvents.BEFORE.addPhaseOrdering(protectionPhase, Event.DEFAULT_PHASE);
+        PlayerBlockBreakEvents.BEFORE.register(protectionPhase, (world, player, pos, state, blockEntity) -> {
             if (world instanceof ServerLevel sw && player instanceof net.minecraft.server.level.ServerPlayer sp) {
-                boolean allowed = de.quest.shrine.VillageBondService.canBreakWayshrine(sw, sp, pos, state)
+                TimberTalesFelling.cancelSingleCut(sp);
+                return de.quest.shrine.VillageBondService.canBreakWayshrine(sw, sp, pos, state)
                         && ShrinesBetweenRoadsStoryArc.canBreakActiveRuinMilestone(sw, sp, pos, state)
                         && SpecialQuestService.allowBlockBreak(sw, sp, pos);
-                if (allowed) {
-                    QuestHarvestTracker.onBlockBreakStart(sw, sp, pos, state);
-                    QuestDropTracker.onBlockBreakStart(sw, sp, pos, state, blockEntity);
-                }
-                return allowed;
+            }
+            return true;
+        });
+
+        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
+            if (world instanceof ServerLevel sw && player instanceof ServerPlayer sp) {
+                QuestHarvestTracker.onBlockBreakStart(sw, sp, pos, state);
+                QuestDropTracker.onBlockBreakStart(sw, sp, pos, state, blockEntity);
             }
             return true;
         });
 
         PlayerBlockBreakEvents.CANCELED.register((world, player, pos, state, blockEntity) -> {
             if (world instanceof ServerLevel sw && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+                TimberTalesFelling.cancelSingleCut(sp);
                 QuestHarvestTracker.onBlockBreakCanceled(sw, sp, pos);
                 QuestDropTracker.onBlockBreakCanceled(sw, sp, pos);
             }
@@ -159,9 +170,10 @@ public final class QuestService {
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
             if (world instanceof ServerLevel sw && player instanceof net.minecraft.server.level.ServerPlayer sp) {
                 QuestState.get(sw.getServer()).markTerrainModified(sw,pos);
-                DailyQuestService.onBlockBreak(sw, sp, pos, state);
-                StoryQuestService.onBlockBreak(sw, sp, pos, state);
-                SpecialQuestService.onBlockBreak(sw, sp, pos, state);
+                var questState = TimberTalesFelling.finishSingleCut(sw, sp, pos, state);
+                DailyQuestService.onBlockBreak(sw, sp, pos, questState);
+                StoryQuestService.onBlockBreak(sw, sp, pos, questState);
+                SpecialQuestService.onBlockBreak(sw, sp, pos, questState);
                 QuestHarvestTracker.onBlockBreakFinished(sw, sp, pos);
                 QuestDropTracker.onBlockBreakFinished(sw, sp, pos);
             }

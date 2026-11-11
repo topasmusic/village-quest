@@ -99174,11 +99174,11 @@
     "screen.village-quest.stats.consent": {
       "context": "screen",
       "subject": "screen.village-quest.stats.consent",
-      "note": "9 Nov 2026 .6: compact green/red consent plus optional complete notice; right-click reverses target selection. Text is a separate deliberate Send consent, 500 chars/one per UTC day, 30-day private retention, no automatic text upload or device/player identity. Native EditBox retains focus/typing at responsive scales. Dark Journal prompt border. EN/DE/ES text reviewed together; vq@topasmusic.com public contact, owner login unchanged.",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
       "translations": {
-        "en_us": "703675484f21d3e2d6754db3f1eeea3fcefad95085123ec8cf3de4de2d293c64",
-        "de_de": "6efc29387232ff0c998b193687efe464a90916e01917be15af194c574415a012",
-        "es_es": "d54e906ad6fdff350707d18f2044a2365dcc1d36dcaa1fff626ab202ca51ba36"
+        "en_us": "2b404b6c8b5bb074a1701698ca784e3cd9d64c3253f816a7a5da46d50aa226a6",
+        "de_de": "ab46e4254185e8fbe039f99e2427ecb22acf343a30a8cac7267e6b76e3a8be79",
+        "es_es": "3b70202b71ca0651cdf03f1ae339f2c8c0c1875e1068f0e7d038f0c976d14de7"
       },
       "uses": [
         {
@@ -99186,7 +99186,7 @@
           "match": "dynamic-prefix"
         }
       ],
-      "trace": "Explicit fixed answers versus separate user text Send; compact/full views."
+      "trace": "Targeted source/context review; see note and source contracts."
     },
     "screen.village-quest.stats.consent.local": {
       "context": "screen",
@@ -99877,11 +99877,11 @@
     "screen.village-quest.stats.summary.note": {
       "context": "screen",
       "subject": "screen.village-quest.stats.summary.note",
-      "note": "9 Nov 2026 .6: compact green/red consent plus optional complete notice; right-click reverses target selection. Text is a separate deliberate Send consent, 500 chars/one per UTC day, 30-day private retention, no automatic text upload or device/player identity. Native EditBox retains focus/typing at responsive scales. Dark Journal prompt border. EN/DE/ES text reviewed together; vq@topasmusic.com public contact, owner login unchanged.",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
       "translations": {
-        "en_us": "e4d439019d92c0fa752531d3c8326ea46ace0e9687e71396dd394b1e02bc1865",
-        "de_de": "ab63fac4108e66537fb6cb814d89a9a4af5ba39ce71a4f37995d8f23599ebdcc",
-        "es_es": "23fce7445a51c57914b8023d1f9fc5dd6da650a61515e2e973f77805c5b642ed"
+        "en_us": "a8c29555c36da70177ec54eaf42ac29636172e3056b7b0ce92d51fd6923a9e29",
+        "de_de": "15eea6dada030cf7ee6989c34b60ee24b586b03ed16081a00990e25f7d231e39",
+        "es_es": "c3db61d69c35ebf01a3122c86a9c45b73e7e1e1eda721499418dccfa508d2451"
       },
       "uses": [
         {
@@ -99889,7 +99889,7 @@
           "match": "dynamic-prefix"
         }
       ],
-      "trace": "Explicit fixed answers versus separate user text Send; compact/full views."
+      "trace": "Targeted source/context review; see note and source contracts."
     },
     "screen.village-quest.stats.summary.note.local": {
       "context": "screen",
@@ -100130,6 +100130,111 @@
         }
       ],
       "trace": "Explicit fixed answers versus separate user text Send; compact/full views."
+    },
+    "screen.village-quest.tracker.placement.title": {
+      "context": "screen",
+      "subject": "screen.village-quest.tracker.placement.title",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
+      "translations": {
+        "en_us": "d1c6f880e95c93952e7e6402fe1a4e3e6af1d4aca626eb73a192009a41b2470e",
+        "de_de": "de04c70cd9b065f3052e27c7154c24192f3c15140a19fe6eadfeb65017e19152",
+        "es_es": "aa13c9af3b0047fd29d838c47c3413aaf952322a680e94ede02bae5c9aeb49c9"
+      },
+      "uses": [
+        {
+          "path": "src/client/java/de/quest/client/screen/JournalScreen.java",
+          "match": "literal"
+        },
+        {
+          "path": "src/client/java/de/quest/client/screen/QuestTrackerPlacementScreen.java",
+          "match": "literal"
+        }
+      ],
+      "trace": "Targeted source/context review; see note and source contracts."
+    },
+    "screen.village-quest.tracker.placement.hint": {
+      "context": "screen",
+      "subject": "screen.village-quest.tracker.placement.hint",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
+      "translations": {
+        "en_us": "65b4ddf502e979a6abafd96507e3197dabd844e927818a11840c4559ee4977c4",
+        "de_de": "e20ca9437a0c21db43b8abaa7bd5cded70a81e72b512f2caf587034eabee1760",
+        "es_es": "a10a43badceee76af7dbc8de50c7185bb4a745895d802a901e528c0913ca9011"
+      },
+      "uses": [
+        {
+          "path": "src/client/java/de/quest/client/screen/JournalScreen.java",
+          "match": "dynamic-prefix"
+        },
+        {
+          "path": "src/client/java/de/quest/client/screen/QuestTrackerPlacementScreen.java",
+          "match": "literal"
+        }
+      ],
+      "trace": "Targeted source/context review; see note and source contracts."
+    },
+    "screen.village-quest.tracker.placement.preview": {
+      "context": "screen",
+      "subject": "screen.village-quest.tracker.placement.preview",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
+      "translations": {
+        "en_us": "129e0f195ea39320f87e22d49295b3cd127192cba818ff77ba1949836e4f034a",
+        "de_de": "93078a182daeaf2bd357cc31cb1677ad2e7d6ba6d53935d4e3009d32dd452921",
+        "es_es": "c3b324639526575314ddd7ad429a047895a2d85a676c4ca51e181cba456a7a3e"
+      },
+      "uses": [
+        {
+          "path": "src/client/java/de/quest/client/hud/QuestTrackerHud.java",
+          "match": "literal"
+        },
+        {
+          "path": "src/client/java/de/quest/client/screen/JournalScreen.java",
+          "match": "dynamic-prefix"
+        }
+      ],
+      "trace": "Targeted source/context review; see note and source contracts."
+    },
+    "screen.village-quest.tracker.placement.save": {
+      "context": "screen",
+      "subject": "screen.village-quest.tracker.placement.save",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
+      "translations": {
+        "en_us": "1509f561f2416598629b886ad7d3c05a7e221e4e0675c84bbff4ee6d9e03913d",
+        "de_de": "f6b2ff39f540eb8164628b1f1a838aea1eb673394253fa603d8935297eaaf36e",
+        "es_es": "13e51a210f45ed1b09bd6dfc2f64b834b06ed81424464750ca47a9eceb7da7ea"
+      },
+      "uses": [
+        {
+          "path": "src/client/java/de/quest/client/screen/JournalScreen.java",
+          "match": "dynamic-prefix"
+        },
+        {
+          "path": "src/client/java/de/quest/client/screen/QuestTrackerPlacementScreen.java",
+          "match": "literal"
+        }
+      ],
+      "trace": "Targeted source/context review; see note and source contracts."
+    },
+    "screen.village-quest.tracker.placement.reset": {
+      "context": "screen",
+      "subject": "screen.village-quest.tracker.placement.reset",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate.",
+      "translations": {
+        "en_us": "daee7606b339f3c339076fe2c9f372a3ff40c8ee896005d829c7481b64ca5303",
+        "de_de": "1ba0463c46e6cafa39baed6d955cc01ba0d6f615ff2846100415370e38c83442",
+        "es_es": "9b0c3e4077f88dd817f84020ddda834d9bd95a26db27f8ee197a25762cc0601e"
+      },
+      "uses": [
+        {
+          "path": "src/client/java/de/quest/client/screen/JournalScreen.java",
+          "match": "dynamic-prefix"
+        },
+        {
+          "path": "src/client/java/de/quest/client/screen/QuestTrackerPlacementScreen.java",
+          "match": "literal"
+        }
+      ],
+      "trace": "Targeted source/context review; see note and source contracts."
     }
   },
   "sources": {
@@ -100434,8 +100539,8 @@
       "note": "29.10.2026: Reviewed second offer uses QuestRuleText to retain harvest-before-craft rule; counts and hand-in logic unchanged."
     },
     "src/main/java/de/quest/content/daily/WoodcuttingDailyQuest.java": {
-      "sha256": "4d39e01ac632f8d08ee0fe23aa99cbd9bc8e6c02ac254976291e32678068de03",
-      "note": "TimeUtil gameplay days/weeks now delegate to shared persisted QuestCalendar; raw wall clock is isolated to calendar sampling, avoiding recursion. Covers all 37 former TimeUtil consumer sites including notice request day/support/economy/reputation. Woodcutting now counts verified COAL pickup quantity after acceptance, not ore break, no charcoal/player-drop credit; existing saved progress retained. EN/DE/ES objective and native coal icon match."
+      "sha256": "15919f33ccdabd1bd1d38773b1d7f9793a15ec6880da0f5ebb5d23edceb6f903",
+      "note": "Fuel for the Workshop: Timber Tales 1.1.3 credits confirmed log removals to the accepted Daily of the cutter. Native log and fresh coal conditions, target profiles, and completion text remain accurate in EN/DE/ES."
     },
     "src/main/java/de/quest/content/daily/WoolWeaverDailyQuest.java": {
       "sha256": "0d86ee4d23ca3b93a9ba4ccfdb0ab79c92116cafe6a17b316b611775c24675fc",
@@ -100578,8 +100683,8 @@
       "note": "28.10 AP7 final source review: structured material groups separate into real rows without blank objectives; numeric completion and unchanged ordinary missing-only messages verified by native regression. Optional full snapshot retains actual producer quantities; facade formatting normalized, no gameplay mutation."
     },
     "src/main/java/de/quest/data/PlayerQuestData.java": {
-      "sha256": "2cc0f94caabe8857f33760d404010d2cc9ac5f88b9a0c33b504d7afeb78d6771",
-      "note": "User-authorized intro Daily policy: shortened LIGHT rewards paid after reset, normal daily cap enforced before inventory consumption, intro reservation restored and Eight Bread/2 Silver extra. Unaccepted previews read zero counters without mutating saved quest state; EN/DE/ES cycle wording reviewed. No Trust/network codec changes."
+      "sha256": "0a95a72c4d4cf69bb48dae22a413548e008a7740e0b46fccafe2229de19039d5",
+      "note": "Fuel for the Workshop: Timber Tales 1.1.3 credits confirmed log removals to the accepted Daily of the cutter. Native log and fresh coal conditions, target profiles, and completion text remain accurate in EN/DE/ES."
     },
     "src/main/java/de/quest/data/QuestState.java": {
       "sha256": "146c7d0bed8182496a8585ececbda5cf98926ccb975eb4207d78bf5723077294",
@@ -100878,8 +100983,8 @@
       "note": "2026-10-12: Context-audit source snapshot; review affected texts whenever this source changes. This is not a whole-code approval."
     },
     "src/main/java/de/quest/quest/daily/DailyQuestService.java": {
-      "sha256": "9e48b6785431ffd7a17e61f8613129f2128e2d4d260fec922f5a9a17284a0e01",
-      "note": "9 Nov 2026 statistics v2: solo source/context review. Existing quest conditions, supplies, rewards and save authority preserved. Hooks observe actual successful transitions or explicit rejected user actions, not progress polling. Read-only opt-in snapshot sends only allowlisted content/control frames. EN/DE/ES consent describes active/session duration buckets, partial/unknown coverage, coarse FPS/difficulty/profile, locally computed return gaps and optional fixed feedback. No free text/identifiers uploaded; local hashed world scope stays local. Adult public-v2/local-v2 opt-in separate from v1, withdrawal clears pending/local measurements. Responsive consent/settings/feedback areas enlarged; actual wrap/click tests accompany this review. No Ingame/visual approval claimed."
+      "sha256": "a7dc20a1a8a25b4b9d1d555ec5a2747436f5144ee7cc753300c48a5aea5969da",
+      "note": "Fuel for the Workshop: Timber Tales 1.1.3 credits confirmed log removals to the accepted Daily of the cutter. Native log and fresh coal conditions, target profiles, and completion text remain accurate in EN/DE/ES."
     },
     "src/main/java/de/quest/quest/daily/FirstDailyChoiceService.java": {
       "sha256": "100264f4a9f4892533542056f47fba09732a91a94d7e0c10071e185c4ea30ae9",
@@ -100922,8 +101027,8 @@
       "note": "AP3 harvest: pre-event owner/generation/episode ticket; confirmed mature crop transition only in same canonical active village and confirmed area; no payout or crop consumption, BEFORE/CANCELED/AFTER and delayed right-click share one pending event."
     },
     "src/main/java/de/quest/quest/QuestService.java": {
-      "sha256": "c1099a8993f88856ef13b6b881e8a015965f815bc6a93a6f11437ae2655e8946",
-      "note": "2026-10-29 approved final audit: player-persisted 600-tick search gate, native safe bed/charged-anchor exit and bounded spawn fallback preserve 36000-tick home cooldown; Overworld player guards prevent cross-dimensional hints/triggers/target binding. Managed UUIDs are registered before Fabric load; deaths, unload and discard distinguished, no unload rewards; courier delivery stops spawning, bait approach cannot overwrite active state. Last-member reset preflight preserves unfinished contributions and earned claims. EN/DE/ES feedback states wait, destination dimension and required project completion; existing quest quantities/rewards unchanged."
+      "sha256": "d04d204b5c2bd7f399d4b2e999c52d3db50e213c771b8f91e2bc76ee91aa1dc2",
+      "note": "Timber Tales integration checks normal protection before felling, records real terrain changes, preserves Lutte signal logs, and restores the original state for confirmed single cuts. Existing EN/DE/ES objectives and rewards remain accurate."
     },
     "src/main/java/de/quest/quest/QuestSoundFeedback.java": {
       "sha256": "2f32c79e7d5ac754a13ac24c8a206402e4f044399936ddfb8aeccd447622d8e8",
@@ -101122,8 +101227,8 @@
       "note": "2026-10-12: Context-audit source snapshot; review affected texts whenever this source changes. This is not a whole-code approval."
     },
     "src/main/java/de/quest/reputation/ReputationDamageAdapter.java": {
-      "sha256": "63fe536bc7b3319149f6d72124f66856268e8df4cdc7ac09773c13d4b9ac0774",
-      "note": "21.10 source review: private refusal after second light hit, persisted 3600-tick expiry and per-generation damage identity; second warning/third assault; social factor +12/+6/0/-3/-6 with unchanged global bounds; authoritative departure plan; continuous loaded unchanged evidence fails closed on mutation, unload and station conflicts."
+      "sha256": "09619df96dc0082c9961ea6588a6107f6fd076fb18bf636c559738fbc2d370b5",
+      "note": "Confirmed Timber Tales 1.1.3 falling-block damage now carries the cutter identity into the existing accepted-damage reputation rules. Creative tracking and existing EN/DE/ES consequence text still apply."
     },
     "src/main/java/de/quest/reputation/ReputationIncidentService.java": {
       "sha256": "330cd97fa8d107cf1f2df645603f11b694a664136f5c3c2e276d3a023146b07a",
@@ -101338,12 +101443,12 @@
       "note": "Task8 targeted RED: VQ text hints still used vanilla deferred extraction with authored pointer coordinates. Queue only VQ wrapper text hints and draw common paper once after responsive transforms at physical pointer; native global inventory/item rendering untouched. Journal bookmark/fallback text hints use the same bounded paper, existing click/focus/compatibility rules retained."
     },
     "src/client/java/de/quest/client/config/VillageQuestClientConfig.java": {
-      "sha256": "d98a6e3302766dc4b00ac088d90a997ae1363cbfa75db0a6aee9f5c93e62ca98",
-      "note": "2026-10-23 journal setup reviewed end-to-end: persistent per-player 2.6 mark also gates migrating players; per-world settings inherit original file values until explicitly changed, server rechecks owner/OP, snapshot and session. Clock sampled before/after change preserves IDs. Client saves only six presentation options retaining unknown/custom properties; tracker/minimap use existing unlocks. DE/EN/ES labels and wrapped complex-option/server-lock tooltips match real modes; no grants or progression changes."
+      "sha256": "6234e08fc9945f0a65e55e5737006d82275ff81ce814f6266071c3c445f549ae",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate."
     },
     "src/client/java/de/quest/client/hud/QuestTrackerHud.java": {
-      "sha256": "847dbd210436894f3fa6e92cc860d1e6e9eb3cafc9b23750f87c8cc036cb9c61",
-      "note": "28.10 AP7: reviewed actual producer stages, independent material counters and inventory turn-in triples in EN/DE/ES. All materials retain individual count and completion, sequential actions remain separate; component grouping keeps existing codec and stable IDs, HUD wraps complete groups. No rewards, consumption, permission or save changes."
+      "sha256": "d294671dac53129d00c4e410985e2ec162c068defe0b3313fcadfa6105dc479f",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate."
     },
     "src/client/java/de/quest/client/hud/TradeRouteMinimapHud.java": {
       "sha256": "e1f6ba89f836271a0467cc0006ca1b26a7aaf96901a58502262255e34d6b2d34",
@@ -101418,8 +101523,8 @@
       "note": "Reviewed VillageRelationship exact personal dimension/anchor/canonical identity and existing bond thresholds; shared labeled standing, independent attack memory/apology freight need, disabled/read-only states. Packet IDs and both-direction exact installed version capability checked; no persistence/reward mutations. DE/EN/ES natural wording and placeholder order checked against actual consumers."
     },
     "src/client/java/de/quest/client/screen/JournalScreen.java": {
-      "sha256": "ea38848ea3a506e34c0bbbe01b3fceb61978891d33d3b6f8d78d172981597d83",
-      "note": "9 Nov 2026 .6: compact green/red consent plus optional complete notice; right-click reverses target selection. Text is a separate deliberate Send consent, 500 chars/one per UTC day, 30-day private retention, no automatic text upload or device/player identity. Native EditBox retains focus/typing at responsive scales. Dark Journal prompt border. EN/DE/ES text reviewed together; vq@topasmusic.com public contact, owner login unchanged."
+      "sha256": "e28edad1dcf6a955542fefa400d5a67260b64d1c2d4ce9edc52aa14aafda2c02",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate."
     },
     "src/client/java/de/quest/client/screen/JournalScreenData.java": {
       "sha256": "339b168b1d8afdd973159c0f63a8db1230abdee901b991c8f579135753fa7833",
@@ -102326,8 +102431,8 @@
       "note": "Friends quest integration reviewed against DESIGN and USER_PROPOSAL: native walk baselines, canonical resident contacts, personal persistent stages, actual inn guest required for acceptance/turn-in; 8 of each plant consumed; fixed 10/30/25 silver, 1.5/4/4 XP bars; S3 three 20-minute weather tonics. Lutte authored texts retain 3 biomes/3 coastal signals/Silent Forge gate, implementation still in progress. No party sharing, daily reset or questmaster hand-in. Weather item is separate, Overworld-only and retains 24000 active ticks across reload."
     },
     "src/main/java/de/quest/quest/special/LutteCoastalQuest.java": {
-      "sha256": "eb57caf1572302debaeef2feb657c134cd45db19034e0e5088dc679a8967f969",
-      "note": "27 Oct SELF restart integration: UUID/server-bound two-minute once confirmation, copied inventory/Ender/crafting/container plan with vanilla rescue and preflight; only selected data replaced, party/guild survivors kept, archive/map/seal generations advance; retained payout and cycle receipts prevent replay. Warning EN/DE/ES states irreversible scope, old anonymous-item limit, placed blocks retained and blockers. Command deliberately unregistered pending tests."
+      "sha256": "e7bc2253a4ab5b224583f9390ebb04b0cff6e0410e3e90f9bcb18dbf4323f418",
+      "note": "Timber Tales integration checks normal protection before felling, records real terrain changes, preserves Lutte signal logs, and restores the original state for confirmed single cuts. Existing EN/DE/ES objectives and rewards remain accurate."
     },
     "src/main/java/de/quest/content/item/VillageWatchSealItem.java": {
       "sha256": "024b1851ca1d5c2c0603e0e423eab734817b13cf7236ec99a30a6feb9e9100e7",
@@ -102606,8 +102711,8 @@
       "note": "2.6.4: tracked natural Chicken/Squid supply drops exclude persisted throwers; pickup preserves item identity and actual inserted count. Paper onCraftedBy uses native quantity once; existing active-story/128-block/owner/save gates and 12 supplies + 3 trades remain. Honey success hooks remain before smoke split."
     },
     "src/client/java/de/quest/client/config/GameplayStats.java": {
-      "sha256": "5343981f3546b082cb53464b4ccd10661cb57b5d6198afbce51151affcc6c372",
-      "note": "9 Nov 2026 .6: compact green/red consent plus optional complete notice; right-click reverses target selection. Text is a separate deliberate Send consent, 500 chars/one per UTC day, 30-day private retention, no automatic text upload or device/player identity. Native EditBox retains focus/typing at responsive scales. Dark Journal prompt border. EN/DE/ES text reviewed together; vq@topasmusic.com public contact, owner login unchanged."
+      "sha256": "88e8463bd0332b3821ff2c3aa325cdac4464767413d2b7cebe09cd38d2ad6ec1",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate."
     },
     "src/main/java/de/quest/network/GameplayStatsEvent.java": {
       "sha256": "fe3a22e5243f0ea5fad1405e3e0a4aa791f127b236c1d2bc71c6dac1cf7fe377",
@@ -102632,6 +102737,30 @@
     "src/main/java/de/quest/network/GameplayStatsSnapshot.java": {
       "sha256": "911d5ec4e944efee7f00ceabeb9eaab39eb51a81a06a286e96fd5811ba1d413f",
       "note": "9 Nov 2026 statistics v2: solo source/context review. Existing quest conditions, supplies, rewards and save authority preserved. Hooks observe actual successful transitions or explicit rejected user actions, not progress polling. Read-only opt-in snapshot sends only allowlisted content/control frames. EN/DE/ES consent describes active/session duration buckets, partial/unknown coverage, coarse FPS/difficulty/profile, locally computed return gaps and optional fixed feedback. No free text/identifiers uploaded; local hashed world scope stays local. Adult public-v2/local-v2 opt-in separate from v1, withdrawal clears pending/local measurements. Responsive consent/settings/feedback areas enlarged; actual wrap/click tests accompany this review. No Ingame/visual approval claimed."
+    },
+    "src/client/java/de/quest/client/screen/QuestTrackerPlacementScreen.java": {
+      "sha256": "9025f130195d1d9548c77eb3b245d901aa7736f904c5f2225048927a85a9eb9d",
+      "note": "Checked drag preview, input, local save/reset and legacy corner fallback. Public v3 requires fresh consent for anonymous monthly totals, daily 90 UTC days and text 30 UTC days. Reviewed actual Journal and consent text in EN/DE/ES; local test remains separate."
+    },
+    "src/main/java/de/quest/compat/TimberTalesFelling.java": {
+      "sha256": "278ce41560eecc72a326a3659d71201cc9283205116c9bfe3c59eb7ee3b3126d",
+      "note": "Confirmed Timber Tales 1.1.3 falling-block damage now carries the cutter identity into the existing accepted-damage reputation rules. Creative tracking and existing EN/DE/ES consequence text still apply."
+    },
+    "src/main/java/de/quest/compat/TimberTalesMixinPlugin.java": {
+      "sha256": "4bcba83887f8bfc7a5a10e74c96bce212bf640a4ec2daa6d027e030189ad507d",
+      "note": "Fuel for the Workshop: Timber Tales 1.1.3 credits confirmed log removals to the accepted Daily of the cutter. Native log and fresh coal conditions, target profiles, and completion text remain accurate in EN/DE/ES."
+    },
+    "src/main/java/de/quest/mixin/timbertales/TimberTalesEventsMixin.java": {
+      "sha256": "12353420dbd56b7eff1f4ccdef21c59c200b71c29b493b06e5db59c98c7bfcb3",
+      "note": "Timber Tales integration checks normal protection before felling, records real terrain changes, preserves Lutte signal logs, and restores the original state for confirmed single cuts. Existing EN/DE/ES objectives and rewards remain accurate."
+    },
+    "src/main/java/de/quest/mixin/timbertales/FallingTreeManagerMixin.java": {
+      "sha256": "ce616e41c179f96878eefa55ebc86e99e5f3c86aef9f7e8f1864a59349fb9439",
+      "note": "Confirmed Timber Tales 1.1.3 falling-block damage now carries the cutter identity into the existing accepted-damage reputation rules. Creative tracking and existing EN/DE/ES consequence text still apply."
+    },
+    "src/main/java/de/quest/mixin/timbertales/CutVisualManagerMixin.java": {
+      "sha256": "8633257324f06be6c38a8103b3cab8e062bbf97a66b428f1358209620e3a4067",
+      "note": "Timber Tales integration checks normal protection before felling, records real terrain changes, preserves Lutte signal logs, and restores the original state for confirmed single cuts. Existing EN/DE/ES objectives and rewards remain accurate."
     }
   }
 }

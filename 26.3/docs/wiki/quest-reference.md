@@ -64,6 +64,12 @@ from freshly mined ore. The Journal and quest tracker show your two targets.
 Supplies you already carried, charcoal, and items dropped by players do not
 advance the counters.
 
+From Village Quest 2.6.6, trees felled with Timber Tales 1.1.3 count for the
+wood objective. Logs count when the tree falls, including the trunk you cut.
+If you break an already-cut log on its own, it counts once when the block
+breaks. Timber Tales leaves built signal bases for Lutté's active quest in
+place during automatic felling. You can still break them by hand.
+
 The quest finishes automatically when both counters reach their targets. You
 keep the logs and coal. There is no workshop to visit or **Turn in** button to
 press. You can collect any pending reward separately.

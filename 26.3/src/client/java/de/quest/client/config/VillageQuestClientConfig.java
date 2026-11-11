@@ -42,6 +42,24 @@ public final class VillageQuestClientConfig {
 
     private final boolean questTrackerEnabledByDefault;
     private HudPosition questTrackerPosition;
+    private TrackerPlacement trackerPlacement;
+
+    public record TrackerPlacement(double x, double y) {
+        public TrackerPlacement {
+            if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+                throw new IllegalArgumentException("Tracker coordinates must be between zero and one");
+            }
+        }
+
+        private static TrackerPlacement load(Properties properties) {
+            try {
+                return new TrackerPlacement(Double.parseDouble(properties.getProperty("quest_tracker_x", "")),
+                        Double.parseDouble(properties.getProperty("quest_tracker_y", "")));
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+    }
     private final float questTrackerScale;
     private final float questTrackerBackgroundOpacity;
     private final boolean questAvailableChatNotifications;
@@ -156,6 +174,7 @@ public final class VillageQuestClientConfig {
 
     public boolean questTrackerEnabledByDefault() { return questTrackerEnabledByDefault; }
     public HudPosition questTrackerPosition() { return questTrackerPosition; }
+    public TrackerPlacement trackerPlacement() { return trackerPlacement; }
     public float questTrackerScale() { return questTrackerScale; }
     public float questTrackerBackgroundOpacity() { return questTrackerBackgroundOpacity; }
     public boolean questAvailableChatNotifications() { return questAvailableChatNotifications; }
@@ -215,15 +234,21 @@ public final class VillageQuestClientConfig {
                 bool(properties, "tutorial_hints", defaults.tutorialHints)
         );
         config.speechBubblesEnabled=bool(properties,"speech_bubbles_enabled",true);
+        config.trackerPlacement = TrackerPlacement.load(properties);
         return config;
     }
 
     public boolean setQuestTrackerSide(boolean right) {
-        boolean bottom=questTrackerPosition==HudPosition.BOTTOM_LEFT || questTrackerPosition==HudPosition.BOTTOM_RIGHT;
+        boolean bottom = trackerPlacement != null ? trackerPlacement.y() >= 0.5
+                : questTrackerPosition == HudPosition.BOTTOM_LEFT || questTrackerPosition == HudPosition.BOTTOM_RIGHT;
         HudPosition position=right?(bottom?HudPosition.BOTTOM_RIGHT:HudPosition.TOP_RIGHT)
                 :(bottom?HudPosition.BOTTOM_LEFT:HudPosition.TOP_LEFT);
+        return saveTrackerPlacement(position, null);
+    }
+
+    public boolean saveTrackerPlacement(HudPosition position, TrackerPlacement placement) {
         try {
-            saveQuestTrackerPosition(configPath(),position);
+            saveTrackerPlacement(configPath(), position, placement);
             return true;
         } catch(IOException exception) {
             VillageQuest.LOGGER.warn("Could not save quest tracker position",exception);
@@ -231,12 +256,20 @@ public final class VillageQuestClientConfig {
         }
     }
 
-    void saveQuestTrackerPosition(Path path,HudPosition position) throws IOException {
+    void saveTrackerPlacement(Path path, HudPosition position, TrackerPlacement placement) throws IOException {
         Properties properties=new Properties();
         if(Files.isRegularFile(path)) try(InputStream input=Files.newInputStream(path)) {properties.load(input);}
         properties.setProperty("quest_tracker_position",position.name());
+        if (placement == null) {
+            properties.remove("quest_tracker_x");
+            properties.remove("quest_tracker_y");
+        } else {
+            properties.setProperty("quest_tracker_x", Double.toString(placement.x()));
+            properties.setProperty("quest_tracker_y", Double.toString(placement.y()));
+        }
         store(path,properties);
         questTrackerPosition=position;
+        trackerPlacement=placement;
     }
 
     private static void store(Path path,Properties properties) throws IOException {

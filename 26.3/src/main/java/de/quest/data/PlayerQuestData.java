@@ -125,6 +125,7 @@ public final class PlayerQuestData {
     private long progressDay = UNSET_DAY;
     private long acceptedDay = UNSET_DAY;
     private long bonusAcceptedDay = UNSET_DAY;
+    private long dailyAcceptanceRevision;
     private long weeklyProgressCycle = UNSET_DAY;
     private long weeklyAcceptedCycle = UNSET_DAY;
     private long weeklyRewardCycle = UNSET_DAY;
@@ -657,6 +658,7 @@ public final class PlayerQuestData {
     }
 
     public void setAcceptedDay(long acceptedDay) {
+        if (this.acceptedDay != acceptedDay) dailyAcceptanceRevision++;
         this.acceptedDay = acceptedDay;
     }
 
@@ -665,7 +667,12 @@ public final class PlayerQuestData {
     }
 
     public void setBonusAcceptedDay(long bonusAcceptedDay) {
+        if (this.bonusAcceptedDay != bonusAcceptedDay) dailyAcceptanceRevision++;
         this.bonusAcceptedDay = bonusAcceptedDay;
+    }
+
+    public long dailyAcceptanceRevision() {
+        return dailyAcceptanceRevision;
     }
 
     public long getWeeklyProgressCycle() {
