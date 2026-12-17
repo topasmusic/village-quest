@@ -1,5 +1,8 @@
 # Frequently Asked Questions
 
+> **Historical guide for Village Quest 2.6.5.** For 2.7.0 installation, matching Minecraft/Fabric requirements and the complete changelog, use the [current installation guide](../../../docs/release-2.7.0/INSTALL.md) and
+> [2.7.0 changelog](../../../docs/release-2.7.0/CHANGELOG.md).
+
 **Can I continue my world?** Yes. Existing progression is retained. Back up the
 world before updating and use the same Village Quest version on client/server.
 

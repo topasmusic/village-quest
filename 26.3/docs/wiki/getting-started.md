@@ -1,5 +1,8 @@
 # Getting Started
 
+> **Historical guide for Village Quest 2.6.5.** For 2.7.0 installation, matching Minecraft/Fabric requirements and the complete changelog, use the [current installation guide](../../../docs/release-2.7.0/INSTALL.md) and
+> [2.7.0 changelog](../../../docs/release-2.7.0/CHANGELOG.md).
+
 ## Install
 
 Use Minecraft **26.3**, Java **25**, Fabric Loader **0.19.5+** and Fabric API

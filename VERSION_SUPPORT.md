@@ -2,6 +2,13 @@
 
 Village Quest uses a single-active-line development policy.
 
+## 2.7.0 — Old Ferry Road and the Forgotten Kingdom
+
+Village Quest **2.7.0** is available for Minecraft **26.4, 26.3, 26.2 and 1.21.11**.
+Minecraft 26.3 remains the reference line for content development. Use the
+[2.7.0 installation matrix](docs/release-2.7.0/INSTALL.md) for target-specific
+Fabric Loader, Fabric API and Java requirements, and choose the matching
+[GitHub release](https://github.com/topasmusic/village-quest/releases).
 ## 2.6.5 — Living Kingdoms
 
 Village Quest **2.6.5** supports Minecraft **1.21.11, 26.2 and 26.3**. It fixes the
@@ -89,7 +96,7 @@ The release contains the same intended features, fixes, documentation, and resou
 ## Current support policy
 
 - Minecraft `26.3` is the only active content-development line.
-- Minecraft `26.2` remains available as the maintenance line on Stable 2.6.5 through the explicitly authorized content port.
+- Minecraft `26.4`, `26.2` and `1.21.11` have target-native Stable 2.7.0 builds. Minecraft `26.3` remains the reference line for active content development; other lines receive only deliberately scoped maintenance releases.
 - New quests, systems, items, interfaces, balancing passes, visual redesigns, and other content updates are not automatically backported to previous lines.
 - The released `2.1.x` builds for older Minecraft versions remain available for download.
 - Older lines may receive deliberately scoped maintenance releases for confirmed bug fixes, crash prevention, save-safety fixes, severe exploits, and meaningful performance improvements.
