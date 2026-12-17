@@ -52,7 +52,7 @@ final class UiReview39Test {
             assets.when(()->KingdomUiAssets.moneyCentered(eq(g),eq(font),eq(8L),anyInt(),anyInt(),eq(70),eq(false)))
                     .thenAnswer(a->{coins.add(new Rect(a.getArgument(3),a.getArgument(4),70,13));return null;});
             String send=Component.translatable("screen.village-quest.dispatch.send").getString();
-            theme.when(()->VillageUiTheme.drawButton(eq(g),eq(font),anyInt(),anyInt(),eq(62),eq(20),eq(send),eq(true),anyBoolean(),eq(true),eq(VillageUiTheme.ButtonTone.OAK)))
+            theme.when(()->VillageUiTheme.drawButton(eq(g),eq(font),anyInt(),anyInt(),eq(62),eq(20),eq(send),eq(true),anyBoolean(),eq(false)))
                     .thenAnswer(a->{buttons.add(new Rect(a.getArgument(2),a.getArgument(3),62,20));return null;});
             screen.render(g,0,0,0);
             assertEquals(1,coins.size());assertEquals(1,buttons.size());assertFalse(coins.getFirst().overlaps(buttons.getFirst()));

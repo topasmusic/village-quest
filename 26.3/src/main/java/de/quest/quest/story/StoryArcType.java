@@ -12,7 +12,9 @@ public enum StoryArcType {
     SHRINES_BETWEEN_ROADS("shrines_between_roads", 6),
     NIGHT_BELLS("night_bells", 4),
     LIVING_KINGDOMS("living_kingdoms", 5),
-    ARTIFACT_JOURNEY("artifact_journey", 5);
+    CROWNS_AND_COMPACTS("crowns_and_compacts", 4),
+    ARTIFACT_JOURNEY("artifact_journey", 5),
+    FERRY_ROAD("ferry_road", 1);
 
     private final String id;
     private final int chapterCount;
@@ -51,7 +53,9 @@ public enum StoryArcType {
                 THE_EMPTY_CARAVAN,
                 SHRINES_BETWEEN_ROADS,
                 LIVING_KINGDOMS,
-                ARTIFACT_JOURNEY
+                CROWNS_AND_COMPACTS,
+                ARTIFACT_JOURNEY,
+                FERRY_ROAD
         );
     }
 

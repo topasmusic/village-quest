@@ -88,7 +88,7 @@ public abstract class HandledScreenMixin extends Screen {
             Minecraft client = Minecraft.getInstance();
             if (client.player != null && client.player.connection != null) {
                 InventoryJournalTutorialState.markInventoryHintSeen();
-                client.player.connection.sendCommand("vq journal open");
+                de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.JOURNAL);
                 cir.setReturnValue(true);
             }
         } catch (Throwable throwable) {

@@ -6,6 +6,8 @@ import de.quest.content.story.ShadowsTradeRoadEncounterService;
 import de.quest.data.PlayerQuestData;
 import de.quest.data.QuestState;
 import de.quest.economy.CurrencyService;
+import de.quest.reward.VanillaRewardService;
+import de.quest.shrine.OrdinaryDeliveryInventory;
 import de.quest.quest.special.RelicQuestStage;
 import de.quest.quest.special.ShardRelicQuestStage;
 import de.quest.quest.story.StoryArcType;
@@ -62,7 +64,8 @@ public final class GuildArchiveService {
         ROADWARDEN_HORN("roadwarden_horn", 8),
         WAYFARERS_SIGIL("wayfarers_sigil", 4),
         GUILD_COURIERS_SATCHEL("guild_couriers_satchel", 4),
-        VILLAGE_CHECK("village_check", 4);
+        VILLAGE_CHECK("village_check", 4),
+        MASTER_BUILDER_HAMMER("master_builder_hammer", 8);
 
         private final String id;
         private final long repeatCost;
@@ -108,6 +111,7 @@ public final class GuildArchiveService {
             case WAYFARERS_SIGIL -> ModItems.WAYFARERS_SIGIL;
             case GUILD_COURIERS_SATCHEL -> ModItems.GUILD_COURIERS_SATCHEL;
             case VILLAGE_CHECK -> ModItems.VILLAGE_CHECK;
+            case MASTER_BUILDER_HAMMER -> ModItems.storyReward(de.quest.reward.StoryReward.MASTER_BUILDER_HAMMER);
         };
     }
 
@@ -129,6 +133,7 @@ public final class GuildArchiveService {
         PlayerQuestData playerData = data(world, owner);
         int generation = Math.max(1, playerData.getTradeRouteInt(generationKey(type)));
         playerData.setTradeRouteInt(generationKey(type), generation);
+        de.quest.data.PersonalResetReceipts.record(playerData, "archive." + type.id());
         writeIssueTag(stack, owner, ownerLabel, type, generation);
         QuestState.get(world.getServer()).setDirty();
         return stack;
@@ -141,9 +146,11 @@ public final class GuildArchiveService {
         PlayerQuestData playerData = data(world, player.getUUID());
         Issue issue = readIssue(stack);
         int currentGeneration = playerData.getTradeRouteInt(generationKey(type));
+        if (type == ArchiveItem.MASTER_BUILDER_HAMMER) return isValidOwnedStack(world, player, stack, type);
         // This new tool has no pre-archive legacy copies. Creative/borrowed items cannot grant it.
         if (type == ArchiveItem.VILLAGE_CHECK && !eligible(world,player,type)) return false;
         if (issue == null && currentGeneration <= 0 && type != ArchiveItem.VILLAGE_CHECK) {
+            if (OrdinaryDeliveryInventory.blocksInventoryMutation(player)) return recoveryHeld(player);
             issueInitial(world, player, type, stack);
             return true;
         }
@@ -151,7 +158,7 @@ public final class GuildArchiveService {
                 && issue.generation == currentGeneration && currentGeneration > 0) {
             return true;
         }
-        markSuperseded(stack, type);
+        if (!OrdinaryDeliveryInventory.blocksInventoryMutation(player)) markSuperseded(stack, type);
         player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.superseded")
                 .withStyle(ChatFormatting.RED), true);
         return false;
@@ -162,6 +169,8 @@ public final class GuildArchiveService {
         if (world == null || player == null || stack == null || type == null || !stack.is(item(type))) return false;
         Issue issue = readIssue(stack);
         int currentGeneration = data(world, player.getUUID()).getTradeRouteInt(generationKey(type));
+        if (type == ArchiveItem.MASTER_BUILDER_HAMMER && issue == null)
+            return currentGeneration == 0 && de.quest.reward.StoryRewardService.ownsOriginalHammer(player, stack);
         if (type == ArchiveItem.VILLAGE_CHECK && !eligible(world,player,type)) return false;
         if (issue == null) return type != ArchiveItem.VILLAGE_CHECK && currentGeneration <= 0;
         return issue.type == type && issue.owner.equals(player.getUUID())
@@ -174,6 +183,11 @@ public final class GuildArchiveService {
         return issue!=null && issue.type==type && issue.owner.equals(owner) && generation>0 && issue.generation==generation;
     }
 
+    public static boolean wasIssued(PlayerQuestData player, ArchiveItem type) {
+        return player.getTradeRouteInt(generationKey(type)) > 0
+                || de.quest.data.PersonalResetReceipts.has(player, "archive." + type.id());
+    }
+
     /**
      * Marks recovered old serials as soon as they return to the owner's carried
      * inventory. The item remains inert authoritatively even before this visual
@@ -184,7 +198,9 @@ public final class GuildArchiveService {
         if (server == null || server.getTickCount() % CARRIED_ISSUE_REFRESH_TICKS != 0) return;
         ServerLevel world = server.overworld();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (OrdinaryDeliveryInventory.blocksInventoryMutation(player)) continue;
             refreshCarriedIssues(world, player);
+            if (server.getTickCount() % 100 == 0) ReputationService.backfillRoadwardenHorn(world, player);
         }
     }
 
@@ -229,6 +245,7 @@ public final class GuildArchiveService {
     /** Applies save migration and binds one genuine legacy copy on login. */
     public static void migrateInventoryOnJoin(ServerLevel world, ServerPlayer player) {
         if (world == null || player == null) return;
+        if (OrdinaryDeliveryInventory.blocksInventoryMutation(player)) return;
         migrateRemovedPrototypeItems(world, player);
         for (ArchiveItem type : ArchiveItem.values()) {
             boolean boundLegacy = false;
@@ -237,7 +254,8 @@ public final class GuildArchiveService {
                 if (!stack.is(item(type))) continue;
                 Issue issue = readIssue(stack);
                 int generation = data(world, player.getUUID()).getTradeRouteInt(generationKey(type));
-                if (issue == null && generation <= 0 && !boundLegacy && type != ArchiveItem.VILLAGE_CHECK) {
+                if (issue == null && generation <= 0 && !boundLegacy
+                        && type != ArchiveItem.VILLAGE_CHECK && type != ArchiveItem.MASTER_BUILDER_HAMMER) {
                     issueInitial(world, player, type, stack);
                     boundLegacy = true;
                 } else if (!isValidOwnedStack(world, player, stack, type)) {
@@ -291,6 +309,9 @@ public final class GuildArchiveService {
 
     public static boolean handleEntryAction(ServerLevel world, ServerPlayer player, String entryId) {
         if (world == null || player == null || entryId == null || !entryId.startsWith(ENTRY_PREFIX)) return false;
+        if (OrdinaryDeliveryInventory.blocksInventoryMutation(player)
+                && (!OrdinaryDeliveryInventory.recover(player)
+                    || OrdinaryDeliveryInventory.blocksInventoryMutation(player))) return recoveryHeld(player);
         String id = entryId.substring(ENTRY_PREFIX.length());
         ArchiveItem type = ArchiveItem.byId(id);
         if (type != null) return requestReissue(world, player, type);
@@ -319,7 +340,9 @@ public final class GuildArchiveService {
                         .withStyle(ChatFormatting.YELLOW);
         List<Component> description = List.of(
                 Component.translatable("screen.village-quest.guild_archive.description.1").withStyle(ChatFormatting.GRAY),
-                Component.translatable("screen.village-quest.guild_archive.description.2").withStyle(ChatFormatting.GRAY));
+                Component.translatable("screen.village-quest.guild_archive.description.2").withStyle(ChatFormatting.GRAY),
+                cost == 0 ? Component.translatable("screen.village-quest.guild_archive.status.first_free")
+                        : Component.translatable("screen.village-quest.guild_archive.description.price", CurrencyService.formatBalance(cost)));
         return new Offer(type.id, new ItemStack(item(type)).getHoverName(), status, description,
                 Component.translatable(confirming
                         ? "screen.village-quest.guild_archive.action.confirm"
@@ -334,8 +357,7 @@ public final class GuildArchiveService {
                 && !hasRawItem(player, ModItems.CARTOGRAPHERS_LENS)) {
             offers.add(buildTemporaryOffer(world, player, "cartographers_lens", ModItems.CARTOGRAPHERS_LENS));
         }
-        if (shrineStoryActive && chapter >= 1 && chapter <= 2
-                && StoryQuestService.hasStoryFlag(world, id, StoryQuestKeys.SHRINES_CORE_RECOVERED)
+        if (shrineStoryActive && hasCrackedCoreProof(data(world, id), chapter)
                 && !hasRawItem(player, ModItems.CRACKED_SHRINE_CORE)) {
             offers.add(buildTemporaryOffer(world, player, "cracked_shrine_core", ModItems.CRACKED_SHRINE_CORE));
         }
@@ -362,6 +384,12 @@ public final class GuildArchiveService {
                             ? "screen.village-quest.guild_archive.action.confirm"
                             : "screen.village-quest.guild_archive.action.restore"), true));
         }
+    }
+
+    static boolean hasCrackedCoreProof(PlayerQuestData data, int chapter) {
+        // A save with Three Hands already unlocked has completed Broken Heartstone.
+        // This recovers the entitlement in saves whose .87 cleared the original flag.
+        return chapter == 2 || chapter == 1 && data.hasStoryFlag(StoryQuestKeys.SHRINES_CORE_RECOVERED);
     }
 
     private static Offer buildTemporaryOffer(ServerLevel world, ServerPlayer player, String id, Item item) {
@@ -404,54 +432,114 @@ public final class GuildArchiveService {
                     .withStyle(ChatFormatting.RED), false);
             return false;
         }
+        if (VanillaRewardService.queuedItems(world, player).stream()
+                .anyMatch(stack -> isIssuedTo(world, player.getUUID(), stack, type))) {
+            player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.pending"), false);
+            return false;
+        }
         if (!confirm(world, player, type.id)) return false;
         int reissues = playerData.getTradeRouteInt(reissueKey(type));
         long cost = reissues == 0 ? 0L : type.repeatCost;
-        if (!CurrencyService.removeBalance(world, player.getUUID(), cost)) {
+        if (!CurrencyService.canAfford(world, player.getUUID(), cost)) {
             player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.cost_missing",
                     CurrencyService.formatBalance(cost)).withStyle(ChatFormatting.RED), false);
             return false;
         }
-        int generation = Math.max(1, playerData.getTradeRouteInt(generationKey(type)) + 1);
+        int priorGeneration = playerData.getTradeRouteInt(generationKey(type));
+        if (priorGeneration < 0 || priorGeneration == Integer.MAX_VALUE || reissues < 0 || reissues == Integer.MAX_VALUE) {
+            de.quest.VillageQuest.LOGGER.warn("Invalid archive generation/counter for {} ({})", player.getUUID(), type.id);
+            return recoveryHeld(player);
+        }
+        int generation = priorGeneration + 1;
+        ItemStack replacement = new ItemStack(item(type));
+        writeIssueTag(replacement, player.getUUID(), player.getGameProfile().name(), type, generation);
+        if (!VanillaRewardService.enqueuePurchase(world, player, List.of(replacement), cost)) {
+            player.sendSystemMessage(Component.translatable("reward.village-quest.unavailable"), false);
+            return false;
+        }
+        // The server thread publishes the debit, claim, generation and cooldown in one QuestState image.
         playerData.setTradeRouteInt(generationKey(type), generation);
         playerData.setTradeRouteInt(reissueKey(type), reissues + 1);
         playerData.setTradeRouteInt(cooldownKey(type), currentDay(world) + 1);
-        ItemStack replacement = new ItemStack(item(type));
-        writeIssueTag(replacement, player.getUUID(), player.getGameProfile().name(), type, generation);
-        giveOrDrop(player, replacement);
         QuestState.get(world.getServer()).setDirty();
-        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.reissued",
-                replacement.getHoverName()).withStyle(ChatFormatting.GREEN), false);
+        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.pending")
+                .withStyle(ChatFormatting.GREEN), false);
+        return true;
+    }
+
+    private static boolean recoveryHeld(ServerPlayer player) {
+        player.sendSystemMessage(Component.translatable("reward.village-quest.delivery_held"), false);
+        return false;
+    }
+
+    /** The first grant and its registered inventory claim are saved in the same QuestState. */
+    public static boolean queueInitial(ServerLevel world, ServerPlayer player, ArchiveItem type) {
+        ItemStack stack = new ItemStack(item(type));
+        var playerData = data(world, player.getUUID());
+        int generation = Math.max(1, playerData.getTradeRouteInt(generationKey(type)));
+        writeIssueTag(stack, player.getUUID(), player.getGameProfile().name(), type, generation);
+        if (!VanillaRewardService.queueItems(world, player, List.of(stack))) return false;
+        playerData.setTradeRouteInt(generationKey(type), generation);
+        de.quest.data.PersonalResetReceipts.record(playerData, "archive." + type.id());
+        QuestState.get(world.getServer()).setDirty();
+        VanillaRewardService.scheduleDelivery(player);
         return true;
     }
 
     private static boolean requestTemporary(ServerLevel world, ServerPlayer player, String id, Item item) {
         if (item == null || hasRawItem(player, item) || offers(world, player).stream().noneMatch(o -> o.id.equals(id))) return false;
+        if (hasPending(world,player,item)) return pendingClaim(player);
         if (!confirm(world, player, id)) return false;
-        ItemStack replacement = new ItemStack(item);
-        giveOrDrop(player, replacement);
-        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.restored",
-                replacement.getHoverName()).withStyle(ChatFormatting.GREEN), false);
-        return true;
+        return enqueueTemporary(world,player,new ItemStack(item));
     }
 
     private static boolean requestRestoredCore(ServerLevel world, ServerPlayer player) {
         if (ModItems.RESTORED_SHRINE_CORE == null || hasRawItem(player, ModItems.RESTORED_SHRINE_CORE)
                 || offers(world, player).stream().noneMatch(o -> o.id.equals("restored_shrine_core"))) return false;
+        var item=ModItems.RESTORED_SHRINE_CORE;
+        if (hasPending(world,player,item)) return pendingClaim(player);
         if (!confirm(world, player, "restored_shrine_core")) return false;
-        PlayerQuestData playerData = data(world, player.getUUID());
+        ItemStack core = new ItemStack(item);
         if (firstCoreRecovery(world, player)) {
-            playerData.setTradeRouteFlag("archive.first_core_restored", true);
-        } else if (!consumeCoreMaterials(player)) {
+            if (!enqueueTemporary(world,player,core)) return false;
+            data(world, player.getUUID()).setTradeRouteFlag("archive.first_core_restored", true);
+            return true;
+        }
+        var receipt=UUID.randomUUID();
+        var result=OrdinaryDeliveryInventory.begin(player,receipt,()->consumeCoreMaterials(player));
+        if (result==OrdinaryDeliveryInventory.Result.MISSING) {
             player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.core_materials_missing")
                     .withStyle(ChatFormatting.RED), false);
             return false;
         }
-        ItemStack core = new ItemStack(ModItems.RESTORED_SHRINE_CORE);
-        giveOrDrop(player, core);
-        QuestState.get(world.getServer()).setDirty();
-        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.restored",
-                core.getHoverName()).withStyle(ChatFormatting.GREEN), false);
+        if (result!=OrdinaryDeliveryInventory.Result.READY) return recoveryHeld(player);
+        if (!VanillaRewardService.queueItems(world,player,List.of(core))) {
+            if (!OrdinaryDeliveryInventory.recover(player)) return recoveryHeld(player);
+            player.sendSystemMessage(Component.translatable("reward.village-quest.unavailable"),false);
+            return false;
+        }
+        if (!OrdinaryDeliveryInventory.commit(player,receipt)) return recoveryHeld(player);
+        VanillaRewardService.scheduleDelivery(player);
+        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.pending"),false);
+        return true;
+    }
+
+    private static boolean hasPending(ServerLevel world,ServerPlayer player,Item item) {
+        return VanillaRewardService.queuedItems(world,player).stream().anyMatch(stack -> stack.is(item));
+    }
+
+    private static boolean pendingClaim(ServerPlayer player) {
+        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.pending"),false);
+        return false;
+    }
+
+    private static boolean enqueueTemporary(ServerLevel world,ServerPlayer player,ItemStack item) {
+        if (!VanillaRewardService.queueItems(world,player,List.of(item))) {
+            player.sendSystemMessage(Component.translatable("reward.village-quest.unavailable"),false);
+            return false;
+        }
+        VanillaRewardService.scheduleDelivery(player);
+        player.sendSystemMessage(Component.translatable("message.village-quest.guild_archive.pending"),false);
         return true;
     }
 
@@ -504,6 +592,7 @@ public final class GuildArchiveService {
                     world, player.getUUID(), StoryArcType.SHRINES_BETWEEN_ROADS);
             case VILLAGE_CHECK -> playerData.hasMilestoneFlag(de.quest.kingdom.KingdomStoryProgress.CHECK_EARNED)
                     || playerData.hasStoryCompleted(de.quest.kingdom.KingdomStoryProgress.ARC);
+            case MASTER_BUILDER_HAMMER -> de.quest.reward.StoryRewardService.received(player, de.quest.reward.StoryReward.MASTER_BUILDER_HAMMER);
         };
     }
 

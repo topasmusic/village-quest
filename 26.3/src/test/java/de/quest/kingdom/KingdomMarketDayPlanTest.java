@@ -6,6 +6,23 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 final class KingdomMarketDayPlanTest {
+    @Test void historicalPresenceRequiresExplicitWitnessAndSurvivesReloadWithoutInventingOldVisits() {
+        var state=KingdomMarketPlacesTest.state(0); var plans=plans(state); KingdomMarketPlacesTest.assign(state,0,0);
+        var host=KingdomMarketPlacesTest.TOWN;
+        var visit=state.marketDays().observe(host,2000,0,1,plans,true).orElseThrow();
+        var person=visit.traders().getFirst().person();
+        assertTrue(state.marketDays().witnessed(host).isEmpty());
+        state.marketDays().witness(host,person,UUID.randomUUID());
+        state.marketDays().witness(host,UUID.randomUUID(),visit.id());
+        assertTrue(state.marketDays().witnessed(host).isEmpty());
+        state.marketDays().witness(host,person,visit.id());
+        state.marketDays().witness(host,person,visit.id());
+        var saved=LivingKingdomsState.toNbt(state);
+        assertEquals(List.of(person),LivingKingdomsState.fromNbt(saved).marketDays().witnessed(host));
+        var days=saved.getCompoundOrEmpty("marketDays").getListOrEmpty("days");
+        if(!days.isEmpty()) ((net.minecraft.nbt.CompoundTag)days.getFirst()).remove("witnessed");
+        assertTrue(LivingKingdomsState.fromNbt(saved).marketDays().witnessed(host).isEmpty());
+    }
     private static List<KingdomMarketLedger.TraderPlan> plans(LivingKingdomsState state) {
         var result=new ArrayList<KingdomMarketLedger.TraderPlan>();
         for(int i=0;i<5;i++) result.add(KingdomMarketCatalog.plan(state.people().ensure(KingdomMarketPlacesTest.TOWN,

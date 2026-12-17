@@ -24,6 +24,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.component.ItemLore;
@@ -41,6 +42,7 @@ public final class ModItems {
     public static Item VILLAGE_CHECK;
     public static Item WEATHER_TONIC;
     public static Item VILLAGE_WATCH_SEAL;
+    public static Item RAPHAEL_MUSIC_DISC;
     public static Item CARAVAN_LEDGER;
     public static Item ROADWARDEN_HORN;
     public static Item APIARY_CHARTER_PLAQUE;
@@ -59,6 +61,14 @@ public final class ModItems {
     public static Item GUILD_COURIERS_SATCHEL;
     public static Item CRACKED_SHRINE_CORE;
     public static Item RESTORED_SHRINE_CORE;
+    public static Item RUNE_CIRCLET;
+    public static Item HALL_BLUEPRINT;
+    private static final java.util.EnumMap<de.quest.reward.StoryReward, Item> STORY_REWARDS =
+            new java.util.EnumMap<>(de.quest.reward.StoryReward.class);
+
+    public static Item storyReward(de.quest.reward.StoryReward reward) {
+        return STORY_REWARDS.get(reward);
+    }
     /** Save-facing compatibility only; never exposed through recipes or creative tabs. */
     public static Item LEGACY_ROADMENDERS_MALLET;
     public static Item LEGACY_DORMANT_WAYSTONE;
@@ -69,12 +79,39 @@ public final class ModItems {
     }
 
     public static void register() {
+        HALL_BLUEPRINT = registerSpecial("hall_blueprint", de.quest.hall.HallBlueprintItem::new,
+                lore("item.village-quest.hall_blueprint.lore"));
+        for (var reward : de.quest.reward.StoryReward.values()) {
+            if (reward.placeable()) {
+                var item = registerBlockItem(reward.id(), ModBlocks.storyReward(reward), 1);
+                STORY_REWARDS.put(reward, item);
+            }
+            else if (reward.kind() != de.quest.reward.StoryReward.Kind.MONEY && reward.kind() != de.quest.reward.StoryReward.Kind.FOOD) {
+                var identifier = id(reward.id());
+                var properties = namedProperties(ResourceKey.create(Registries.ITEM, identifier)).stacksTo(1)
+                        .component(DataComponents.LORE, reward == de.quest.reward.StoryReward.LAST_KINGS_CREST
+                                ? loreLines("item.village-quest.last_kings_crest.lore", 3)
+                                : lore("item." + VillageQuest.MOD_ID + "." + reward.id() + ".lore"));
+                if (reward == de.quest.reward.StoryReward.COMPACT_CROWN)
+                    properties.component(DataComponents.EQUIPPABLE, net.minecraft.world.item.equipment.Equippable
+                            .builder(net.minecraft.world.entity.EquipmentSlot.HEAD).build());
+                STORY_REWARDS.put(reward, Registry.register(BuiltInRegistries.ITEM, identifier,
+                        new de.quest.reward.StoryRewardItems(properties, reward)));
+            }
+        }
+        var melodySound = id("music_disc.raphael_melody");
+        Registry.register(BuiltInRegistries.SOUND_EVENT, melodySound, SoundEvent.createVariableRangeEvent(melodySound));
+        var melodyDisc = id("raphael_music_disc");
+        RAPHAEL_MUSIC_DISC = Registry.register(BuiltInRegistries.ITEM, melodyDisc,
+                new Item(namedProperties(ResourceKey.create(Registries.ITEM, melodyDisc)).stacksTo(1)
+                        .jukeboxPlayable(ResourceKey.create(Registries.JUKEBOX_SONG, id("raphael_melody")))));
         var watchId=id("village_watch_seal");
-        VILLAGE_WATCH_SEAL=Registry.register(BuiltInRegistries.ITEM,watchId,new de.quest.content.item.VillageWatchSealItem(new Item.Properties()
-                .setId(ResourceKey.create(Registries.ITEM,watchId)).stacksTo(1).component(DataComponents.LORE,loreLines("item.village-quest.village_watch_seal.lore",3))));
+        VILLAGE_WATCH_SEAL=Registry.register(BuiltInRegistries.ITEM,watchId,new de.quest.content.item.VillageWatchSealItem(
+                namedProperties(ResourceKey.create(Registries.ITEM,watchId)).stacksTo(1)
+                        .component(DataComponents.LORE,loreLines("item.village-quest.village_watch_seal.lore",3))));
         var tonicId=id("weather_tonic");
-        WEATHER_TONIC=Registry.register(BuiltInRegistries.ITEM,tonicId,new de.quest.content.item.WeatherTonicItem(new Item.Properties()
-                .setId(ResourceKey.create(Registries.ITEM,tonicId)).stacksTo(16)
+        WEATHER_TONIC=Registry.register(BuiltInRegistries.ITEM,tonicId,new de.quest.content.item.WeatherTonicItem(
+                namedProperties(ResourceKey.create(Registries.ITEM,tonicId)).stacksTo(16)
                 .component(DataComponents.CONSUMABLE,net.minecraft.world.item.component.Consumables.DEFAULT_DRINK)
                 .component(DataComponents.LORE,loreLines("item.village-quest.weather_tonic.lore",2))));
 
@@ -101,63 +138,62 @@ public final class ModItems {
 
         Identifier shardId = id("magic_shard");
         ResourceKey<Item> shardKey = ResourceKey.create(Registries.ITEM, shardId);
-        MAGIC_SHARD = new MagicShardItem(new Item.Properties()
-                .setId(shardKey)
+        MAGIC_SHARD = new MagicShardItem(namedProperties(shardKey)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".magic_shard.lore", 4)));
         Registry.register(BuiltInRegistries.ITEM, shardId, MAGIC_SHARD);
 
+        var circlet = id("rune_circlet");
+        RUNE_CIRCLET = Registry.register(BuiltInRegistries.ITEM, circlet,
+                new Item(namedProperties(ResourceKey.create(Registries.ITEM, circlet)).stacksTo(1)
+                        .component(DataComponents.LORE, lore("item.village-quest.rune_circlet.lore"))
+                        .component(DataComponents.EQUIPPABLE, net.minecraft.world.item.equipment.Equippable
+                                .builder(net.minecraft.world.entity.EquipmentSlot.HEAD).build())));
+
         Identifier ringId = id("starreach_ring");
         ResourceKey<Item> ringKey = ResourceKey.create(Registries.ITEM, ringId);
-        STARREACH_RING = new StarreachRingItem(new Item.Properties()
-                .setId(ringKey)
+        STARREACH_RING = new StarreachRingItem(namedProperties(ringKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".starreach_ring.lore", 2)));
         Registry.register(BuiltInRegistries.ITEM, ringId, STARREACH_RING);
 
         Identifier sealId = id("merchant_seal");
         ResourceKey<Item> sealKey = ResourceKey.create(Registries.ITEM, sealId);
-        MERCHANT_SEAL = new MerchantSealItem(new Item.Properties()
-                .setId(sealKey)
+        MERCHANT_SEAL = new MerchantSealItem(namedProperties(sealKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".merchant_seal.lore", 3)));
         Registry.register(BuiltInRegistries.ITEM, sealId, MERCHANT_SEAL);
 
         Identifier fluteId = id("shepherd_flute");
         ResourceKey<Item> fluteKey = ResourceKey.create(Registries.ITEM, fluteId);
-        SHEPHERD_FLUTE = new ShepherdFluteItem(new Item.Properties()
-                .setId(fluteKey)
+        SHEPHERD_FLUTE = new ShepherdFluteItem(namedProperties(fluteKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".shepherd_flute.lore", 2)));
         Registry.register(BuiltInRegistries.ITEM, fluteId, SHEPHERD_FLUTE);
 
         Identifier smokerId = id("apiarists_smoker");
         ResourceKey<Item> smokerKey = ResourceKey.create(Registries.ITEM, smokerId);
-        APIARISTS_SMOKER = new ApiaristSmokerItem(new Item.Properties()
-                .setId(smokerKey)
+        APIARISTS_SMOKER = new ApiaristSmokerItem(namedProperties(smokerKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".apiarists_smoker.lore", 3)));
         Registry.register(BuiltInRegistries.ITEM, smokerId, APIARISTS_SMOKER);
 
         Identifier compassId = id("surveyors_compass");
         ResourceKey<Item> compassKey = ResourceKey.create(Registries.ITEM, compassId);
-        SURVEYORS_COMPASS = new SurveyorCompassItem(new Item.Properties()
-                .setId(compassKey)
+        SURVEYORS_COMPASS = new SurveyorCompassItem(namedProperties(compassKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".surveyors_compass.lore", 3)));
         Registry.register(BuiltInRegistries.ITEM, compassId, SURVEYORS_COMPASS);
 
         Identifier ledgerId = id("caravan_ledger");
         ResourceKey<Item> ledgerKey = ResourceKey.create(Registries.ITEM, ledgerId);
-        CARAVAN_LEDGER = new CaravanLedgerItem(new Item.Properties()
-                .setId(ledgerKey)
+        CARAVAN_LEDGER = new CaravanLedgerItem(namedProperties(ledgerKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".caravan_ledger.lore", 4)));
         Registry.register(BuiltInRegistries.ITEM, ledgerId, CARAVAN_LEDGER);
 
         Identifier hornId = id("roadwarden_horn");
         ResourceKey<Item> hornKey = ResourceKey.create(Registries.ITEM, hornId);
-        ROADWARDEN_HORN = new RoadwardenHornItem(new Item.Properties()
-                .setId(hornKey)
+        ROADWARDEN_HORN = new RoadwardenHornItem(namedProperties(hornKey)
                 .stacksTo(1)
                 .component(DataComponents.LORE, loreLines("item." + VillageQuest.MOD_ID + ".roadwarden_horn.lore", 3)));
         Registry.register(BuiltInRegistries.ITEM, hornId, ROADWARDEN_HORN);
@@ -193,7 +229,7 @@ public final class ModItems {
     }
 
     private static ItemLore lore(String translationKey) {
-        return new ItemLore(List.of(Component.translatable(translationKey).withStyle(ChatFormatting.DARK_GRAY)));
+        return new ItemLore(List.of(Component.translatable(translationKey).withStyle(ChatFormatting.GRAY)));
     }
 
     private static ItemLore loreLines(String translationKey, int lineCount) {
@@ -211,12 +247,20 @@ public final class ModItems {
     private static Item registerBlockItem(String path, net.minecraft.world.level.block.Block block, int stackSize) {
         Identifier itemId = id(path);
         ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, itemId);
-        Item.Properties properties = new Item.Properties().setId(itemKey).stacksTo(stackSize);
+        return Registry.register(BuiltInRegistries.ITEM, itemId, new BlockItem(block, blockItemProperties(itemKey, stackSize)));
+    }
+
+    static Item.Properties blockItemProperties(ResourceKey<Item> itemKey, int stackSize) {
+        String path = itemKey.identifier().getPath();
+        Item.Properties properties = new Item.Properties().setId(itemKey).stacksTo(stackSize).useBlockDescriptionPrefix()
+                .component(DataComponents.ITEM_NAME, ItemNameStyle.name(itemKey, "block"));
         if (!java.util.Set.of("council_seat","inn_barrel","market_desk","storehouse_anchor","market_stall").contains(path))
             properties.component(DataComponents.LORE, lore("item." + VillageQuest.MOD_ID + "." + path + ".lore"));
-        Item item = new BlockItem(block, properties);
-        Registry.register(BuiltInRegistries.ITEM, itemId, item);
-        return item;
+        return properties;
+    }
+
+    private static Item.Properties namedProperties(ResourceKey<Item> key) {
+        return new Item.Properties().setId(key).component(DataComponents.ITEM_NAME, ItemNameStyle.name(key, "item"));
     }
 
     private static Item registerSpecial(String path,
@@ -239,7 +283,7 @@ public final class ModItems {
                                         ItemLore itemLore) {
         Identifier itemId = id(path);
         ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, itemId);
-        Item item = factory.apply(new Item.Properties().setId(itemKey).stacksTo(1)
+        Item item = factory.apply(namedProperties(itemKey).stacksTo(1)
                 .component(DataComponents.LORE, itemLore));
         Registry.register(BuiltInRegistries.ITEM, itemId, item);
         return item;

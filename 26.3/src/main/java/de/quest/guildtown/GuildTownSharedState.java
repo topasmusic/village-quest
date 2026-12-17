@@ -76,7 +76,7 @@ public final class GuildTownSharedState extends SavedData {
             addChronicle(guildId, "project.completed." + project.type.key());
         }
         setDirty();
-        return new ContributionResult(result, applied, completedNow);
+        return new ContributionResult(result, applied, completedNow, project.projectId);
     }
 
     public boolean canClaim(UUID guildId, UUID playerId) {
@@ -91,6 +91,24 @@ public final class GuildTownSharedState extends SavedData {
         RewardEntitlement reward = takeEntitlement(playerId, preferredGuildId);
         if (reward == null && preferredGuildId != null) reward = takeEntitlement(playerId, null);
         return reward == null ? null : new ClaimResult(reward.guildId(), reward.type());
+    }
+
+    RewardEntitlement reward(UUID player, UUID preferredGuild, UUID project) {
+        if (readOnly()) return null;
+        if (project == null) {
+            var preferred = findEntitlement(player, preferredGuild);
+            return preferred == null ? findEntitlement(player,null) : preferred;
+        }
+        return entitlements.getOrDefault(player,List.of()).stream()
+                .filter(row -> row.projectId().equals(project)).findFirst().orElse(null);
+    }
+
+    boolean acknowledge(UUID player, RewardEntitlement reward) {
+        var rewards = entitlements.get(player);
+        if (readOnly() || rewards == null || !rewards.remove(reward)) return false;
+        if (rewards.isEmpty()) entitlements.remove(player);
+        setDirty();
+        return true;
     }
 
     /** Kept for source compatibility with 2.4.0-unreleased.5; completed work is already detached. */
@@ -285,9 +303,13 @@ public final class GuildTownSharedState extends SavedData {
 
     public record ProjectSnapshot(GuildTownSharedProject type, int progress, boolean completed,
                                   Set<UUID> participants, Set<UUID> rewarded, int revision) {}
-    public record ContributionResult(ProjectSnapshot project, int applied, boolean completedNow) {}
+    public record ContributionResult(ProjectSnapshot project, int applied, boolean completedNow, UUID projectId) {
+        public ContributionResult(ProjectSnapshot project, int applied, boolean completedNow) {
+            this(project, applied, completedNow, null);
+        }
+    }
     public record ClaimResult(UUID guildId, GuildTownSharedProject type) {}
-    private record RewardEntitlement(UUID projectId, UUID guildId, GuildTownSharedProject type, int sequence) {}
+    record RewardEntitlement(UUID projectId, UUID guildId, GuildTownSharedProject type, int sequence) {}
 
     private static final class MutableProject {
         private final UUID projectId;

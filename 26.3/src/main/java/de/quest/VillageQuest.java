@@ -38,15 +38,22 @@ public class VillageQuest implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        de.quest.ferry.FerryTrial.install();
+        de.quest.ferry.FerryDiscovery.installHints();
+        de.quest.ferry.PhaseBAdventure.install();
         LOGGER.info("Initializing {}", MOD_ID);
         VillageQuestServerConfig.bootstrap();
         ModRecipeBookCategories.register();
         ModBlocks.register();
         ModBlockEntities.register();
         ModItems.register();
+        de.quest.reward.StoryRewardService.register();
+        de.quest.reward.VanillaRewardService.register();
+        de.quest.hall.HallService.register();
         ModCreativeTabs.register();
         ModEntities.register();
         de.quest.shrine.VillageIntroRequestService.initializeAttachment();
+        de.quest.shrine.OrdinaryDeliveryInventory.initializeAttachment();
         de.quest.data.PersonalResetService.initializeAttachment();
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((handler,sender,server) -> {
             if(de.quest.network.ProgressionProtocol.require(handler.player))

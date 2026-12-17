@@ -56,19 +56,20 @@ final class QuestSetupInputTest {
                 doThrow(new IllegalStateException("Can only blur once per frame")).when(screen).renderBackground(any(), anyInt(), anyInt(), anyFloat());
                 screen.render(g, -100, -100, 0);
                 verify(screen, never()).renderBackground(any(), anyInt(), anyInt(), anyFloat());
-                click(screen, 70, 120);
+                click(screen, 70, 102);
                 var settings = QuestSetupScreen.class.getDeclaredField("settings"); settings.setAccessible(true);
                 assertEquals(editable, ((WorldQuestSettings)settings.get(screen)).minecraftCalendar());
-                click(screen, 320, 109);
+                click(screen, 320, 93);
                 var personal = QuestSetupScreen.class.getDeclaredField("personal"); personal.setAccessible(true);
                 assertFalse(((boolean[])personal.get(screen))[0], "Member presentation remains editable at both panel scales");
             }
         }
     }
     private static void click(QuestSetupScreen screen, int x, int y) {
-        double scale = 1 / screen.responsiveDrag(1, 560, 398);
-        double mx = screen.width / 2.0 + (x - 280) * scale;
-        double my = screen.height / 2.0 + ((screen.height - 398) / 2 + y - screen.height / 2.0) * scale;
+        int panelHeight = QuestSetupScreen.panelHeight();
+        double scale = 1 / screen.responsiveDrag(1, JournalScreen.WINDOW_WIDTH, panelHeight);
+        double mx = screen.width / 2.0 + ((screen.width-JournalScreen.WINDOW_WIDTH)/2 + x - screen.width / 2.0) * scale;
+        double my = screen.height / 2.0 + ((screen.height - panelHeight) / 2 + y - screen.height / 2.0) * scale;
         screen.mouseClicked(new MouseButtonEvent(mx, my, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
     }
 }

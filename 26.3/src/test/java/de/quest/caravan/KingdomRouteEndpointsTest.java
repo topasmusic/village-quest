@@ -61,6 +61,26 @@ final class KingdomRouteEndpointsTest {
         assertFalse(KingdomRouteEndpoints.requiresResurvey(state, data, "minecraft:overworld", 0));
     }
 
+    @Test void confirmedCouncilUsesTheFrontFloorWithoutChangingVillageIdentityOrBreakingSeatSnapshots() {
+        var state = new LivingKingdomsState();
+        var data = data();
+        UUID owner = UUID.randomUUID(), town = UUID.randomUUID();
+        var seat = new BlockPos(-220, 68, -167);
+        var key = VillageKey.overworld(100, 0);
+        state.registerCustom(town, owner, key, seat, "Silberhain");
+        var report = new de.quest.kingdom.BuildingScanner.Report(de.quest.kingdom.BuildingScanner.Role.COUNCIL,
+                de.quest.kingdom.BuildingScanner.Status.VALID, java.util.Map.of(), java.util.Map.of(), java.util.Set.of());
+        assertEquals(de.quest.kingdom.KingdomAnchorRegistry.Result.APPLIED, state.confirmBuilding(owner, town, 0,
+                UUID.randomUUID(), -1, seat, net.minecraft.core.Direction.WEST,
+                de.quest.kingdom.BuildingScanner.Range.BASIC, report, 10, 10));
+        var approach = KingdomRouteEndpoints.surveyDestination(state, data, "minecraft:overworld", 0);
+        assertEquals(new TradeRouteGeometry.RoutePoint(-221, 68, -167), approach);
+        KingdomRouteEndpoints.captureValidated(data, 0, new BlockPos(0, 64, 0), seat);
+        assertFalse(KingdomRouteEndpoints.requiresResurvey(state, data, "minecraft:overworld", 0));
+        assertEquals(key, state.village(town).orElseThrow().legacyKey());
+        assertEquals(100, TradeRouteData.routeInt(data, 0, "x"));
+    }
+
     private static PlayerQuestData data() {
         var data = new PlayerQuestData();
         TradeRouteData.bindVillageHome(data, 0, 0);

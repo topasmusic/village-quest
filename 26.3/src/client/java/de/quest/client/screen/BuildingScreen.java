@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import de.quest.client.compat.GuiGraphics;
 import de.quest.client.ui.VillageUiTheme;
 import de.quest.client.ui.KingdomUiAssets;
+import de.quest.client.ui.QuestArtwork;
 import de.quest.client.ui.JournalV3Visuals;
 import de.quest.client.ui.KingdomUiHints;
 import de.quest.kingdom.BuildingScanner;
@@ -37,13 +38,42 @@ public final class BuildingScreen extends CompatScreen {
     private BuildingPayloads.Kind naming;
     private boolean releasing, closed;
     private boolean namingPending;
-    private boolean marketEditing, villageEditing;
-    private boolean travelEditing;
+    private boolean villageEditing;
+    private enum MarketPage { NONE, PLACES, TRAVEL }
+    private MarketPage marketPage=MarketPage.NONE;
     private int travelIndex,travelDetailPage;
     private boolean projectEditing;
+    private enum DiplomacyParent { COUNCIL, PROJECTS, RELATIONS }
+    private DiplomacyParent diplomacyParent = DiplomacyParent.COUNCIL;
+    private int deskHeartbeat;
     private boolean diplomacyEditing;
     private boolean crisisEditing;
+    private long crisisPending=-1;
+    private int crisisPendingTicks;
+    private boolean compactEditing;
+    private boolean councilBuildings, councilTrade;
+    private String councilDestination="";
+    private static final java.util.concurrent.atomic.AtomicLong COMPACT_REQUESTS = new java.util.concurrent.atomic.AtomicLong();
+
+    private enum CompactTab { OVERVIEW, PROJECTS, CHRONICLE }
+    private BuildingPayloads.CompactSection councilOptions;
+    private static final String COMPACT = "screen.village-quest.compacts.";
+    private CompactTab compactTab = CompactTab.OVERVIEW;
+    private int compactPage, compactNameEmblem = -1;
+    private UUID compactPending;
+    private int compactPendingTicks;
+    private Component compactFeedback = Component.empty();
+    private boolean compactTimedOut;
+    private boolean compactFailed, roadDiplomacy;
+    private static final int COMPACT_TOP = 100, COMPACT_BOTTOM = 290;
+    private static final int COUNCIL_BOTTOM = 313;
+    private int compactScroll, compactScrollLimit;
+    private int crisisCardsScroll, crisisCardsLimit;
+    private final de.quest.client.ui.InstructionScroll compactStatus = new de.quest.client.ui.InstructionScroll();
+    private int compactFocus = -1;
+    private UUID compactNameToken;
     private final de.quest.client.ui.InstructionScroll crisisInstructions = new de.quest.client.ui.InstructionScroll();
+    private final de.quest.client.ui.InstructionScroll diplomacyInstructions = new de.quest.client.ui.InstructionScroll();
     private boolean relationEditing,relationHome,relationDetails;
     private boolean relationList=true;
     private int relationDetailPage;
@@ -52,34 +82,84 @@ public final class BuildingScreen extends CompatScreen {
     private int offerPendingTicks,offerPendingType;
     private UUID offerPendingPartner;
     private BuildingPayloads.Deal offerPendingDeal;
-    private int placeSlot,placePage;
+    private int placeSlot,placeScroll,placeScrollLimit,placeAlternative;
+    private BlockPos placeDetails;
     private int checkHelp=-1;
 
     public BuildingScreen(BuildingPayloads.View data) {
         super(Component.translatable(TEXT + "title")); this.data = data;
     }
     void selectTourPage(String page) {
-        marketEditing=page.equals("places"); travelEditing=page.equals("travel"); projectEditing=page.equals("projects");
+        marketPage=page.equals("places")?MarketPage.PLACES:page.equals("travel")?MarketPage.TRAVEL:MarketPage.NONE; projectEditing=page.equals("projects");
         relationEditing=page.equals("relations") || page.equals("relations_net"); relationList=!page.equals("relations_net");
-        diplomacyEditing=page.equals("diplomacy"); crisisEditing=page.equals("crisis"); villageEditing=page.equals("village_choice");
+        diplomacyEditing=page.equals("diplomacy"); crisisEditing=page.equals("crisis") || page.equals("qa14_wagon"); villageEditing=page.equals("village_choice");
         releasing=page.equals("release"); if(page.equals("check_help")) checkHelp=0;
+        councilBuildings=page.equals("buildings");
         if(page.equals("naming")) naming=BuildingPayloads.Kind.RENAME;
+        if(page.equals("qa11_charter")) focusCouncilPage("charter");
+        if (page.startsWith("qa13_")) {
+            openCompact();
+            if (page.equals("qa13_projects")) compactTab=CompactTab.PROJECTS;
+            if (page.equals("qa13_chronicle")) compactTab=CompactTab.CHRONICLE;
+            if (page.equals("qa13_road_diplomacy")) {
+                roadDiplomacy=true;
+                compactFailed=true;
+                compactFeedback=Component.translatable(COMPACT+"desk_expired");
+            }
+        }
     }
     public UUID session() { return data.session(); }
+    public void focusCouncilPage(String destination) {
+        councilDestination=destination;
+        if (councilDestination.equals("charter") && data.compact().visible()) {
+            openCompact();
+            for (int i=0;i<data.compact().buttons().size();i++) {
+                if (data.compact().buttons().get(i).emblem()==0 && nameField!=null) {
+                    editCompactName(i);
+                    break;
+                }
+            }
+            if (nameField!=null) councilDestination="";
+        } else if (councilDestination.equals("mediation") && !data.diplomacy().crisis().phase().equals("none")) {
+            diplomacyEditing=true;
+            crisisEditing=!data.diplomacy().crisis().kind().equals("loyalty");
+            councilDestination="";
+        } else if (councilDestination.equals("kingdom") && data.compact().visible()) {
+            openCompact();
+            councilDestination="";
+        }
+    }
+
+    private void openCompact() {
+        compactEditing=true;
+        compactPage=0;
+        compactTab=CompactTab.OVERVIEW;
+        compactFocus=-1;
+        compactScroll=0;
+        compactScrollLimit=0;
+        councilOptions=null;
+        roadDiplomacy=false;
+    }
     public void updateData(BuildingPayloads.View updated) {
         if (!updated.session().equals(session()) || updated.revision() < data.revision()) return;
+        if (crisisPending>=0 && (!updated.diplomacy().crisis().id().equals(data.diplomacy().crisis().id())
+                || updated.diplomacy().crisis().revision()!=data.diplomacy().crisis().revision()
+                || updated.revision()>crisisPending && !updated.feedback().isBlank())) crisisPending=-1;
         if(offerPendingRevision>=0 && updated.revision()>offerPendingRevision && offerPendingPartner!=null)
             updated.diplomacy().partners().stream().filter(p -> p.village().equals(offerPendingPartner))
                     .filter(p -> !p.deals().get(offerPendingType).equals(offerPendingDeal)).findFirst()
                     .ifPresent(p -> { offerPendingRevision=-1;offerPendingTicks=0;offerPendingPartner=null;offerPendingDeal=null; });
-        if(naming!=null && (!updated.selectedVillage().equals(data.selectedVillage())
+        if(naming!=null && naming!=BuildingPayloads.Kind.COMPACT_ACTION && (!updated.selectedVillage().equals(data.selectedVillage())
                 || naming!=BuildingPayloads.Kind.FOUND && !updated.manageable())) cancelName();
         if(naming==BuildingPayloads.Kind.CONFIRM && updated.binding()==BuildingPayloads.Binding.REGISTERED) cancelName();
         // A routine UNKNOWN/disabled preview is not a cancellation of the player's draft.
         if((naming==BuildingPayloads.Kind.FOUND || naming==BuildingPayloads.Kind.CONFIRM) && namingPending) namingPending=updated.feedback().equals(TEXT+"checking");
         UUID previousTraveler=data.marketLayout().travel().isEmpty()?BuildingPayloads.NONE:data.marketLayout().travel().get(Math.min(travelIndex,data.marketLayout().travel().size()-1)).person();
         UUID previous=data.diplomacy().partners().isEmpty()?BuildingPayloads.NONE:data.diplomacy().partners().get(Math.min(partnerIndex,data.diplomacy().partners().size()-1)).village();
+        if (!updated.selectedVillage().equals(data.selectedVillage())
+                || updated.compact().contactPage() != data.compact().contactPage()) compactPage = 0;
         data = updated; page = Math.min(page, Math.max(0, (data.villages().size() - 1) / 4));
+        if (!councilDestination.isEmpty()) focusCouncilPage(councilDestination);
         for(int i=0;i<data.marketLayout().travel().size();i++) if(data.marketLayout().travel().get(i).person().equals(previousTraveler)) { travelIndex=i; break; }
         for(int i=0;i<data.diplomacy().partners().size();i++) if(data.diplomacy().partners().get(i).village().equals(previous)) { partnerIndex=i; break; }
     }
@@ -91,6 +171,8 @@ public final class BuildingScreen extends CompatScreen {
         nameField.setMaxLength(96); nameField.setBordered(false); nameField.setTextColor(INK);
         nameField.setTextShadow(false); nameField.setTextColorUneditable(MUTED); nameField.setValue(old);
         nameField.setVisible(naming != null); addRenderableWidget(nameField);
+        positionNameField();
+        if (!councilDestination.isEmpty()) focusCouncilPage(councilDestination);
     }
     private static String text(String suffix, Object... args) { return Component.translatable(TEXT + suffix, args).getString(); }
     private void line(GuiGraphics g, String value, int x, int y, int width, int color) {
@@ -101,7 +183,7 @@ public final class BuildingScreen extends CompatScreen {
         if(label.equals(text("close"))) {
             var box=KingdomUiAssets.closeBounds(left-16,top-10,W,H);
             KingdomUiAssets.closeButton(g,left-16,top-10,W,H,box.contains(mx,my));
-            if(box.contains(mx,my)) hints.setTooltipForNextFrame(font,Component.literal(text(naming!=null||releasing||marketEditing||villageEditing||travelEditing||projectEditing||diplomacyEditing||crisisEditing||relationEditing||checkHelp>=0?"back":"close")),mx,my);
+            if(box.contains(mx,my)) hints.setTooltipForNextFrame(font,Component.literal(text(naming!=null||releasing||marketPage!=MarketPage.NONE||villageEditing||projectEditing||diplomacyEditing||crisisEditing||relationEditing||councilBuildings||councilTrade||checkHelp>=0?"back":"close")),mx,my);
             controls.add(new Control(box.x(),box.y(),box.width(),enabled,action,box.height())); return;
         }
         if(label.equals(text(data.range()==BuildingScanner.Range.BASIC?"extend":"basic")) && within(mx,my,left+x,top+y+24,w,18))
@@ -134,46 +216,56 @@ public final class BuildingScreen extends CompatScreen {
         try {
             int l = (width-W)/2+16, t = (height-H)/2+10;
             JournalV3Visuals.insetBoard(g,l-16,t-10,W,H);
-            if(data.role()==BuildingScanner.Role.COUNCIL) renderCouncil(g,l,t,mx,my);
-            else renderAnchor(g,l,t,mx,my);
-            if (naming!=null || releasing) {
-                controls.clear(); subpage(g,l,t,text(naming!=null?"name":"release"),KingdomUiAssets.DetailIcon.THRONE); KingdomUiAssets.card(g,l+62,t+122,292,110,false);
+            if (charterEditor()) renderCharter(g,l,t,mx,my);
+            else if (naming!=null || releasing) {
+                controls.clear(); subpage(g,l,t,text(naming!=null?"name":"release"),KingdomUiAssets.DetailIcon.THRONE);
                 button(g,l,t,376,10,24,text("close"),true,false,mx,my,() -> { cancelName(); releasing=false; });
                 if (naming!=null) {
-                    line(g,text("name"),l+80,t+137,256,INK);
+                    line(g,naming == BuildingPayloads.Kind.COMPACT_ACTION ? compactText("name") : text("name"),
+                            l+80,t+137,256,INK);
                     g.fill(l+76,t+154,l+340,t+177,0xFFE2CFAB);
                     boolean validName=de.quest.kingdom.LivingKingdomsState.validName(nameField.getValue());
                     String normalized=java.text.Normalizer.normalize(nameField.getValue().strip(),java.text.Normalizer.Form.NFC);
-                    line(g,text("name_count",normalized.codePointCount(0,normalized.length())),l+244,t+137,92,validName?MUTED:0xFF9A3D32);
-                    VillageUiTheme.drawWrappedScaled(g,font,text(validName?"name_help":"name_invalid"),l+80,t+182,256,
-                            validName?MUTED:0xFF9A3D32,.72f,2);
-                    button(g,l,t,79,183,123,text("save"),validName&&!namingPending,false,mx,my,this::saveName);
+                    line(g,text("name_count",normalized.codePointCount(0,normalized.length())),l+244,t+137,92,validName||nameField.getValue().isEmpty()?MUTED:0xFF9A3D32);
+                    VillageUiTheme.drawWrappedScaled(g,font,text(validName||nameField.getValue().isEmpty()?"name_help":"name_invalid"),l+80,t+182,256,
+                            validName||nameField.getValue().isEmpty()?MUTED:0xFF9A3D32,.72f,2);
+                    button(g,l,t,79,203,123,text("save"),validName&&!namingPending,false,mx,my,this::saveName);
                     if(naming==BuildingPayloads.Kind.FOUND || naming==BuildingPayloads.Kind.CONFIRM) {
                         String progress=namingPending?text("name_checking"):!data.feedback().isBlank()?Component.translatable(data.feedback()).getString():naming==BuildingPayloads.Kind.FOUND&&!data.canFound()?foundingNext():text("name_submit_hint");
                         VillageUiTheme.drawWrappedScaled(g,font,progress,l+70,t+238,276,INK,.72f,4);
                     }
                 } else {
                     VillageUiTheme.drawWrappedScaled(g,font,text("release_question"),l+80,t+137,256,INK,.8f,4);
-                    button(g,l,t,79,183,123,text("release"),true,false,mx,my,() -> { action(BuildingPayloads.Kind.RELEASE); releasing=false; });
+                    button(g,l,t,79,183,123,text("release"),registered()&&data.manageable(),false,mx,my,
+                            () -> { action(BuildingPayloads.Kind.RELEASE); releasing=false; });
                 }
-                button(g,l,t,214,183,123,text("cancel"),true,false,mx,my,() -> { cancelName(); releasing=false; });
-            }
-            if(villageEditing) renderVillageChoices(g,l,t,mx,my);
-            if(marketEditing) renderMarketPlaces(g,l,t,mx,my);
-            if(travelEditing) renderMarketTravel(g,l,t,mx,my);
-            if(projectEditing) renderProjects(g,l,t,mx,my);
-            if(diplomacyEditing) renderDiplomacy(g,l,t,mx,my);
-            if(crisisEditing) renderCrisis(g,l,t,mx,my);
-            if(relationEditing) renderRelations(g,l,t,mx,my);
-            if(checkHelp>=0) renderCheckHelp(g,l,t,mx,my);
+                button(g,l,t,214,naming==null?183:203,123,text("cancel"),true,false,mx,my,() -> { cancelName(); releasing=false; });
+            } else if (checkHelp>=0) renderCheckHelp(g,l,t,mx,my);
+            else if (crisisEditing) renderCrisis(g,l,t,mx,my);
+            else if (relationEditing) renderRelations(g,l,t,mx,my);
+            else if (villageEditing) renderVillageChoices(g,l,t,mx,my);
+            else if (marketPage==MarketPage.PLACES) renderMarketPlaces(g,l,t,mx,my);
+            else if (marketPage==MarketPage.TRAVEL) renderMarketTravel(g,l,t,mx,my);
+            else if (projectEditing) renderProjects(g,l,t,mx,my);
+            else if (diplomacyEditing) renderDiplomacy(g,l,t,mx,my);
+            else if (compactEditing) renderCompact(g,l,t,mx,my);
+            else if (data.role()==BuildingScanner.Role.COUNCIL && data.binding()==BuildingPayloads.Binding.REGISTERED
+                    && data.status()==BuildingScanner.Status.VALID && !councilBuildings)
+                renderCouncilHub(g,l,t,mx,my);
+            else if (data.role()==BuildingScanner.Role.COUNCIL) renderCouncil(g,l,t,mx,my);
+            else renderAnchor(g,l,t,mx,my);
             super.render(g,mx,my,delta);
             hints.draw(g,font,l,t,W,H);
         } finally { endResponsivePanel(g,scale); }
     }
     private void subpage(GuiGraphics g,int l,int t,String title,KingdomUiAssets.DetailIcon icon) {
+        subpage(g,l,t,title,icon,94,190);
+    }
+
+    private void subpage(GuiGraphics g,int l,int t,String title,KingdomUiAssets.DetailIcon icon,int cardTop,int cardHeight) {
         hints.clear();
         JournalV3Visuals.insetBoard(g,l-16,t-10,W,H); KingdomUiAssets.managementHeader(g,font,title,icon,l-16,t-10,W);
-        KingdomUiAssets.card(g,l+26,t+94,363,190,false);
+        KingdomUiAssets.card(g,l+26,t+cardTop,363,cardHeight,false);
     }
     private void renderAnchor(GuiGraphics g,int l,int t,int mx,int my) {
         KingdomUiAssets.managementHeader(g,font,text("role."+data.role().name().toLowerCase(Locale.ROOT)),KingdomUiAssets.buildingIcon(data.role()),l-16,t-10,W);
@@ -194,7 +286,7 @@ public final class BuildingScreen extends CompatScreen {
         if(data.binding()!=BuildingPayloads.Binding.REGISTERED) button(g,l,t,262,190,128,buildingAction(),selected&&data.manageable()&&data.status()==BuildingScanner.Status.VALID&&!data.feedback().equals(TEXT+"checking"),false,mx,my,() -> action(BuildingPayloads.Kind.CONFIRM));
         else VillageUiTheme.drawWrappedScaled(g,font,text("registered_to",data.name()),l+262,t+204,128,0xFF306C42,.75f,3);
         if(selected&&!data.manageable()) button(g,l,t,262,212,128,text("mandate"),true,false,mx,my,() -> action(BuildingPayloads.Kind.MANDATE));
-        if(data.role()==BuildingScanner.Role.MARKET&&official) button(g,l,t,262,234,128,text("places"),true,false,mx,my,() -> marketEditing=true);
+        if(data.role()==BuildingScanner.Role.MARKET&&official) button(g,l,t,262,234,128,text("places"),true,false,mx,my,() -> marketPage=MarketPage.PLACES);
         if(data.manageable()&&official) button(g,l,t,262,256,128,text("release"),true,false,mx,my,() -> releasing=true);
         button(g,l,t,18,226,110,text("recheck"),true,false,mx,my,() -> action(BuildingPayloads.Kind.RECHECK));
         button(g,l,t,134,226,112,text(data.range()==BuildingScanner.Range.BASIC?"extend":"basic"),true,false,mx,my,() -> action(BuildingPayloads.Kind.EXTEND));
@@ -249,52 +341,744 @@ public final class BuildingScreen extends CompatScreen {
     }
     private void renderCouncil(GuiGraphics g,int l,int t,int mx,int my) {
         boolean founding=data.selectedVillage().equals(BuildingPayloads.NONE) && data.villages().isEmpty();
-        KingdomUiAssets.managementHeader(g,font,text("council_title"),KingdomUiAssets.DetailIcon.THRONE,l-16,t-10,W);
+        boolean official=registered();
+        KingdomUiAssets.managementHeader(g,font,text(official?"nav_buildings":"council_registration"),KingdomUiAssets.DetailIcon.THRONE,l-16,t-10,W);
         button(g,l,t,376,10,24,text("close"),true,false,mx,my,this::onClose);
-        VillageUiTheme.drawWrappedScaled(g,font,text(founding?"council_intro":registered()?"council_registered_intro":"council_open_intro"),l+18,t+69,246,INK,.7f,2);
+        KingdomUiAssets.card(g,l+18,t+42,380,43,false);
+        KingdomUiAssets.detailIcon(g,KingdomUiAssets.DetailIcon.THRONE,l+24,t+50,24);
+        String village=data.selectedVillage().equals(BuildingPayloads.NONE)?text("unassigned"):data.name();
+        JournalV3Visuals.heading(g,font,village,l+54,t+50,needsVillageChoice()?214:336,1.1f,INK);
+        line(g,buildingStatus(),l+54,t+68,needsVillageChoice()?214:336,
+                data.status()==BuildingScanner.Status.VALID?0xFF306C42:MUTED);
+        if(within(mx,my,l+54,t+48,needsVillageChoice()?214:336,32))
+            hints.setTooltipForNextFrame(font,Component.literal(village+"\n"+buildingStatus()),mx,my);
         if(needsVillageChoice()) button(g,l,t,278,44,120,text("choose_village"),true,false,mx,my,() -> villageEditing=true);
-        KingdomUiAssets.card(g,l+18,t+92,180,119,false);
-        KingdomUiAssets.card(g,l+206,t+92,192,119,false);
-        KingdomUiAssets.section(g,font,text("building_check"),l+18,t+92,180,data.status()==BuildingScanner.Status.VALID);
-        KingdomUiAssets.section(g,font,text(founding?"population_later":"village_membership"),l+206,t+92,192,founding?data.canFound():registered());
+        KingdomUiAssets.card(g,l+18,t+93,180,149,false);
+        KingdomUiAssets.section(g,font,text("council_criteria"),l+18,t+93,180,data.status()==BuildingScanner.Status.VALID);
         for(int i=0;i<data.rows().size();i++) drawCheckRow(g,l,t,mx,my,i,180);
         if(data.rows().isEmpty()) VillageUiTheme.drawWrappedScaled(g,font,text("checking"),l+28,t+123,160,MUTED,.8f,4);
+        button(g,l,t,24,194,81,text("recheck"),true,false,mx,my,() -> action(BuildingPayloads.Kind.RECHECK));
+        button(g,l,t,109,194,83,text(data.range()==BuildingScanner.Range.BASIC?"extend":"basic"),true,false,mx,my,() -> action(BuildingPayloads.Kind.EXTEND));
+        if (official) renderCouncilManagement(g,l,t,mx,my);
+        else renderCouncilRegistration(g,l,t,mx,my,founding);
+        String feedback=data.feedback().isBlank()?(official?membershipHelp():founding?foundingNext():membershipHelp())
+                :Component.translatable(data.feedback()).getString();
+        VillageUiTheme.drawWrappedScaled(g,font,feedback,l+25,t+251,166,INK,.75f,5);
+        if(within(mx,my,l+18,t+246,180,51)) hints.setTooltipForNextFrame(font,Component.literal(feedback),mx,my);
+    }
+
+    private void renderCouncilRegistration(GuiGraphics g,int l,int t,int mx,int my,boolean founding) {
+        KingdomUiAssets.card(g,l+206,t+93,192,199,false);
+        KingdomUiAssets.section(g,font,text(founding?"population_later":"village_membership"),l+206,t+93,192,false);
         if(founding) {
             requirement(g,l,t,89,KingdomUiAssets.DetailIcon.ADULT,text("require_adults"),data.foundingObserved()?data.adults()+" / 3":"?",data.adults()>=3&&data.foundingObserved());
             requirement(g,l,t,109,KingdomUiAssets.DetailIcon.BED,text("require_beds"),data.foundingObserved()?data.beds()+" / 3":"?",data.beds()>=3&&data.foundingObserved());
             requirement(g,l,t,129,KingdomUiAssets.DetailIcon.JOB,text("require_job"),data.foundingObserved()?(data.job()?"1 / 1":"0 / 1"):"?",data.job()&&data.foundingObserved());
             VillageUiTheme.drawWrappedScaled(g,font,text("founding_help"),l+214,t+175,176,INK,.7f,4);
             if(within(mx,my,l+210,t+111,184,58)) hints.setTooltipForNextFrame(font,Component.literal(text(my<t+131?"found_adults":my<t+151?"found_beds":"found_job")),mx,my);
+        } else if(!data.selectedVillage().equals(BuildingPayloads.NONE) && !data.manageable()) {
+            showCouncilMandate(g,l,t,mx,my,119,179);
         } else {
-            KingdomUiAssets.detailIcon(g,KingdomUiAssets.DetailIcon.THRONE,l+214,t+114,24);
-            VillageUiTheme.drawWrappedScaled(g,font,data.name(),l+244,t+116,144,INK,.8f,3);
-            VillageUiTheme.drawWrappedScaled(g,font,membershipHelp(),l+214,t+155,176,INK,.75f,6);
+            VillageUiTheme.drawWrappedScaled(g,font,text("council_open_intro"),l+214,t+119,176,INK,.8f,6);
         }
-        button(g,l,t,18,191,120,text("recheck"),true,false,mx,my,() -> action(BuildingPayloads.Kind.RECHECK));
-        button(g,l,t,144,191,120,text(data.range()==BuildingScanner.Range.BASIC?"extend":"basic"),true,false,mx,my,() -> action(BuildingPayloads.Kind.EXTEND));
-        KingdomUiAssets.section(g,font,text(founding?"found_step":registered()?"building_state":"open_step"),l+18,t+240,246,registered());
         boolean ready=data.status()==BuildingScanner.Status.VALID && (founding?data.canFound():!data.selectedVillage().equals(BuildingPayloads.NONE)&&data.manageable());
-        if(data.binding()!=BuildingPayloads.Binding.REGISTERED) button(g,l,t,18,242,246,founding?text("found"):buildingAction(),ready&&!data.feedback().equals(TEXT+"checking"),false,mx,my,
+        button(g,l,t,214,241,176,founding?text("found"):buildingAction(),ready&&!data.feedback().equals(TEXT+"checking"),false,mx,my,
                 () -> { if(founding) name(BuildingPayloads.Kind.FOUND); else if(data.binding()==BuildingPayloads.Binding.UNREGISTERED) name(BuildingPayloads.Kind.CONFIRM); else action(BuildingPayloads.Kind.CONFIRM); });
-        else VillageUiTheme.drawWrappedScaled(g,font,text("registered_to",data.name()),l+22,t+266,238,0xFF306C42,.8f,2);
-        String feedback=data.feedback().isBlank()?(founding?foundingNext():registered()?buildingStatus():membershipHelp()):Component.translatable(data.feedback()).getString();
-        VillageUiTheme.drawWrappedScaled(g,font,feedback,l+22,t+289,238,ready?0xFF306C42:INK,.7f,3);
-        if(within(mx,my,l+18,t+287,246,25)) hints.setTooltipForNextFrame(font,Component.literal(feedback),mx,my);
-        if(founding) {
-            KingdomUiAssets.card(g,l+278,t+221,120,88,false);
-            VillageUiTheme.drawWrappedScaled(g,font,text("found_next"),l+286,t+229,104,INK,.75f,8);
-        } else if(registered()) {
-            button(g,l,t,278,191,120,text(data.manageable()?"projects":"mandate"),true,false,mx,my,() -> { if(data.manageable()) projectEditing=true; else action(BuildingPayloads.Kind.MANDATE); });
-            button(g,l,t,278,211,120,text("relations"),true,false,mx,my,() -> {relationEditing=true;relationHome=false;relationDetailPage=0;});
-            if(data.manageable()) {
-                button(g,l,t,278,231,120,text("rename"),true,false,mx,my,() -> name(BuildingPayloads.Kind.RENAME));
-                button(g,l,t,278,251,120,text("release"),registered(),false,mx,my,() -> releasing=true);
-                button(g,l,t,278,271,120,text("story_target"),true,false,mx,my,() -> action(BuildingPayloads.Kind.REBIND));
+    }
+
+    private void renderCouncilManagement(GuiGraphics g,int l,int t,int mx,int my) {
+        KingdomUiAssets.card(g,l+206,t+93,192,data.manageable()?95:166,false);
+        KingdomUiAssets.section(g,font,text("council_village_actions"),l+206,t+93,192,true);
+        if (data.binding()==BuildingPayloads.Binding.CHANGED) {
+            boolean ready=data.manageable()&&data.status()==BuildingScanner.Status.VALID&&!data.feedback().equals(TEXT+"checking");
+            button(g,l,t,24,276,168,buildingAction(),ready,false,mx,my,() -> action(BuildingPayloads.Kind.CONFIRM));
+        }
+        if(data.manageable()) {
+            button(g,l,t,214,94,84,text("projects"),true,false,mx,my,() -> projectEditing=true);
+            button(g,l,t,304,94,86,text("rename"),true,false,mx,my,() -> name(BuildingPayloads.Kind.RENAME));
+        } else {
+            showCouncilMandate(g,l,t,mx,my,118,166);
+        }
+        int y=data.manageable()?118:186;
+        button(g,l,t,214,y,176,text("relations"),true,false,mx,my,() -> {relationEditing=true;relationHome=false;relationDetailPage=0;});
+        if (data.compact().visible()) button(g,l,t,214,y+23,176,
+                compactText(data.compact().crowned()?"council_title":"title"),true,false,mx,my,this::openCompact);
+        if(data.manageable()) {
+            KingdomUiAssets.card(g,l+206,t+193,192,71,false);
+            KingdomUiAssets.section(g,font,text("council_anchor_actions"),l+206,t+193,192,false);
+            councilSecondary(g,l,t,mx,my,214,215,176,text("story_target"),() -> action(BuildingPayloads.Kind.REBIND));
+            // Release opens the existing confirmation and never sends directly from this page.
+            councilSecondary(g,l,t,mx,my,214,238,176,text("release"),() -> releasing=true);
+        }
+    }
+
+    private void showCouncilMandate(GuiGraphics g,int l,int t,int mx,int my,int textY,int buttonY) {
+        VillageUiTheme.drawWrappedScaled(g,font,text("council_mandate_requirement",de.quest.shrine.VillageBondLevel.TRUSTED.label()),
+                l+214,t+textY,176,INK,.75f,5);
+        button(g,l,t,214,buttonY-24,176,text("mandate"),true,false,mx,my,() -> action(BuildingPayloads.Kind.MANDATE));
+    }
+
+    private void councilSecondary(GuiGraphics g,int l,int t,int mx,int my,int x,int y,int w,String label,Runnable action) {
+        boolean hover=within(mx,my,l+x,t+y,w,18);
+        VillageUiTheme.drawButton(g,font,l+x,t+y,w,18,label,true,hover,false,VillageUiTheme.ButtonTone.PAPER);
+        if(hover) hints.setTooltipForNextFrame(font,Component.literal(label),mx,my);
+        controls.add(new Control(l+x,t+y,w,true,action));
+    }
+
+    private void renderCouncilHub(GuiGraphics g,int l,int t,int mx,int my) {
+        subpage(g,l,t,text(councilTrade?"nav_trade":"council_title"),KingdomUiAssets.DetailIcon.THRONE,43,265);
+        button(g,l,t,376,10,24,text("close"),true,false,mx,my,this::onClose);
+        JournalV3Visuals.heading(g,font,data.name(),l+41,t+54,226,1.35f,INK);
+        if (councilTrade) {
+            button(g,l,t,40,136,330,Component.translatable("screen.village-quest.journal.quests.open_routes").getString(),
+                    true,false,mx,my,()->de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.CARAVAN_MAP,"routes"));
+            return;
+        }
+        JournalV3Visuals.illustration(g,QuestArtwork.Motif.COMPACTS_MEETING.largeTexture(),l+264,t+52,111,42);
+        String realm=data.compact().lines().stream().filter(entry -> compactKey(entry).equals("realm"))
+                .findFirst().map(Component::getString).orElseGet(() -> text("council_no_realm"));
+        VillageUiTheme.drawWrappedScaled(g,font,realm,l+42,t+75,214,INK,.8f,2);
+        if(within(mx,my,l+39,t+73,218,23)) hints.setTooltipForNextFrame(font,Component.literal(realm),mx,my);
+        var crisis = data.diplomacy().crisis();
+        if (!crisis.phase().equals("none") && !crisis.phase().equals("resolved") && !crisis.phase().equals("lapsed"))
+            line(g,text("crisis_phase."+crisis.phase()),l+42,t+99,210,0xFF875021);
+
+        hubCard(g,l,t,mx,my,39,119,"nav_buildings","hub_buildings",KingdomUiAssets.DetailIcon.TABLE,true,()->councilBuildings=true);
+        hubCard(g,l,t,mx,my,211,119,"diplomacy","hub_diplomacy",KingdomUiAssets.DetailIcon.BOOK,true,
+                () -> enterDiplomacy(DiplomacyParent.COUNCIL));
+        if (mediationGuided()) highlightLastControl(g);
+        hubCard(g,l,t,mx,my,39,193,"nav_trade","hub_trade",KingdomUiAssets.DetailIcon.STALL_GREEN,true,()->councilTrade=true);
+        hubCard(g,l,t,mx,my,211,193,"nav_kingdom","hub_kingdom",KingdomUiAssets.DetailIcon.THRONE,
+                data.compact().visible() || data.manageable(), () -> { if(data.compact().visible()) openCompact(); else projectEditing=true; });
+        if (guidedCompactAction()>=0) highlightLastControl(g);
+    }
+
+    private void hubCard(GuiGraphics g,int l,int t,int mx,int my,int x,int y,String title,String description,
+                         KingdomUiAssets.DetailIcon icon,boolean enabled,Runnable open) {
+        int cardWidth=164,cardHeight=64;
+        boolean hover=within(mx,my,l+x,t+y,cardWidth,cardHeight);
+        KingdomUiAssets.card(g,l+x,t+y,cardWidth,cardHeight,hover&&enabled);
+        KingdomUiAssets.detailIcon(g,icon,l+x+8,t+y+12,23);
+        VillageUiTheme.drawButton(g,font,l+x+36,t+y+10,118,19,text(title),enabled,hover,false);
+        VillageUiTheme.drawWrappedScaled(g,font,text(description),l+x+36,t+y+35,118,MUTED,.75f,3);
+        controls.add(new Control(l+x,t+y,cardWidth,enabled,open,cardHeight));
+    }
+
+    private boolean mediationGuided() {
+        String pinned = de.quest.client.config.QuestTrackerFocus.current().quest();
+        var mediation=data.diplomacy().crisis();
+        return data.manageable() && !data.diplomacy().readOnly() && (pinned.isEmpty() || pinned.equals("special:promise"))
+                && switch (mediation.phase()) {
+                    case "open" -> mediation.heard()==3;
+                    case "withdrawn" -> (mediation.heard()&2)!=0;
+                    case "ready" -> true;
+                    default -> false;
+                };
+    }
+
+    private void highlightLastControl(GuiGraphics graphics) {
+        var control=controls.getLast();
+        if (control.enabled()) de.quest.client.ui.QuestGuidance.frame(graphics,control.x(),control.y(),control.width(),control.height());
+    }
+    private void renderCompact(GuiGraphics g, int l, int t, int mx, int my) {
+        controls.clear();
+        hints.clear();
+        JournalV3Visuals.insetBoard(g,l-16,t-10,W,H);
+        KingdomUiAssets.managementHeader(g,font,compactText(data.compact().crowned() ? "council_title" : "title"),
+                KingdomUiAssets.DetailIcon.THRONE,l-16,t-10,W);
+        button(g, l, t, 376, 10, 24, text("close"), true, false, mx, my, this::onClose);
+        boolean road = roadActive();
+        if (data.compact().crowned() && !road) {
+            renderCrownCouncil(g, l, t, mx, my);
+            drawCompactFocus(g);
+            return;
+        }
+        KingdomUiAssets.card(g,l+26,t+94,363,199,false);
+        if (road) {
+            renderRoadDecision(g,l,t,mx,my);
+            drawCompactFocus(g);
+            return;
+        }
+        JournalV3Visuals.illustration(g,QuestArtwork.Motif.COMPACTS_MEETING.largeTexture(),l+136,t+33,144,54);
+        var buttons = java.util.stream.IntStream.range(0,data.compact().buttons().size())
+                .filter(i->data.compact().buttons().get(i).emblem()<=0).boxed().toList();
+        var lines = data.compact().lines();
+        int pages = Math.max(1, Math.max((buttons.size() + 4) / 5, (lines.size() + 3) / 4));
+        compactPage = Math.min(compactPage, pages - 1);
+        int y = 104;
+        for (int i = compactPage * 4; i < Math.min(lines.size(), (compactPage + 1) * 4); i++) {
+            var info = lines.get(i);
+            line(g, info.getString(), l + 35, t + y, 344, INK);
+            if (within(mx, my, l + 35, t + y, 344, 13)) hints.setTooltipForNextFrame(font, info, mx, my);
+            y += 13;
+        }
+        for (int i = compactPage * 5; i < Math.min(buttons.size(), (compactPage + 1) * 5); i++) {
+            int index = buttons.get(i);
+            renderCompactOption(g, l, t, mx, my, index, 39, 136 + (i % 5) * 20, 332);
+        }
+        renderCompactFooter(g, l, t, mx, my, pages, true);
+        drawCompactFocus(g);
+    }
+
+    private static final String ROAD = "screen.village-quest.compacts.road.";
+
+    private boolean roadActive() {
+        return data.compact().lines().stream().anyMatch(line ->
+                de.quest.client.ui.QuestGuidance.key(line).equals(ROAD + "decision.intro"));
+    }
+
+    private BuildingPayloads.CompactButton roadOption(String name) {
+        return data.compact().buttons().stream().filter(option ->
+                de.quest.client.ui.QuestGuidance.key(option.label()).equals(ROAD + name)).findFirst().orElse(null);
+    }
+
+    private void renderRoadDecision(GuiGraphics g, int l, int t, int mx, int my) {
+        JournalV3Visuals.illustration(g,QuestArtwork.Motif.ROAD_OF_CONCORD.largeTexture(),l+136,t+33,144,54);
+        var panel = data.compact();
+        Component intro = roadDiplomacy ? panel.lines().stream()
+                .filter(line -> List.of(ROAD+"evidence",ROAD+"agreement").contains(de.quest.client.ui.QuestGuidance.key(line)))
+                .findFirst().orElse(Component.empty()) : Component.translatable(ROAD+"decision.intro");
+        var introLines = wrapCompact(intro.getString(), 334, .8f);
+        int introHeight = introLines.size()*9 + 12;
+        var decisions = panel.buttons().stream()
+                .filter(option -> List.of("share_receipt","close_post","check_manifest","blame_courier").stream()
+                        .anyMatch(key -> de.quest.client.ui.QuestGuidance.key(option.label()).equals(ROAD+key))).toList();
+        var post = roadOption("find_post");
+        var cards = List.of("diplomacy", "relief", "defence");
+        var details = cards.stream().map(choice -> compactText("road.decision."+choice+".detail")).toList();
+        var requirements = cards.stream().map(choice -> compactText(choice.equals("relief") && panel.lines().stream()
+                .anyMatch(line -> de.quest.client.ui.QuestGuidance.key(line).equals(ROAD+"relief_ready"))
+                ? "road.decision.relief.prepared" : "road.decision."+choice+".requirement")).toList();
+        int maxCardHeight = java.util.stream.IntStream.range(0,cards.size())
+                .map(i -> storyCardHeight(113, details.get(i), requirements.get(i))).max().orElse(0);
+        int detailHeight = roadDiplomacy ? decisions.stream().mapToInt(option ->
+                wrapCompact(roadConsequence(option).getString(), 334, .74f).size()*9 + 31).sum() + 24
+                : maxCardHeight + (post==null?0:26);
+        int contentHeight = introHeight + detailHeight + 4;
+        compactScrollLimit=Math.max(0, contentHeight-(COMPACT_BOTTOM-COMPACT_TOP));
+        compactScroll=Math.clamp(compactScroll,0,compactScrollLimit);
+        int contentY=t+COMPACT_TOP-compactScroll;
+        boolean hover = within(mx,my,l+30,t+COMPACT_TOP,351,COMPACT_BOTTOM-COMPACT_TOP);
+        int first = controls.size();
+        g.enableScissor(l+29,t+COMPACT_TOP,l+382,t+COMPACT_BOTTOM);
+        try {
+            compactLines(g,introLines,l+36,contentY+4,INK,.8f);
+            int y=contentY+introHeight;
+            if (roadDiplomacy) {
+                for (var choice:decisions) {
+                    var explanation=roadConsequence(choice);
+                    button(g,l,t,36,y-t-24,334,choice.label().getString(),compactPending==null,false,mx,hover?my:-1,
+                            ()->compactAction(choice.token(),""));
+                    var control=controls.getLast();
+                    if (hover && within(mx,my,control.x(),control.y(),control.width(),control.height()))
+                        hints.setTooltipForNextFrame(font,explanation,mx,my);
+                    y=compactLines(g,wrapCompact(explanation.getString(),334,.74f),l+38,y+21,MUTED,.74f)+10;
+                }
+                button(g,l,t,36,y-t-24,124,text("back"),compactPending==null,false,mx,hover?my:-1,this::onClose);
+            } else {
+                if (post!=null) {
+                    button(g,l,t,36,y-t-24,334,post.label().getString(),compactPending==null,false,mx,hover?my:-1,
+                            ()->compactAction(post.token(),""));
+                    boolean needsLocation=panel.lines().stream().anyMatch(line ->
+                            de.quest.client.ui.QuestGuidance.key(line).equals(ROAD+"ask_council"));
+                    String pin=de.quest.client.config.QuestTrackerFocus.current().quest();
+                    if (needsLocation && (pin.isEmpty() || pin.equals("story:kingdom:crowns_and_compacts"))) highlightLastControl(g);
+                    y+=26;
+                }
+                for (int i=0;i<cards.size();i++) {
+                    var choice=cards.get(i);
+                    var option=switch(choice) {
+                        case "diplomacy" -> roadOption("check_manifest")==null ? roadOption("share_receipt") : roadOption("check_manifest");
+                        case "relief" -> roadOption("prepare_relief");
+                        default -> roadOption("prepare_defence");
+                    };
+                    storyCard(g,l+30+i*117,y,113,maxCardHeight,mx,hover?my:-1,List.of("talk","trade","active").get(i),
+                            compactText("road.decision."+choice+".title"),details.get(i),requirements.get(i),
+                            compactText("road.decision."+choice+".select"),option!=null && compactPending==null,() -> {
+                                if (choice.equals("diplomacy")) {
+                                    roadDiplomacy=true;
+                                    compactScroll=0;
+                                } else compactAction(option.token(),"");
+                            });
+                }
             }
-        } else if(!data.selectedVillage().equals(BuildingPayloads.NONE) && !data.manageable())
-            button(g,l,t,278,191,120,text("mandate"),true,false,mx,my,() -> action(BuildingPayloads.Kind.MANDATE));
-        if(!founding && !data.manageable() && !data.selectedVillage().equals(BuildingPayloads.NONE))
-            VillageUiTheme.drawWrappedScaled(g,font,text("council_mandate_requirement",de.quest.shrine.VillageBondLevel.TRUSTED.label()),l+286,t+239,104,INK,.68f,8);
+        } finally { g.disableScissor(); }
+        finishCompactScroll(g,l,t,COMPACT_BOTTOM,contentHeight,first);
+        renderCompactFooter(g,l,t,mx,my,1,false);
+    }
+
+    private static Component roadConsequence(BuildingPayloads.CompactButton option) {
+        return Component.translatable(de.quest.client.ui.QuestGuidance.key(option.label())+".consequence");
+    }
+
+    private List<String> wrapCompact(String text, int width, float scale) {
+        return text.isBlank() ? List.of() : VillageUiTheme.wrapScaledLines(font,text,width,scale);
+    }
+
+    private int compactLines(GuiGraphics g,List<String> lines,int x,int y,int color,float scale) {
+        for (String line:lines) {
+            VillageUiTheme.drawStringScaled(g,font,line,x,y,color,scale);
+            y+=9;
+        }
+        return y;
+    }
+
+    private void finishCompactScroll(GuiGraphics g,int l,int t,int bottom,int contentHeight,int firstControl) {
+        controls.subList(firstControl,controls.size()).removeIf(control ->
+                control.y()<t+COMPACT_TOP || control.y()+control.height()>t+bottom);
+        int viewport=bottom-COMPACT_TOP;
+        VillageUiTheme.drawScrollBar(g,l+380,t+COMPACT_TOP,viewport,viewport,contentHeight,compactScroll,compactScrollLimit);
+    }
+
+    private int storyCardHeight(int width,String detail,String requirement) {
+        return 61 + 9*(wrapCompact(detail,width-14,.72f).size()+wrapCompact(requirement,width-14,.68f).size());
+    }
+
+    private void storyCard(GuiGraphics g,int x,int y,int w,int h,int mx,int my,String icon,
+                           String title,String detail,String requirement,String action,boolean enabled,Runnable choose) {
+        KingdomUiAssets.card(g,x,y,w,h,false);
+        de.quest.client.ui.NpcDialogTheme.icon(g,icon,x+7,y+7,17);
+        line(g,title,x+29,y+11,w-34,INK);
+        int row=compactLines(g,wrapCompact(detail,w-14,.72f),x+7,y+29,INK,.72f);
+        compactLines(g,wrapCompact(requirement,w-14,.68f),x+7,row+3,MUTED,.68f);
+        int actionY=y+h-24;
+        VillageUiTheme.drawButton(g,font,x+5,actionY,w-10,18,action,enabled,within(mx,my,x+5,actionY,w-10,18),false);
+        if (within(mx,my,x,y,w,h)) hints.setTooltipForNextFrame(font,Component.literal(
+                detail+(requirement.isEmpty()?"":"\n"+requirement)),mx,my);
+        controls.add(new Control(x+5,actionY,w-10,enabled,choose));
+    }
+
+    private void renderCrownCouncil(GuiGraphics g, int l, int t, int mx, int my) {
+        var panel=data.compact();
+        var sovereign=panel.lines().stream().filter(line -> compactKey(line).equals("sovereign")).findFirst();
+        int emblem=panel.realmEmblem();
+        int accent = switch (emblem) {
+            case 1 -> 0xFF3B716F;
+            case 2 -> 0xFF695878;
+            case 3 -> 0xFF5C667C;
+            case 4 -> 0xFF786029;
+            case 5 -> 0xFF78554A;
+            default -> 0xFF4F6340;
+        };
+        g.fill(l+26,t+41,l+389,t+73,accent);
+        g.fill(l+27,t+42,l+388,t+72,0x52302013);
+        JournalV3Visuals.illustration(g,QuestArtwork.Motif.COMPACTS_CORONATION.largeTexture(),l+256,t+42,106,30);
+        if (emblem>=0) {
+            var stack=de.quest.kingdom.CrownCompactsRewards.previewBanner(minecraft.level==null?null:minecraft.level.registryAccess(),
+                    de.quest.kingdom.CrownCompacts.Emblem.values()[emblem]);
+            if (!stack.isEmpty()) {
+                var pose=g.pose();
+                pose.pushMatrix();
+                try { pose.translate(l+36,t+46).scale(1.25f); g.renderFakeItem(stack,0,0); }
+                finally { pose.popMatrix(); }
+            }
+        }
+        JournalV3Visuals.heading(g,font,panel.realmName().isBlank()?compactText("council_title"):panel.realmName(),
+                l+63,t+45,185,1f,0xFFF9E8B4);
+        sovereign.ifPresent(line -> VillageUiTheme.drawWrappedScaled(g,font,line.getString(),l+63,t+58,185,0xFFF4E4C0,.74f,2));
+        boolean showCouncilAction = councilOptions != null || hasCouncilOptions(BuildingPayloads.CompactSection.MANAGEMENT);
+        int tabX = 35;
+        for (var tab:CompactTab.values()) {
+            int tabWidth = !showCouncilAction ? 112 : switch (tab) {
+                case OVERVIEW -> 90;
+                case PROJECTS -> 64;
+                case CHRONICLE -> 65;
+            };
+            button(g,l,t,tabX,52,tabWidth,compactText("tab_"+tab.name().toLowerCase(Locale.ROOT)),
+                    true,tab==compactTab && councilOptions==null,mx,my,() -> {
+                        compactTab=tab; councilOptions=null; compactScroll=0; compactFocus=-1;
+                    });
+            tabX += tabWidth+4;
+            if (councilOptions==null && tab==CompactTab.PROJECTS && compactTab!=tab
+                    && (data.compact().buttons().stream().anyMatch(BuildingPayloads.CompactButton::guided)
+                        || data.compact().lines().stream().anyMatch(entry -> compactKey(entry).startsWith("project.guide_"))))
+                highlightLastControl(g);
+        }
+        if (councilOptions!=null)
+            button(g,l,t,tabX,52,113,text("back"),compactPending==null,false,mx,my,this::onClose);
+        else if (showCouncilAction)
+            button(g,l,t,tabX,52,113,compactText("council_management"),compactPending==null,false,mx,my,
+                    ()->openCouncilOptions(BuildingPayloads.CompactSection.MANAGEMENT));
+
+        String status = compactStatusText();
+        int statusRows = councilStatusRows(status);
+        int contentBottom = councilContentBottom(statusRows);
+        KingdomUiAssets.card(g,l+26,t+96,363,contentBottom-96+3,false);
+        int first=controls.size();
+        boolean hover = within(mx,my,l+30,t+COMPACT_TOP,351,contentBottom-COMPACT_TOP);
+        int y=t+COMPACT_TOP+3-compactScroll;
+        int start=y;
+        int mouse=hover?my:-1;
+        g.enableScissor(l+29,t+COMPACT_TOP,l+382,t+contentBottom);
+        try {
+            if (councilOptions!=null) {
+                String heading=councilOptions==BuildingPayloads.CompactSection.AGENDA ? "council_change_agenda" : "council_management";
+                y=councilSection(g,l,y,compactText(heading),accent);
+                y=renderCouncilOptions(g,l,t,mx,mouse,y,councilOptions);
+                if (y==start+21) y=councilLine(g,l,y,Component.translatable(COMPACT+"no_actions"),"info",mx,mouse,accent);
+                if (councilOptions==BuildingPayloads.CompactSection.MANAGEMENT && panel.contactPages()>1) {
+                    int page=panel.contactPage();
+                    button(g,l,t,39,y-t-24,28,"‹",page>0 && compactPending==null,false,mx,mouse,()->compactContactPage(page-1));
+                    button(g,l,t,343,y-t-24,28,"›",page+1<panel.contactPages() && compactPending==null,false,mx,mouse,()->compactContactPage(page+1));
+                    line(g,compactText("contacts_page",page+1,panel.contactPages()),l+78,y+5,250,INK);
+                    y+=24;
+                }
+            } else if (compactTab==CompactTab.CHRONICLE) {
+                for (var entry:panel.chronicle()) {
+                    String key=compactKey(entry);
+                    String icon=key.startsWith("history.")?"talk":key.startsWith("project.")?"active":"turn_in";
+                    y=councilLine(g,l,y,entry,icon,mx,mouse,accent);
+                }
+            } else if (compactTab==CompactTab.PROJECTS) {
+                y=renderCouncilProjects(g,l,t,mx,mouse,y,accent);
+            } else {
+                var agenda=panel.lines().stream().filter(line->compactKey(line).equals("project.agenda_current")).findFirst();
+                if (agenda.isPresent()) {
+                    y=councilLine(g,l,y,agenda.orElseThrow(),"info",mx,mouse,accent);
+                    if (hasCouncilOptions(BuildingPayloads.CompactSection.AGENDA)) {
+                        button(g,l,t,39,y-t-24,154,compactText("council_change_agenda"),compactPending==null,false,mx,mouse,
+                                ()->openCouncilOptions(BuildingPayloads.CompactSection.AGENDA));
+                        y+=24;
+                    }
+                }
+                var members=panel.lines().stream().filter(line->compactKey(line).equals("member")).toList();
+                if (!members.isEmpty()) {
+                    y=councilSection(g,l,y,compactText("council_members"),accent);
+                    for (var member:members) y=councilLine(g,l,y,member,"talk",mx,mouse,accent);
+                }
+                y=councilSection(g,l,y,compactText("tab_projects"),accent);
+                for (var entry:panel.lines()) {
+                    String key=compactKey(entry);
+                    if (key.equals("realm") || key.equals("sovereign") || key.equals("member") || key.equals("project.agenda_current")
+                            || key.startsWith("road.")) continue;
+                    y=councilLine(g,l,y,entry,"active",mx,mouse,accent);
+                }
+
+            }
+        } finally { g.disableScissor(); }
+        int height=y-start+6;
+        compactScrollLimit=Math.max(0,height-(contentBottom-COMPACT_TOP));
+        compactScroll=Math.clamp(compactScroll,0,compactScrollLimit);
+        finishCompactScroll(g,l,t,contentBottom,height,first);
+        if (statusRows>0) {
+            int statusTop = councilStatusTop(statusRows);
+            drawCompactStatus(g,l,t+statusTop,mx,my,status,compactPending==null && compactFailed,
+                    COUNCIL_BOTTOM-statusTop,statusRows);
+        }
+    }
+
+    private int councilStatusRows(String status) {
+        return Math.min(3,wrapCompact(status,336,.78f).size());
+    }
+
+    private static int councilStatusTop(int rows) {
+        return COUNCIL_BOTTOM-9*(rows+1);
+    }
+
+    private static int councilContentBottom(int statusRows) {
+        return statusRows==0 ? COUNCIL_BOTTOM-3 : councilStatusTop(statusRows)-6;
+    }
+
+    private static String compactKey(Component component) {
+        return de.quest.client.ui.QuestGuidance.key(component).replaceFirst("^screen[.]village-quest[.]compacts[.]", "");
+    }
+
+    private boolean hasCouncilOptions(BuildingPayloads.CompactSection section) {
+        return data.compact().buttons().stream().anyMatch(option -> option.section()==section);
+    }
+
+    private void openCouncilOptions(BuildingPayloads.CompactSection section) {
+        councilOptions=section;
+        compactScroll=0;
+        compactFocus=-1;
+    }
+
+    private int councilSection(GuiGraphics g,int l,int y,String heading,int accent) {
+        g.fill(l+36,y+2,l+371,y+3,accent);
+        line(g,heading,l+40,y+7,325,INK);
+        return y+21;
+    }
+
+    private int councilLine(GuiGraphics g,int l,int y,Component entry,String icon,int mx,int my,int accent) {
+        var lines=wrapCompact(entry.getString(),306,.77f);
+        int height=Math.max(21,lines.size()*9+8);
+        g.fill(l+40,y,l+41,y+height,accent);
+        de.quest.client.ui.NpcDialogTheme.icon(g,icon,l+44,y+3,14);
+        if (entry.getStyle().getHoverEvent() instanceof net.minecraft.network.chat.HoverEvent.ShowItem item) {
+            var stack=item.item().create();
+            g.renderFakeItem(stack,l+43,y+2);
+            if (within(mx,my,l+43,y,326,height)) hints.setTooltipForNextFrame(font,getTooltipFromItem(minecraft,stack),mx,my);
+        }
+        compactLines(g,lines,l+64,y+4,INK,.77f);
+        return y+height;
+    }
+
+    private int renderCouncilProjects(GuiGraphics g,int l,int t,int mx,int my,int y,int accent) {
+        var buttons=data.compact().buttons();
+        for (var entry : data.compact().lines()) {
+            if (compactKey(entry).startsWith("project.guide_"))
+                y = councilLine(g,l,y,entry,"info",mx,my,accent);
+        }
+        boolean offered=false;
+        for (String kind:List.of("road","knowledge","supply","peace")) {
+            var partners=java.util.stream.IntStream.range(0,buttons.size()).filter(i ->
+                    compactKey(buttons.get(i).label()).equals("project.propose_"+kind)).boxed().toList();
+            if (partners.isEmpty()) continue;
+            offered=true;
+            var reward=switch(kind) {
+                case "road" -> de.quest.reward.StoryReward.CONCORD_WAYSTONE;
+                case "knowledge" -> de.quest.reward.StoryReward.KINGDOM_CHRONICLE;
+                case "supply" -> de.quest.reward.StoryReward.ROYAL_SUPPLY_CHEST;
+                default -> de.quest.reward.StoryReward.PEACE_BANNER;
+            };
+            var description=wrapCompact(compactText("council_project."+kind+".detail"),318,.78f);
+            int cardHeight=61+description.size()*9+partners.size()*22;
+            KingdomUiAssets.card(g,l+35,y,339,cardHeight,false);
+            g.fill(l+36,y+1,l+373,y+4,accent);
+            line(g,compactText("council_project."+kind+".title"),l+45,y+10,308,INK);
+            int row=compactLines(g,description,l+45,y+26,INK,.78f);
+            var available=de.quest.reward.StoryRewardService.previewItems(reward);
+            if (!available.isEmpty()) {
+                var stack=available.getFirst();
+                g.renderFakeItem(stack,l+45,row+2);
+                line(g,stack.getHoverName().getString(),l+64,row+6,293,INK);
+                if (within(mx,my,l+45,row,316,20)) hints.setTooltipForNextFrame(font,getTooltipFromItem(minecraft,stack),mx,my);
+            }
+            if (available.isEmpty()) line(g,reward.label().getString(),l+45,row+6,308,INK);
+            row+=24;
+            for (int partner:partners) {
+                renderCompactOption(g,l,t,mx,my,partner,45,row-t-24,319);
+                row+=22;
+            }
+            y+=cardHeight+6;
+        }
+        if (!offered) {
+            for (var line:data.compact().lines()) {
+                String key=compactKey(line);
+                if (key.startsWith("project.") && !key.startsWith("project.agenda") && !key.startsWith("project.guide_")
+                        || de.quest.client.ui.QuestGuidance.key(line).equals("quest.village-quest.reward.preview_item"))
+                    y=councilLine(g,l,y,line,"active",mx,my,accent);
+            }
+        }
+        return renderCouncilOptions(g,l,t,mx,my,y,BuildingPayloads.CompactSection.PROJECT);
+    }
+
+    private int renderCouncilOptions(GuiGraphics g,int l,int t,int mx,int my,int y,BuildingPayloads.CompactSection section) {
+        var buttons=data.compact().buttons();
+        for (int i=0;i<buttons.size();i++) {
+            var button=buttons.get(i);
+            if (button.section()!=section || compactKey(button.label()).startsWith("project.propose_")) continue;
+            renderCompactOption(g,l,t,mx,my,i,39,y-t-24,332);
+            y+=23;
+        }
+        return y;
+    }
+
+    private void renderCompactOption(GuiGraphics g, int l, int t, int mx, int my, int index, int x, int y, int width) {
+        var option = data.compact().buttons().get(index);
+        if (option.emblem() > 0) return;
+        String caption = option.emblem() == 0 ? compactText("prepare") : option.label().getString();
+        String fitted = VillageUiTheme.ellipsize(font, caption, width - 18);
+        int left = l + x, top = t + y + 24;
+        boolean hover = within(mx, my, left, top, width, 18);
+        boolean enabled = compactPending == null;
+        VillageUiTheme.drawButton(g, font, left, top, width, 18, fitted, enabled, hover, false);
+        if (hover) hints.setTooltipForNextFrame(font, Component.literal(caption), mx, my);
+        controls.add(new Control(left, top, width, enabled, () -> {
+            if (option.name()) editCompactName(index);
+            else compactAction(option.token(), "");
+        }));
+        if (enabled && (index==guidedCompactAction() || option.guided())) highlightLastControl(g);
+    }
+
+    private int guidedCompactAction() {
+        String pinned=de.quest.client.config.QuestTrackerFocus.current().quest();
+        if (!data.manageable() || !(pinned.isEmpty() || pinned.equals("story:kingdom:crowns_and_compacts"))
+                || data.compact().crowned()) return -1;
+        var options=data.compact().buttons();
+        for (String action : List.of("found","call_coronation","prepare","sign","npc_sign","invite")) {
+            int index=-1;
+            for (int i=0;i<options.size();i++) {
+                var row=options.get(i);
+                boolean matches=action.equals("prepare")
+                        ? row.emblem()==0 && data.compact().draftName().isBlank()
+                        : de.quest.client.ui.QuestGuidance.key(row.label()).equals("screen.village-quest.compacts."+action);
+                if (!matches) continue;
+                if (index>=0) return -1; // Several legitimate partners or charters remain neutral.
+                index=i;
+            }
+            if (index>=0) return index;
+        }
+        return -1;
+    }
+
+    private void editCompactName(int index) {
+        var option = data.compact().buttons().get(index);
+        compactNameEmblem = option.emblem() == 0 ? Math.max(0, data.compact().draftEmblem()) : option.emblem();
+        var selected = emblemOption(compactNameEmblem);
+        compactNameToken = compactNameEmblem >= 0 && selected != null ? selected.token() : option.token();
+        compactFeedback = Component.empty();
+        name(BuildingPayloads.Kind.COMPACT_ACTION);
+        nameField.setValue(option.emblem() == 0 ? data.compact().draftName() : "");
+        positionNameField();
+    }
+
+    private BuildingPayloads.CompactButton emblemOption(int emblem) {
+        return data.compact().buttons().stream().filter(choice -> choice.emblem() == emblem).findFirst().orElse(null);
+    }
+
+    private boolean charterEditor() {
+        return naming == BuildingPayloads.Kind.COMPACT_ACTION && compactNameEmblem >= 0;
+    }
+
+    private void positionNameField() {
+        if (nameField == null) return;
+        int left = (width-W)/2+16;
+        int top = (height-H)/2+10;
+        nameField.setX(left + (charterEditor() ? 44 : 80));
+        nameField.setY(top + (charterEditor() ? 235 : 159));
+        nameField.setWidth(charterEditor() ? 326 : 256);
+        nameField.setSuggestion(charterEditor() && nameField.getValue().isEmpty() ? compactText("name_placeholder") : null);
+    }
+
+    private void renderCharter(GuiGraphics g, int l, int t, int mx, int my) {
+        subpage(g,l,t,compactText("prepare"),KingdomUiAssets.DetailIcon.THRONE,62,256);
+        button(g,l,t,376,10,24,text("close"),(compactPending==null || compactTimedOut),false,mx,my,this::onClose);
+        line(g,compactText("emblem_pick"),l+42,t+76,330,INK);
+        renderEmblemChoices(g,l,t,mx,my);
+        positionNameField();
+        String value = nameField.getValue();
+        boolean valid = de.quest.kingdom.LivingKingdomsState.validName(value);
+        boolean invalid = !value.isEmpty() && !valid;
+        boolean canSubmit = compactPending==null && valid && data.manageable() && emblemOption(compactNameEmblem)!=null;
+        nameField.setEditable(compactPending==null);
+        line(g,compactText("name"),l+42,t+213,330,INK);
+        g.fill(l+41,t+230,l+374,t+253,0xFFAE8D5D);
+        g.fill(l+42,t+231,l+373,t+252,0xFFF2DFB9);
+        String status = compactPending!=null && !compactTimedOut ? compactText("sending")
+                : !compactFeedback.getString().isEmpty() ? compactFeedback.getString()
+                : text(invalid ? "name_invalid" : "name_help");
+        VillageUiTheme.drawWrappedScaled(g,font,status,l+42,t+259,330,
+                invalid || compactPending==null && !compactFeedback.getString().isEmpty() && compactFailed ? 0xFF9A3D32 : INK,.76f,3);
+        button(g,l,t,42,270,158,text("save"),canSubmit,false,mx,my,this::saveName);
+        if (canSubmit && guidedCompactAction()>=0) highlightLastControl(g);
+        button(g,l,t,214,270,158,text("cancel"),(compactPending==null || compactTimedOut),false,mx,my,this::onClose);
+    }
+
+    private void renderEmblemChoices(GuiGraphics g, int l, int t, int mx, int my) {
+        var emblems = de.quest.kingdom.CrownCompacts.Emblem.values();
+        for (int emblem = 0; emblem < emblems.length; emblem++) {
+            var option = emblemOption(emblem);
+            int x = l + 42 + (emblem % 3) * 112;
+            int y = t + 93 + (emblem / 3) * 56;
+            boolean selected = emblem == compactNameEmblem;
+            boolean enabled = option!=null && compactPending==null;
+            boolean hover = within(mx,my,x,y,106,51);
+            g.fill(x,y,x+106,y+51,selected ? 0xFF315D50 : 0xFF9C7D53);
+            g.fill(x+2,y+2,x+104,y+49,selected ? 0xFFC9DFBA : hover && enabled ? 0xFFF5E3BA : 0xFFE7D1A8);
+            var banner = de.quest.kingdom.CrownCompactsRewards.previewBanner(
+                    minecraft.level==null ? null : minecraft.level.registryAccess(), emblems[emblem]);
+            var pose = g.pose();
+            pose.pushMatrix();
+            try {
+                pose.translate(x+5,y+5).scale(1.7f);
+                g.renderFakeItem(banner,0,0);
+            } finally { pose.popMatrix(); }
+            String label = option == null ? "" : option.label().getString();
+            VillageUiTheme.drawWrappedScaled(g,font,label,x+34,y+8,68,INK,.77f,2);
+            if (selected) line(g,compactText("emblem_selected"),x+9,y+37,91,0xFF264739);
+            if (hover && option!=null) hints.setTooltipForNextFrame(font,option.label(),mx,my);
+            int design = emblem;
+            controls.add(new Control(x,y,106,enabled,() -> {
+                compactNameEmblem = design;
+                compactNameToken = option.token();
+            },51));
+        }
+    }
+
+    private void drawCompactFocus(GuiGraphics g) {
+        if (compactFocus < 0 || compactFocus >= controls.size()) return;
+        var control = controls.get(compactFocus);
+        if (!control.enabled()) return;
+        int x = control.x() - 1, y = control.y() - 1;
+        int right = control.x() + control.width() + 1, bottom = control.y() + control.height() + 1;
+        int ink = 0xFF315D50;
+        g.fill(x, y, right, y + 1, ink);
+        g.fill(x, bottom - 1, right, bottom, ink);
+        g.fill(x, y, x + 1, bottom, ink);
+        g.fill(right - 1, y, right, bottom, ink);
+    }
+
+    private void renderCompactFooter(GuiGraphics g, int l, int t, int mx, int my, int pages, boolean showContacts) {
+        if (showContacts && data.compact().contactPages() > 1) {
+            int contact = data.compact().contactPage();
+            int contactPages = data.compact().contactPages();
+            button(g, l, t, 35, 237, 34, "<", contact > 0, false, mx, my, () -> compactContactPage(contact - 1));
+            button(g, l, t, 345, 237, 34, ">", contact + 1 < contactPages, false, mx, my, () -> compactContactPage(contact + 1));
+            line(g, compactText("contacts_page", contact + 1, contactPages), l + 86, t + 266, 245, INK);
+        }
+        if (pages > 1) {
+            button(g, l, t, 35, 257, 34, "<", compactPage > 0, false, mx, my, () -> compactPage--);
+            button(g, l, t, 345, 257, 34, ">", compactPage + 1 < pages, false, mx, my, () -> compactPage++);
+            line(g, compactText("page", compactPage + 1, pages), l + 86, t + 286, 245, INK);
+        }
+        drawCompactStatus(g,l,t,mx,my,compactStatusText(),compactPending==null && compactFailed);
+    }
+
+    private String compactStatusText() {
+        return compactPending!=null && !compactTimedOut ? compactText("sending") : compactFeedback.getString();
+    }
+
+    private void drawCompactStatus(GuiGraphics g,int l,int t,int mx,int my,String status,boolean error) {
+        drawCompactStatus(g,l,t+295,mx,my,status,error,37,4);
+    }
+
+    private void drawCompactStatus(GuiGraphics g,int l,int top,int mx,int my,String status,boolean error,int height,int rows) {
+        if (!status.isBlank()) {
+            KingdomUiAssets.card(g,l+26,top,363,height,false);
+            compactStatus.draw(g,font,status,l+35,top+5,344,rows,.78f,error ? 0xFF9A3D32 : INK);
+            if (within(mx,my,l+35,top+2,344,height-4))
+                hints.setTooltipForNextFrame(font,Component.literal(status),mx,my);
+        }
+    }
+
+    private void compactAction(UUID token, String name) {
+        if (closed || compactPending!=null) return;
+        if (token==null || !ClientPlayNetworking.canSend(BuildingPayloads.CompactAction.ID)) {
+            compactFailed = true;
+            compactFeedback = Component.translatable("screen.village-quest.compacts.action_changed");
+            return;
+        }
+        compactPending = new UUID(session().getMostSignificantBits(), COMPACT_REQUESTS.incrementAndGet());
+        compactPendingTicks = 0;
+        compactTimedOut = false;
+        compactFeedback = Component.empty();
+        UiTestTour.send(new BuildingPayloads.CompactAction(session(), compactPending, token, name));
+    }
+
+    public void compactResult(BuildingPayloads.CompactResult result) {
+        if (!result.request().equals(compactPending)) return;
+        compactPending = null;
+        compactFailed = !result.success();
+        compactTimedOut = false;
+        compactFeedback = result.detail().getString().isBlank() ? Component.translatable(result.feedback()) : result.detail();
+        if (naming == BuildingPayloads.Kind.COMPACT_ACTION) {
+            if (result.success()) cancelName();
+            else if (charterEditor()) {
+                var current = emblemOption(compactNameEmblem);
+                compactNameToken = current == null ? null : current.token();
+            }
+        }
+    }
+
+    private void compactContactPage(int page) {
+        if (!closed && compactPending==null && ClientPlayNetworking.canSend(BuildingPayloads.Action.ID)) {
+            UiTestTour.send(new BuildingPayloads.Action(session(), data.revision(), BuildingPayloads.Kind.COMPACT_CONTACT_PAGE,
+                    data.selectedVillage(), "", page));
+        }
+    }
+    private static String compactText(String key, Object... args) {
+        return Component.translatable("screen.village-quest.compacts." + key, args).getString();
     }
     private void requirement(GuiGraphics g,int l,int t,int y,KingdomUiAssets.DetailIcon icon,String label,String count,boolean passed) {
         if(icon==KingdomUiAssets.DetailIcon.JOB) g.renderItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COMPOSTER),l+214,t+y+24-2);
@@ -445,7 +1229,7 @@ public final class BuildingScreen extends CompatScreen {
         button(g,l,t,254,237,100,text(relationDetails?"relations_summary":"relations_details"),!relationHome,false,mx,my,() -> {relationDetails=!relationDetails;relationDetailPage=0;});
         button(g,l,t,30,267,173,text("relations_scope_short"),true,relationHome,mx,my,() -> {relationHome=true;relationDetailPage=0;});
         button(g,l,t,224,267,161,text("diplomacy"),!relationHome,false,mx,my,() -> {
-            relationEditing=false; projectEditing=false; diplomacyEditing=true;
+            relationEditing=false; projectEditing=false; enterDiplomacy(DiplomacyParent.RELATIONS);
         });
     }
     static List<String> relationLines(net.minecraft.client.gui.Font font,String detail) {
@@ -461,16 +1245,45 @@ public final class BuildingScreen extends CompatScreen {
     }
     private void selectRelation(int index) { partnerIndex=index; relationHome=false; relationDetailPage=0; relationDetails=false; }
     @Override public boolean keyPressed(KeyEvent key) {
+        if (key.key()==InputConstants.KEY_ESCAPE) {
+            onClose();
+            return true;
+        }
         if(crisisEditing && crisisInstructions.key(key)) return true;
-        if(checkHelp>=0 && key.key()==InputConstants.KEY_ESCAPE) { checkHelp=-1; return true; }
-        if(villageEditing && key.key()==InputConstants.KEY_ESCAPE) { villageEditing=false; return true; }
+        if(!crisisEditing && diplomacyEditing && diplomacyInstructions.key(key)) return true;
         if(naming!=null) {
-            if(key.key()==InputConstants.KEY_ESCAPE) { cancelName(); return true; }
             if(key.key()==InputConstants.KEY_RETURN || key.key()==InputConstants.KEY_NUMPADENTER) { saveName(); return true; }
         }
-        if(releasing && key.key()==InputConstants.KEY_ESCAPE) { releasing=false; return true; }
-        if(travelEditing) {
-            if(key.key()==InputConstants.KEY_ESCAPE) { travelEditing=false; return true; }
+        if (compactEditing && naming == null) {
+            int move=switch (key.key()) {
+                case InputConstants.KEY_UP -> -18;
+                case InputConstants.KEY_DOWN -> 18;
+                case InputConstants.KEY_PAGEUP -> -130;
+                case InputConstants.KEY_PAGEDOWN -> 130;
+                default -> 0;
+            };
+            if (move!=0 && compactScrollLimit>0) {
+                compactScroll=Math.clamp(compactScroll+move,0,compactScrollLimit);
+                compactFocus=-1;
+                return true;
+            }
+            if (key.key() == InputConstants.KEY_TAB && !controls.isEmpty()) {
+                int step = key.hasShiftDown() ? -1 : 1;
+                if (compactFocus < 0 && step < 0) compactFocus = 0;
+                for (int i = 0; i < controls.size(); i++) {
+                    compactFocus = Math.floorMod(compactFocus + step, controls.size());
+                    if (controls.get(compactFocus).enabled()) break;
+                }
+                return true;
+            }
+            if ((key.key() == InputConstants.KEY_RETURN || key.key() == InputConstants.KEY_NUMPADENTER)
+                    && compactFocus >= 0 && compactFocus < controls.size()) {
+                var control = controls.get(compactFocus);
+                if (control.enabled()) control.action().run();
+                return true;
+            }
+        }
+        if(marketPage==MarketPage.TRAVEL) {
             if(key.key()==InputConstants.KEY_LEFT || key.key()==InputConstants.KEY_RIGHT) {
                 int size=data.marketLayout().travel().size(); if(size>0) travelIndex=Math.floorMod(travelIndex+(key.key()==InputConstants.KEY_LEFT?-1:1),size);
                 travelDetailPage=0;
@@ -482,7 +1295,6 @@ public final class BuildingScreen extends CompatScreen {
         }
         if(relationEditing) {
             switch(key.key()) {
-                case InputConstants.KEY_ESCAPE -> { relationEditing=false; return true; }
                 case InputConstants.KEY_TAB -> { relationList=!relationList; return true; }
                 case InputConstants.KEY_UP,InputConstants.KEY_DOWN -> {
                     int direction=key.key()==InputConstants.KEY_UP?-1:1;
@@ -496,15 +1308,9 @@ public final class BuildingScreen extends CompatScreen {
                     return true;
                 }
                 case InputConstants.KEY_LEFT,InputConstants.KEY_RIGHT -> { relationDetailPage=Math.max(0,relationDetailPage+(key.key()==InputConstants.KEY_LEFT?-1:1)); return true; }
-                case InputConstants.KEY_RETURN -> { if(!relationHome && !data.diplomacy().partners().isEmpty()) {relationEditing=false;projectEditing=false;diplomacyEditing=true;} return true; }
+                case InputConstants.KEY_RETURN -> { if(!relationHome && !data.diplomacy().partners().isEmpty()) {relationEditing=false;projectEditing=false;enterDiplomacy(DiplomacyParent.RELATIONS);} return true; }
                 default -> { }
             }
-        }
-        if(key.key()==InputConstants.KEY_ESCAPE) {
-            if(crisisEditing) { crisisEditing=false; return true; }
-            if(diplomacyEditing) { diplomacyEditing=false; projectEditing=true; return true; }
-            if(projectEditing) { projectEditing=false; return true; }
-            if(marketEditing) { marketEditing=false; return true; }
         }
         return super.keyPressed(key);
     }
@@ -539,8 +1345,8 @@ public final class BuildingScreen extends CompatScreen {
     private void renderProjects(GuiGraphics g,int l,int t,int mx,int my) {
         controls.clear(); subpage(g,l,t,text("projects"),KingdomUiAssets.DetailIcon.FOUNDING);
         var project=data.recognition();
-        button(g,l,t,263,44,90,text("diplomacy"),data.manageable(),false,mx,my,() -> { projectEditing=false; diplomacyEditing=true; });
-        button(g,l,t,376,10,24,text("close"),true,false,mx,my,() -> projectEditing=false);
+        button(g,l,t,263,44,90,text("diplomacy"),data.manageable(),false,mx,my,() -> { projectEditing=false; enterDiplomacy(DiplomacyParent.PROJECTS); });
+        button(g,l,t,376,10,24,text("close"),true,false,mx,my,this::onClose);
         KingdomUiAssets.section(g,font,text("recognition_status",project.level(),5,text("recognition_level."+project.level())),l+30,t+94,355,project.level()>=5);
         if(project.level()>=5) { KingdomUiAssets.detailIcon(g,KingdomUiAssets.DetailIcon.THRONE,l+165,t+144,64);
             VillageUiTheme.drawWrappedScaled(g,font,text("recognition_complete"),l+40,t+224,330,INK,.8f,4); return; }
@@ -569,40 +1375,42 @@ public final class BuildingScreen extends CompatScreen {
         });
     }
     private void renderDiplomacy(GuiGraphics g,int l,int t,int mx,int my) {
-        controls.clear(); subpage(g,l,t,text("diplomacy"),KingdomUiAssets.DetailIcon.THRONE);
+        controls.clear(); subpage(g,l,t,text("diplomacy"),KingdomUiAssets.DetailIcon.THRONE,95,223);
         var diplomacy=data.diplomacy(); var partners=diplomacy.partners();
-        line(g,text("diplomacy_choose"),l+30,t+73,200,INK);
         button(g,l,t,238,44,115,text("crisis_panel"),!diplomacy.crisis().phase().equals("none"),false,mx,my,() -> crisisEditing=true);
-        button(g,l,t,376,10,24,text("close"),true,false,mx,my,() -> { diplomacyEditing=false; projectEditing=true; });
+        if (mediationGuided()) highlightLastControl(g);
+        button(g,l,t,376,10,24,text("close"),true,false,mx,my,this::onClose);
         if(partners.isEmpty()) { VillageUiTheme.drawWrappedScaled(g,font,text("diplomacy_none"),l+30,t+109,350,MUTED,.8f,5); return; }
         partnerIndex=Math.min(partnerIndex,partners.size()-1); var partner=partners.get(partnerIndex); var deal=partner.deals().get(dealType);
-        button(g,l,t,30,76,28,"<",partnerIndex>0 || diplomacy.page()>0,false,mx,my,() -> {
+        button(g,l,t,30,50,28,"<",partnerIndex>0 || diplomacy.page()>0,false,mx,my,() -> {
             if(partnerIndex>0) partnerIndex--;else diplomacyPage(diplomacy.page()-1);
         });
-        line(g,partner.name(),l+68,t+106,273,INK);
-        if(within(mx,my,l+65,t+98,280,22)) hints.setTooltipForNextFrame(font,Component.literal(partner.name()+"\n"+text("diplomacy_page",diplomacy.page()+1,diplomacy.pages(),partnerIndex+1,partners.size())),mx,my);
-        button(g,l,t,357,76,28,">",partnerIndex+1<partners.size() || diplomacy.page()+1<diplomacy.pages(),false,mx,my,() -> {
+        line(g,partner.name(),l+68,t+79,273,INK);
+        if(within(mx,my,l+65,t+73,280,21)) hints.setTooltipForNextFrame(font,Component.literal(partner.name()+"\n"+text("diplomacy_page",diplomacy.page()+1,diplomacy.pages(),partnerIndex+1,partners.size())),mx,my);
+        button(g,l,t,357,50,28,">",partnerIndex+1<partners.size() || diplomacy.page()+1<diplomacy.pages(),false,mx,my,() -> {
             if(partnerIndex+1<partners.size()) partnerIndex++;else diplomacyPage(diplomacy.page()+1);
         });
         var icons=new KingdomUiAssets.DetailIcon[]{KingdomUiAssets.DetailIcon.STALL_GREEN,KingdomUiAssets.DetailIcon.JOB,KingdomUiAssets.DetailIcon.ADULT};
         for(int i=0;i<3;i++) {
-            int choice=i,x=l+30+i*120,y=t+134;
+            int choice=i,x=l+30+i*120,y=t+102;
             KingdomUiAssets.metric(g,font,icons[i],text("diplomacy_type."+i),text("diplomacy_goal."+i),x,y,112,42,dealType==i);
             controls.add(new Control(x,y,112,true,() -> dealType=choice,42));
             if(within(mx,my,x,y,112,42)) hints.setTooltipForNextFrame(font,Component.literal(text("diplomacy_help."+i)),mx,my);
-            button(g,l,t,30+i*120,162,112,text("diplomacy_terms."+i),true,dealTerms==i,mx,my,() -> dealTerms=choice);
+            button(g,l,t,30+i*120,126,112,text("diplomacy_terms."+i),true,dealTerms==i,mx,my,() -> dealTerms=choice);
         }
-        VillageUiTheme.drawWrappedScaled(g,font,text("diplomacy_help."+dealType)+" "+text("diplomacy_terms_help."+dealTerms),l+30,t+212,355,INK,.7f,3);
+        String agreement=text("diplomacy_help."+dealType);
+        String terms=text("diplomacy_terms_help."+dealTerms);
         String status=deal.status()==0?(deal.incoming()?"incoming":"outgoing"):Integer.toString(deal.status());
-        line(g,text("diplomacy_status."+status),l+30,t+242,355,INK);
+        var details=new ArrayList<String>(List.of(agreement,terms,text("diplomacy_status."+status)));
         if(deal.status()==0 && !deal.reaction().equals("none")) {
             String response=text("diplomacy_response."+deal.personality()+"."+deal.reaction(),text("diplomacy_terms."+deal.preferred()),
                     deal.need().equals("none")?"":Component.translatable("text.village-quest.village_network.need."+deal.need()));
-            line(g,response,l+30,t+255,355,MUTED);
-            if(within(mx,my,l+28,t+252,360,16)) hints.setTooltipForNextFrame(font,Component.literal(response),mx,my);
-        } else if(deal.status()>=0) line(g,text("diplomacy_current",text("diplomacy_terms."+deal.terms())),l+30,t+255,355,MUTED);
+            details.add(response);
+        } else if(deal.status()>=0) details.add(text("diplomacy_current",text("diplomacy_terms."+deal.terms())));
         var route=partner.connection().equals("none")?text("diplomacy_route_none"):Component.translatable("screen.village-quest.trade_route.availability."+partner.connection()).getString();
-        line(g,text("diplomacy_route",route),l+30,t+272,355,MUTED);
+        details.add(text("diplomacy_route",route));
+        diplomacyInstructions.draw(g,font,String.join("\n\n",details),l+34,t+176,347,
+                visibleInstructions(106),.8f,INK);
         boolean editable=data.manageable() && !diplomacy.readOnly();
         boolean meeting=dealType==2 && (deal.status()==1 || deal.status()==3 && diplomacy.crisis().kind().equals("loyalty") && diplomacy.crisis().phase().equals("reconciling"));
         if(meeting) {
@@ -633,40 +1441,108 @@ public final class BuildingScreen extends CompatScreen {
                 session(),data.revision(),BuildingPayloads.Kind.DIPLOMACY_PAGE,data.selectedVillage(),"",page));
     }
     private void renderCrisis(GuiGraphics g,int l,int t,int mx,int my) {
-        controls.clear(); subpage(g,l,t,text(data.diplomacy().crisis().kind().equals("loyalty")?"loyalty_panel":"crisis_panel"),KingdomUiAssets.DetailIcon.LANTERN);
+        controls.clear(); subpage(g,l,t,text(data.diplomacy().crisis().kind().equals("loyalty")?"loyalty_panel":"crisis_panel"),
+                KingdomUiAssets.DetailIcon.LANTERN,49,239);
         var crisis=data.diplomacy().crisis(); boolean loyalty=crisis.kind().equals("loyalty");
         button(g,l,t,376,10,24,text("close"),true,false,mx,my,() -> crisisEditing=false);
         if(crisis.phase().equals("none")) return;
-        line(g,text("crisis_pair",crisis.host(),crisis.other()),l+30,t+102,355,INK);
-        KingdomUiAssets.section(g,font,text("crisis_phase."+crisis.phase()),l+30,t+120,355,false);
+        line(g,text("crisis_pair",crisis.host(),crisis.other()),l+30,t+56,355,INK);
+        KingdomUiAssets.section(g,font,text("crisis_phase."+crisis.phase()),l+30,t+72,355,false);
         var need=Component.translatable("text.village-quest.village_network.need."+crisis.need());
-        line(g,text(crisis.competing()?"crisis_competing":"crisis_need",need),l+30,t+144,355,MUTED);
+        line(g,text(crisis.competing()?"crisis_competing":"crisis_need",need),l+30,t+93,355,MUTED);
         if(crisis.phase().equals("open") || crisis.phase().equals("aid"))
-            line(g,text("crisis_time",(crisis.remaining()+1199)/1200),l+30,t+164,355,MUTED);
+            line(g,text("crisis_time",(crisis.remaining()+1199)/1200),l+30,t+106,355,MUTED);
+        line(g,text("crisis_heard",(crisis.heard()&1)!=0?1:0,(crisis.heard()&2)!=0?1:0),l+30,t+119,355,MUTED);
         String instruction=text((loyalty?"loyalty":"crisis")+"_instruction."+crisis.phase(),crisis.host(),crisis.other(),need);
-        if(crisis.phase().equals("reconciling")) instruction+=" "+text(loyalty&&crisis.personality()==2?"loyalty_repair.2":"crisis_repair."+crisis.personality());
+        instruction=instruction.replaceAll("(?<=[.!?]) +(?=\\p{Lu})","\n\n");
+        if(crisis.phase().equals("reconciling")) instruction+="\n\n"+text(loyalty&&crisis.personality()==2?"loyalty_repair.2":"crisis_repair."+crisis.personality());
         instruction += "\n\n" + text("crisis_time.rules");
-        crisisInstructions.draw(g,font,instruction,l+30,t+186,355,5,.75f,INK);
-        if(within(mx,my,l+28,t+183,360,66)) hints.setTooltipForNextFrame(font,Component.literal(instruction),mx,my);
-        boolean editable=data.manageable() && !data.diplomacy().readOnly();
+        crisisInstructions.draw(g,font,instruction,l+34,t+136,347,visibleInstructions(crisisTextHeight(crisis.phase())),.8f,INK);
+        boolean editable=data.manageable() && !data.diplomacy().readOnly() && crisisPending<0;
+        String confirmation=crisisPending>=0?text("crisis_sending"):data.feedback().isBlank()?""
+                :Component.translatable(data.feedback()).getString();
+        drawCompactStatus(g,l,t+293,mx,my,confirmation,
+                data.feedback().equals(TEXT+"stale") || data.feedback().equals(TEXT+"denied"),23,2);
         if(crisis.phase().equals("open")) {
-            for(int i:new int[]{0,1,4}) {
-                int choice=i,slot=i==4?2:i;
-                button(g,l,t,30+slot*120,237,112,text("crisis_choice."+choice),editable&&(!loyalty||choice==4||crisis.heard()==3),false,mx,my,() -> crisisAction(crisis,choice));
-            }
-        } else if(crisis.phase().equals("withdrawn")) button(g,l,t,30,237,355,text("crisis_choice.2"),editable&&(crisis.heard()&2)!=0,false,mx,my,() -> crisisAction(crisis,2));
-        else if(crisis.phase().equals("ready")) button(g,l,t,30,237,355,text("crisis_choice.3"),editable,false,mx,my,() -> crisisAction(crisis,3));
-        line(g,text("crisis_heard",(crisis.heard()&1)!=0?1:0,(crisis.heard()&2)!=0?1:0),l+30,t+286,355,MUTED);
+            int height = java.util.stream.IntStream.of(0,1,4)
+                    .map(i->storyCardHeight(115,text("crisis_card."+i+".detail"),"")).max().orElse(84);
+            int top=t+204, bottom=t+289;
+            crisisCardsLimit=Math.max(0,height+2-(bottom-top));
+            crisisCardsScroll=Math.clamp(crisisCardsScroll,0,crisisCardsLimit);
+            int first=controls.size();
+            int mouse=my>=top && my<bottom?my:-1;
+            g.enableScissor(l+29,top,l+385,bottom);
+            try {
+                for(int i:new int[]{0,1,4}) {
+                    int choice=i,slot=i==4?2:i;
+                    storyCard(g,l+30+slot*119,top-crisisCardsScroll,113,height,mx,mouse,List.of("trade","locked","talk").get(slot),
+                            text("crisis_card."+choice+".title"),text("crisis_card."+choice+".detail"),"",
+                            text("crisis_card."+choice+".select"),editable&&(!loyalty||choice==4||crisis.heard()==3),
+                            () -> crisisAction(crisis,choice));
+                }
+            } finally { g.disableScissor(); }
+            controls.subList(first,controls.size()).removeIf(control->control.y()<top || control.y()+control.height()>bottom);
+            VillageUiTheme.drawScrollBar(g,l+382,top,bottom-top,bottom-top,height+2,crisisCardsScroll,crisisCardsLimit);
+        } else if(crisis.phase().equals("withdrawn") || crisis.phase().equals("ready")) {
+            int choice=crisis.phase().equals("ready")?3:2;
+            button(g,l,t,30,262,355,text("crisis_choice."+choice),editable&&(choice==3 || (crisis.heard()&2)!=0),false,
+                    mx,my,() -> crisisAction(crisis,choice));
+            if (mediationGuided()) highlightLastControl(g);
+        }
+    }
+    private int visibleInstructions(int height) {
+        return Math.max(1,height/Math.max(7,Math.round((font.lineHeight+2)*.8f)));
+    }
+    private static int crisisTextHeight(String phase) {
+        return switch (phase) { case "open" -> 64; case "withdrawn","ready" -> 129; default -> 149; };
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
-        int l=(width-W)/2,t=(height-H)/2;
-        if(crisisEditing && within(responsiveMouseX(x,W,H),responsiveMouseY(y,W,H),l+28,t+183,360,44)
+        int l=(width-W)/2+16,t=(height-H)/2+10;
+        if(marketPage==MarketPage.PLACES && placeScrollLimit>0 && vertical!=0 &&
+                within(responsiveMouseX(x,W,H),responsiveMouseY(y,W,H),l+26,t+182,363,102)) {
+            placeScroll=Math.clamp(placeScroll-(int)Math.signum(vertical),0,placeScrollLimit);
+            return true;
+        }
+        if (compactEditing && naming==null) {
+            int mx=responsiveMouseX(x,W,H), my=responsiveMouseY(y,W,H);
+            int bottom = COMPACT_BOTTOM;
+            if (data.compact().crowned() && !roadActive()) {
+                int rows = councilStatusRows(compactStatusText());
+                bottom = councilContentBottom(rows);
+                int statusTop = councilStatusTop(rows);
+                if (rows>0 && within(mx,my,l+26,t+statusTop,363,COUNCIL_BOTTOM-statusTop)
+                        && compactStatus.scroll(vertical)) return true;
+            } else if (within(mx,my,l+26,t+295,363,40) && compactStatus.scroll(vertical)) return true;
+            if (within(mx,my,l+26,t+COMPACT_TOP,363,bottom-COMPACT_TOP)
+                    && compactScrollLimit>0 && vertical!=0) {
+                compactScroll=Math.clamp(compactScroll-(int)Math.signum(vertical)*18,0,compactScrollLimit);
+                compactFocus=-1;
+                return true;
+            }
+        }
+        if (crisisEditing) {
+            int mx=responsiveMouseX(x,W,H), my=responsiveMouseY(y,W,H);
+            if (within(mx,my,l+26,t+295,363,40) && compactStatus.scroll(vertical)) return true;
+            if (data.diplomacy().crisis().phase().equals("open")
+                    && within(mx,my,l+26,t+204,363,86) && crisisCardsLimit>0 && vertical!=0) {
+                crisisCardsScroll=Math.clamp(crisisCardsScroll-(int)Math.signum(vertical)*18,0,crisisCardsLimit);
+                return true;
+            }
+        }
+        if(crisisEditing && within(responsiveMouseX(x,W,H),responsiveMouseY(y,W,H),l+34,t+136,347,
+                crisisTextHeight(data.diplomacy().crisis().phase()))
                 && crisisInstructions.scroll(vertical)) return true;
+        if(!crisisEditing && diplomacyEditing && within(responsiveMouseX(x,W,H),responsiveMouseY(y,W,H),l+30,t+176,355,106)
+                && diplomacyInstructions.scroll(vertical)) return true;
         return super.mouseScrolled(x,y,horizontal,vertical);
     }
     private void crisisAction(BuildingPayloads.Crisis crisis,int choice) {
-        if(!closed && ClientPlayNetworking.canSend(BuildingPayloads.Action.ID)) UiTestTour.send(new BuildingPayloads.Action(
-                session(),data.revision(),BuildingPayloads.Kind.CRISIS_CHOICE,crisis.id(),Long.toString(crisis.revision()),choice));
+        if(!closed && crisisPending<0 && ClientPlayNetworking.canSend(BuildingPayloads.Action.ID)) {
+            crisisPending=data.revision();
+            crisisPendingTicks=0;
+            UiTestTour.send(new BuildingPayloads.Action(session(),data.revision(),BuildingPayloads.Kind.CRISIS_CHOICE,
+                    crisis.id(),Long.toString(crisis.revision()),choice));
+        }
     }
     private void diplomacyAction(BuildingPayloads.Kind kind,BuildingPayloads.Partner partner,BuildingPayloads.Deal deal,int choice) {
         if(kind==BuildingPayloads.Kind.DIPLOMACY_OFFER && offerPendingRevision>=0) return;
@@ -678,64 +1554,113 @@ public final class BuildingScreen extends CompatScreen {
             UiTestTour.send(new BuildingPayloads.Action(session(),data.revision(),kind,partner.village(),Long.toString(deal.revision()),choice));
         }
     }
-    private void renderMarketPlaces(GuiGraphics g,int l,int t,int mx,int my) {
-        controls.clear(); hints.clear(); JournalV3Visuals.insetBoard(g,l-16,t-10,W,H); KingdomUiAssets.managementHeader(g,font,text("places"),KingdomUiAssets.DetailIcon.STALL_GREEN,l-16,t-10,W);
+    private record MarketStand(BlockPos counter,List<Integer> choices) {}
 
-        button(g,l,t,376,10,24,text("close"),true,false,mx,my,() -> marketEditing=false);
-        VillageUiTheme.drawWrappedScaled(g,font,text("places_intro"),l+26,t+68,363,INK,.7f,1);
-        for(int i=0;i<5;i++) {
-            int index=i,x=26+i*74; boolean selected=placeSlot==i;
-            var occupied=data.marketLayout().assigned().stream().filter(p -> p.slot()==index).findFirst();
-            VillageUiTheme.drawButton(g,font,l+x,t+81,68,45,"",true,within(mx,my,l+x,t+81,68,45),selected);
-            KingdomUiAssets.detailIcon(g,KingdomUiAssets.stall(i),l+x+22,t+84,24);
-            VillageUiTheme.drawStringScaled(g,font,text("place_slot",i+1),l+x+10,t+108,0xFFFFE9BE,.72f);
-            g.fill(l+x+5,t+118,l+x+63,t+124,occupied.isPresent()?0xFF91BC6B:0xFFCBB995);
-            VillageUiTheme.drawStringScaled(g,font,text(occupied.isPresent()?"place_assigned":"place_free"),l+x+9,t+118,0xFF294B28,.6f);
-            controls.add(new Control(l+x,t+81,68,true,() -> placeSlot=index,45));
-        }
-        var assigned=data.marketLayout().assigned().stream().filter(p -> p.slot()==placeSlot).findFirst();
-        KingdomUiAssets.card(g,l+26,t+132,363,25,assigned.isPresent());
-        KingdomUiAssets.detailIcon(g,KingdomUiAssets.stall(placeSlot),l+29,t+134,20);
-        line(g,text("place_slot",placeSlot+1)+" · "+text(assigned.isPresent()?"place_assigned":"place_free"),l+53,t+136,232,INK);
-        VillageUiTheme.drawStringScaled(g,font,assigned.map(p -> text(p.usable()?"place_current":"place_pending",coordinates(p.position()))).orElse(text("place_empty")),l+53,t+147,MUTED,.65f);
-        button(g,l,t,294,111,91,text("place_remove"),data.manageable()&&assigned.isPresent(),false,mx,my,
-                () -> placeAction(BuildingPayloads.Kind.PLACE_REMOVE,0));
-        KingdomUiAssets.section(g,font,text("places_available"),l+26,t+162,363,false);
-        if(within(mx,my,l+26,t+162,363,17)) hints.setTooltipForNextFrame(font,Component.literal(text("places_hint")),mx,my);
-        var candidates=data.marketLayout().candidates(); placePage=Math.min(placePage,Math.max(0,(candidates.size()-1)/3));
-        for(int n=0;n<3;n++) {
-            int index=placePage*3+n; if(index>=candidates.size()) break; var p=candidates.get(index); int y=158+n*34;
-            boolean current=assigned.filter(a -> samePlace(a,p)).isPresent();
-            var used=data.marketLayout().assigned().stream().filter(a -> a.slot()!=placeSlot && (a.position().equals(p.position()) || a.counter().equals(p.counter()) || a.container().equals(p.container()))).findFirst();
-            KingdomUiAssets.card(g,l+26,t+y+24,363,32,current);
-            KingdomUiAssets.detailIcon(g,KingdomUiAssets.stall(current?placeSlot:index),l+29,t+y+24+5,21);
-            VillageUiTheme.drawStringScaled(g,font,text("place_candidate",index+1,coordinates(p.position())),l+54,t+y+24+3,INK,.72f);
-            VillageUiTheme.drawStringScaled(g,font,text("place_counter",coordinates(p.counter())),l+54,t+y+24+13,MUTED,.65f);
-            VillageUiTheme.drawStringScaled(g,font,text("place_container",coordinates(p.container())),l+54,t+y+24+22,MUTED,.65f);
-            button(g,l,t,240,y+7,65,text("place_mark"),true,false,mx,my,() -> {
-                highlights=List.of(p.position(),p.counter(),p.container()); highlightLevel=minecraft.level; highlightTicks=200;
-            });
-            button(g,l,t,312,y+7,73,text(current?"place_assigned":"place_assign"),data.manageable()&&!current&&used.isEmpty(),current,mx,my,
-                    () -> placeAction(BuildingPayloads.Kind.PLACE_ASSIGN,index));
-            if(within(mx,my,l+26,t+y+24,363,32)) {
-                var detail=new ArrayList<Component>(List.of(Component.translatable(TEXT+"place_candidate",index+1,coordinates(p.position())),
-                        Component.translatable(TEXT+"place_counter",coordinates(p.counter())),Component.translatable(TEXT+"place_container",coordinates(p.container()))));
-                used.ifPresent(a -> detail.add(Component.translatable(TEXT+"place_conflict",a.slot()+1)));
-                hints.setTooltipForNextFrame(font,detail,mx,my);
-            }
-        }
-        if(candidates.isEmpty()) VillageUiTheme.drawWrappedScaled(g,font,text("places_none"),l+30,t+193,352,MUTED,.8f,7);
-        button(g,l,t,30,269,28,"<",placePage>0,false,mx,my,() -> placePage--);
-        line(g,(placePage+1)+" / "+Math.max(1,(candidates.size()+2)/3),l+82,t+298,80,MUTED);
-        button(g,l,t,180,269,28,">",(placePage+1)*3<candidates.size(),false,mx,my,() -> placePage++);
-        button(g,l,t,218,269,166,text("travel_title"),true,false,mx,my,() -> travelEditing=true);
+    private List<MarketStand> marketStands() {
+        var groups=new java.util.LinkedHashMap<BlockPos,List<Integer>>();
+        var candidates=data.marketLayout().candidates();
+        for(int i=0;i<candidates.size();i++) groups.computeIfAbsent(candidates.get(i).counter(),ignored -> new ArrayList<>()).add(i);
+        for(var place:data.marketLayout().assigned()) groups.computeIfAbsent(place.counter(),ignored -> new ArrayList<>());
+        return groups.entrySet().stream().map(entry -> new MarketStand(entry.getKey(),entry.getValue())).toList();
     }
+
+    private boolean freeCandidate(BuildingPayloads.Stand candidate) {
+        if(!candidate.usable()) return false;
+        var blocks=List.of(candidate.position(),candidate.counter(),candidate.container());
+        return data.marketLayout().assigned().stream().noneMatch(a -> a.slot()!=placeSlot &&
+                (blocks.contains(a.position()) || blocks.contains(a.counter()) || blocks.contains(a.container())));
+    }
+
+    private void renderMarketPlaces(GuiGraphics g,int l,int t,int mx,int my) {
+        controls.clear();
+        hints.clear();
+        JournalV3Visuals.insetBoard(g,l-16,t-10,W,H);
+        KingdomUiAssets.managementHeader(g,font,text("places"),KingdomUiAssets.DetailIcon.STALL_GREEN,l-16,t-10,W);
+        button(g,l,t,376,10,24,text("close"),true,false,mx,my,this::marketBack);
+        var layout=data.marketLayout();
+        var stands=marketStands();
+        var assigned=layout.assigned().stream().filter(p -> p.slot()==placeSlot).findFirst();
+        line(g,text("place_summary",stands.size(),layout.assigned().size(),layout.capacity()),l+26,t+67,363,INK);
+        for(int i=0;i<5;i++) {
+            int index=i,x=26+i*74;
+            boolean selected=placeSlot==i;
+            var occupant=layout.assigned().stream().filter(p -> p.slot()==index).findFirst();
+            boolean blocked=occupant.isPresent() && !occupant.get().usable();
+            String status=occupant.isEmpty()?"place_free":blocked?"place_blocked":"place_assigned";
+            VillageUiTheme.drawButton(g,font,l+x,t+81,68,46,"",true,within(mx,my,l+x,t+81,68,46),selected);
+            KingdomUiAssets.detailIcon(g,KingdomUiAssets.stall(i),l+x+23,t+84,22);
+            line(g,text("place_slot",i+1),l+x+8,t+104,52,0xFFFFE9BE);
+            g.fill(l+x+5,t+114,l+x+63,t+124,blocked?0xFFE0A17E:occupant.isPresent()?0xFF91BC6B:0xFFCBB995);
+            VillageUiTheme.drawStringScaled(g,font,VillageUiTheme.ellipsize(font,text(status),82),l+x+8,t+116,INK,.65f);
+            controls.add(new Control(l+x,t+81,68,true,() -> {placeSlot=index; placeDetails=null;},46));
+        }
+        KingdomUiAssets.card(g,l+26,t+132,363,27,assigned.isPresent());
+        line(g,text("place_slot",placeSlot+1)+" · "+text(assigned.isEmpty()?"place_free":
+                assigned.get().usable()?"place_assigned":"place_blocked"),l+34,t+141,175,INK);
+        assigned.ifPresent(place -> {
+            button(g,l,t,210,113,81,text("place_mark"),true,false,mx,my,() -> highlightPlace(place));
+            button(g,l,t,298,113,86,text("place_remove"),data.manageable(),false,mx,my,
+                    () -> placeAction(BuildingPayloads.Kind.PLACE_REMOVE,0));
+        });
+        KingdomUiAssets.section(g,font,text("places_available"),l+26,t+163,363,false);
+        placeScrollLimit=Math.max(0,stands.size()-3);
+        placeScroll=Math.clamp(placeScroll,0,placeScrollLimit);
+        var candidates=layout.candidates();
+        for(int row=0;row<3 && placeScroll+row<stands.size();row++) {
+            int index=placeScroll+row,y=182+row*34;
+            var stand=stands.get(index);
+            var occupant=layout.assigned().stream().filter(a -> a.counter().equals(stand.counter())).findFirst();
+            var free=stand.choices().stream().filter(i -> freeCandidate(candidates.get(i))).toList();
+            boolean details=stand.counter().equals(placeDetails);
+            var choices=free.isEmpty()?stand.choices():free;
+            int option=details && !choices.isEmpty()?Math.floorMod(placeAlternative,choices.size()):0;
+            int candidate=choices.isEmpty()?-1:choices.get(option);
+            var place=candidate<0?occupant.orElseThrow():candidates.get(candidate);
+            boolean current=assigned.filter(a -> samePlace(a,place)).isPresent();
+            boolean blocked=free.isEmpty() || occupant.filter(a -> !a.usable()).isPresent();
+            KingdomUiAssets.card(g,l+26,t+y,355,32,details || current);
+            line(g,text("place_stand",index+1),l+33,t+y+4,115,INK);
+            line(g,text(blocked?"place_blocked":occupant.isPresent()?"place_assigned":"place_available"),l+33,t+y+16,107,MUTED);
+            if(details) {
+                line(g,coordinates(place.position()),l+135,t+y+18,88,MUTED);
+                if(within(mx,my,l+132,t+y+17,93,14)) hints.setTooltipForNextFrame(font,List.of(
+                        Component.translatable(TEXT+"place_counter",coordinates(place.counter())),
+                        Component.translatable(TEXT+"place_container",coordinates(place.container()))),mx,my);
+                button(g,l,t,135,y-22,56,text("back"),true,false,mx,my,() -> placeDetails=null);
+                if(choices.size()>1) button(g,l,t,194,y-22,33,(option+1)+"/"+choices.size(),true,false,mx,my,() -> placeAlternative++);
+            } else button(g,l,t,135,y-17,75,text("place_details"),true,false,mx,my,() -> {
+                placeDetails=stand.counter();
+                placeAlternative=0;
+            });
+            button(g,l,t,229,y-17,80,text("place_mark"),true,false,mx,my,() -> highlightPlace(place));
+            boolean canAssign=candidate>=0 && !free.isEmpty() && data.manageable() && !current;
+            button(g,l,t,314,y-17,62,text(assigned.isPresent()?"place_replace":"place_assign"),canAssign,current,mx,my,
+                    () -> placeAction(BuildingPayloads.Kind.PLACE_ASSIGN,candidate));
+        }
+        if(placeScrollLimit>0) VillageUiTheme.drawScrollBar(g,l+383,t+183,97,3,stands.size(),placeScroll,placeScrollLimit);
+        if(stands.isEmpty()) VillageUiTheme.drawWrappedScaled(g,font,text("places_none"),l+31,t+192,352,MUTED,.8f,5);
+        var status=data.feedback().isBlank()?text(data.manageable()?"place_status_hint":"mandate_required"):
+                Component.translatable(data.feedback()).getString();
+        VillageUiTheme.drawWrappedScaled(g,font,status,l+26,t+287,363,INK,.76f,2);
+        button(g,l,t,218,292,166,text("travel_title"),true,false,mx,my,() -> marketPage=MarketPage.TRAVEL);
+    }
+
+    private void highlightPlace(BuildingPayloads.Stand place) {
+        highlights=List.of(place.position(),place.counter(),place.container());
+        highlightLevel=minecraft.level;
+        highlightTicks=200;
+    }
+
+    private void marketBack() {
+        marketPage=marketPage==MarketPage.TRAVEL?MarketPage.PLACES:MarketPage.NONE;
+    }
+
     private static boolean samePlace(BuildingPayloads.Stand a,BuildingPayloads.Stand b) {
         return a.position().equals(b.position()) && a.counter().equals(b.counter()) && a.container().equals(b.container());
     }
     private void renderMarketTravel(GuiGraphics g,int l,int t,int mx,int my) {
         controls.clear(); subpage(g,l,t,text("travel_title"),KingdomUiAssets.DetailIcon.STALL_BLUE);
-        button(g,l,t,376,10,24,text("close"),true,false,mx,my,() -> travelEditing=false);
+        button(g,l,t,376,10,24,text("close"),true,false,mx,my,this::marketBack);
         var trips=data.marketLayout().travel(); travelIndex=Math.min(travelIndex,Math.max(0,trips.size()-1));
         if(trips.isEmpty()) VillageUiTheme.drawWrappedScaled(g,font,text("travel_empty"),l+30,t+118,350,MUTED,.8f,7);
         else {
@@ -789,13 +1714,17 @@ public final class BuildingScreen extends CompatScreen {
         naming=kind; namingPending=false; nameField.setValue(data.name().isBlank()?text("default_name"):data.name()); nameField.setVisible(true); nameField.moveCursorToEnd(false); setInitialFocus(nameField);
     }
     private void cancelName() {
-        naming=null; namingPending=false;
-        if(nameField!=null) { nameField.setVisible(false); nameField.setFocused(false); }
+        naming=null; namingPending=false; compactNameEmblem=-1;
+        if(nameField!=null) { nameField.setEditable(true); nameField.setVisible(false); nameField.setFocused(false); }
         setFocused(null);
     }
     private void saveName() {
         if(naming==null || nameField==null || closed || namingPending || !de.quest.kingdom.LivingKingdomsState.validName(nameField.getValue())
                 || !ClientPlayNetworking.canSend(BuildingPayloads.Action.ID)) return;
+        if (naming == BuildingPayloads.Kind.COMPACT_ACTION) {
+            compactAction(compactNameToken, nameField.getValue());
+            return;
+        }
         action(naming,data.selectedVillage(),nameField.getValue());
         if(naming==BuildingPayloads.Kind.FOUND || naming==BuildingPayloads.Kind.CONFIRM) namingPending=true;
         else cancelName();
@@ -814,22 +1743,58 @@ public final class BuildingScreen extends CompatScreen {
         if (naming!=null) return nameField.mouseClicked(new MouseButtonEvent(x,y,click.buttonInfo()),doubled);
         return false;
     }
+    private void enterDiplomacy(DiplomacyParent parent) {
+        diplomacyParent = parent;
+        diplomacyEditing = true;
+    }
+
     @Override public void tick() {
-        super.tick(); if(offerPendingRevision>=0 && offerPendingTicks<200) offerPendingTicks++;
+        super.tick();
+        if (++deskHeartbeat >= 200) {
+            deskHeartbeat = 0;
+            action(BuildingPayloads.Kind.KEEP_OPEN);
+        }
+        if(offerPendingRevision>=0 && offerPendingTicks<200) offerPendingTicks++;
+        if (compactPending!=null && !compactTimedOut && ++compactPendingTicks>=200) {
+            compactTimedOut = true;
+            compactFeedback = Component.translatable("screen.village-quest.quest_dialog.timeout");
+            compactFailed = true;
+        }
+        if (crisisPending>=0 && ++crisisPendingTicks>=100) {
+            crisisPending=-1;
+            action(BuildingPayloads.Kind.RECHECK);
+        }
     }
     @Override public void onClose() {
+        if (compactPending!=null && !compactTimedOut) return;
+        if (compactTimedOut) { closeSession(); super.onClose(); return; }
         if(checkHelp>=0) { checkHelp=-1; return; }
         if(naming!=null || releasing) { cancelName(); releasing=false; return; }
+        if (compactEditing && councilOptions!=null) { openCouncilOptions(null); return; }
+        if (compactEditing && roadDiplomacy) { roadDiplomacy = false; compactScroll=0; return; }
+        if (compactEditing) { compactEditing = false; return; }
         if(crisisEditing) { crisisEditing=false; return; }
-        if(diplomacyEditing) { diplomacyEditing=false; relationEditing=true; return; }
+        if(diplomacyEditing) {
+            diplomacyEditing=false;
+            projectEditing=diplomacyParent==DiplomacyParent.PROJECTS;
+            relationEditing=diplomacyParent==DiplomacyParent.RELATIONS;
+            return;
+        }
         if(projectEditing) { projectEditing=false; return; }
-        if(travelEditing) { travelEditing=false; return; }
-        if(marketEditing) { marketEditing=false; return; }
+        if(marketPage!=MarketPage.NONE) { marketBack(); return; }
         if(villageEditing) { villageEditing=false; return; }
         if(relationEditing) { relationEditing=false; return; }
+        if (councilBuildings || councilTrade) {
+            councilBuildings=false; councilTrade=false;
+            return;
+        }
         closeSession(); super.onClose();
     }
-    @Override public void removed() { closeSession(); super.removed(); }
+    @Override public void removed() {
+        var next=minecraft.gui.screen();
+        if (!(next instanceof CompatScreen screen) || screen.navigationParent()!=this) closeSession();
+        super.removed();
+    }
     private void closeSession() { if (!closed) { action(BuildingPayloads.Kind.CLOSE); closed=true; } }
     private void mark(int row) {
         if (minecraft.level==null) return; highlights=data.rows().get(row).targets(); highlightLevel=minecraft.level; highlightTicks=200;

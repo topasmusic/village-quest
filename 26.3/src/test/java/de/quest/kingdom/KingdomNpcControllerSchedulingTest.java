@@ -35,7 +35,7 @@ final class KingdomNpcControllerSchedulingTest {
         Fixture(int count) throws ReflectiveOperationException {
             var list=mock(PlayerList.class); when(server.getPlayerList()).thenReturn(list);
             when(list.getPlayers()).thenReturn(players); when(server.overworld()).thenReturn(world);
-            when(world.dimension()).thenReturn(Level.OVERWORLD); when(world.getGameTime()).thenAnswer(i -> clock.get());
+            when(world.dimension()).thenReturn(Level.OVERWORLD); when(world.getServer()).thenReturn(server); when(world.getGameTime()).thenAnswer(i -> clock.get());
             for(int i=0;i<count;i++) {
                 var player=mock(ServerPlayer.class); when(player.level()).thenReturn(world);
                 when(player.blockPosition()).thenReturn(BlockPos.ZERO); players.add(player);
@@ -48,15 +48,17 @@ final class KingdomNpcControllerSchedulingTest {
     }
     @ParameterizedTest @ValueSource(ints={1,8,9,16})
     void boundedRotationHasTheDocumentedObservationRateForEveryOnlinePlayer(int count) throws Exception {
-        var f=new Fixture(count); var dispatched=new ArrayList<ServerPlayer>();
+        var f=new Fixture(count); var dispatched=new ArrayList<ServerPlayer>(); var drawingDispatch=new ArrayList<ServerPlayer>();
         try(var states=mockStatic(LivingKingdomsState.class); var crises=mockStatic(KingdomCrisisService.class);
-            var attacks=mockStatic(KingdomAttackService.class)) {
+            var attacks=mockStatic(KingdomAttackService.class); var drawing=mockStatic(InnDrawingService.class)) {
             states.when(() -> LivingKingdomsState.get(f.server)).thenReturn(f.state);
             crises.when(() -> KingdomCrisisService.observe(any(ServerPlayer.class))).thenAnswer(i -> { dispatched.add(i.getArgument(0)); return null; });
+            drawing.when(() -> InnDrawingService.observe(eq(f.world),any(ServerPlayer.class))).thenAnswer(i -> { drawingDispatch.add(i.getArgument(1)); return null; });
             var totals=new HashMap<ServerPlayer,Integer>();
             for(int round=1;round<=18;round++) {
-                dispatched.clear(); f.at(round*20L);
+                dispatched.clear(); drawingDispatch.clear(); f.at(round*20L);
                 assertEquals(Math.min(8,count),dispatched.size());
+                assertEquals(dispatched,drawingDispatch,"Drawing observation shares the existing eight-player budget and rotation");
                 assertEquals(dispatched.size(),new java.util.HashSet<>(dispatched).size(),"No duplicate observer within a sampling round");
                 dispatched.forEach(player -> totals.merge(player,1,Integer::sum));
             }

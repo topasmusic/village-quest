@@ -26,6 +26,13 @@ public final class KingdomRouteConnections {
         public boolean active() { return reason.equals("active"); }
         public boolean joins(UUID a,UUID b) { return home.equals(a)&&destination.equals(b)||home.equals(b)&&destination.equals(a); }
     }
+    public static int indexOf(PlayerQuestData data, UUID connection) {
+        int count = Math.min(TradeRouteService.MAX_ROUTES, data.getTradeRouteInt("route_count"));
+        for (int index = 0; index < count; index++) {
+            if (connection.equals(TradeRouteData.connectionId(data, index))) return index;
+        }
+        return -1;
+    }
     public static Optional<Connection> route(LivingKingdomsState state,VillageLifeState life,UUID owner,PlayerQuestData data,int index) {
         if(data==null || index<0 || index>=Math.min(TradeRouteService.MAX_ROUTES,data.getTradeRouteInt("route_count"))) return Optional.empty();
         UUID id=TradeRouteData.connectionId(data,index);

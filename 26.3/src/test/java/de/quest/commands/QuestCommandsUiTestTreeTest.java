@@ -25,6 +25,8 @@ final class QuestCommandsUiTestTreeTest {
         assertNull(admin.getChild("coretest"));
         assertNotNull(admin.getChild("uitest"));
         assertNull(admin.getChild("temptest"), "Accepted NPC test tour must be absent");
+        assertNull(admin.getChild("test27"));
+        assertNull(admin.getChild("awtr"));
         assertNotNull(root.getChild("settings").getCommand());
         assertNotNull(root.getChild("rewards").getChild("claim"));
         for(String action:java.util.List.of("on","off","left","right")) {

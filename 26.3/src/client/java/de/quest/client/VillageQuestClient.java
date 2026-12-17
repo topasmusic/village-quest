@@ -1,5 +1,6 @@
 package de.quest.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import de.quest.client.compat.ClientModCompat;
 import de.quest.client.config.VillageQuestClientConfig;
 import de.quest.client.network.ClientQuestNetworking;
@@ -15,6 +16,9 @@ import de.quest.client.ui.InventoryJournalTutorialState;
 import de.quest.registry.ModEntities;
 import de.quest.registry.ModBlockEntities;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
 import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.ModelLayerRegistry;
 import net.minecraft.client.renderer.entity.EntityRenderers;
@@ -53,13 +57,24 @@ public class VillageQuestClient implements ClientModInitializer {
                 context, EquipmentClientInfo.LayerType.MULE_SADDLE, ModelLayers.MULE_SADDLE,
                 DonkeyRenderer.Type.MULE, DonkeyRenderer.Type.MULE_BABY));
         EntityRenderers.register(ModEntities.TRAITOR, TraitorEntityRenderer::new);
+        EntityRenderers.register(ModEntities.COMPACT_RAIDER, TraitorEntityRenderer::new);
         ModelLayerRegistry.registerModelLayer(KingdomNpcEntityRenderer.LAYER,CaravanMerchantEntityRenderer::createModelData);
         EntityRenderers.register(ModEntities.KINGDOM_NPC,KingdomNpcEntityRenderer::new);
+        EntityRenderers.register(ModEntities.CONSTRUCTION_WORKER,KingdomNpcEntityRenderer::new);
+        EntityRenderers.register(ModEntities.COMPACT_MESSENGER, KingdomNpcEntityRenderer::new);
         BlockEntityRendererRegistry.register(ModBlockEntities.GUILD_WAYSHRINE, WayshrineCrystalRenderer::new);
         ClientQuestNetworking.register();
         QuestTrackerHud.register();
         de.quest.client.hud.NpcSpeechHud.register();
         TradeRouteMinimapHud.register();
         InventoryJournalTutorialState.bootstrap();
+        var journalKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.village-quest.journal_quests", InputConstants.KEY_J, TradeRouteMinimapHud.keyCategory()));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            boolean open = false;
+            while (journalKey.consumeClick()) open = true;
+            if (open && client.player != null && client.gui.screen() == null && !journalKey.same(client.options.keyInventory))
+                de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.JOURNAL_QUESTS);
+        });
     }
 }

@@ -5,7 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import de.quest.quest.story.StoryArcType;
+import de.quest.quest.story.StoryLane;
 
 /** NBT codec for party membership, shared sessions, pending offers, and reconnect grace. */
 public final class QuestPartyPersistence {
@@ -18,31 +18,50 @@ public final class QuestPartyPersistence {
         for (var raw : root.getListOrEmpty("parties")) {
             if (!(raw instanceof CompoundTag party)) return false;
             if (!party.contains("storyLaneFormat")) {
-                if (party.contains("kingdomStory") || party.contains("kingdomStoryOffers")) return false;
+                if (party.contains("kingdomStory") || party.contains("kingdomStoryOffers")
+                        || party.contains("story") && !validLane(party, "story", null)
+                        || party.contains("storyOffers") && !validOffers(party, "storyOffers", null)) return false;
                 continue;
             }
             if (!(party.get("storyLaneFormat") instanceof net.minecraft.nbt.IntTag)
                     || party.getIntOr("storyLaneFormat", -1) != 1
-                    || !validLane(party,"story",false) || !validLane(party,"kingdomStory",true)
-                    || !(party.get("storyOffers") instanceof ListTag)
-                    || !(party.get("kingdomStoryOffers") instanceof ListTag)) return false;
+                    || !validLane(party, "story", StoryLane.CORE)
+                    || !validLane(party, "kingdomStory", StoryLane.KINGDOM)
+                    || !validOffers(party, "storyOffers", StoryLane.CORE)
+                    || !validOffers(party, "kingdomStoryOffers", StoryLane.KINGDOM)) return false;
         }
         return true;
     }
 
-    private static boolean validLane(CompoundTag party, String key, boolean kingdom) {
+    private static boolean validLane(CompoundTag party, String key, StoryLane lane) {
         if (!(party.get(key) instanceof CompoundTag session)) return false;
         if (session.isEmpty()) return true;
-        String id=session.getStringOr("questId", "");
-        var arc=QuestPartySessions.parseStoryType(id);
-        int chapter=QuestPartySessions.parseStoryChapter(id);
-        return arc!=null && (arc==StoryArcType.LIVING_KINGDOMS)==kingdom
-                && chapter>=0 && chapter<arc.chapterCount()
-                && id.equals(QuestPartySessions.storySessionId(arc,chapter))
-                && session.get("revision") instanceof net.minecraft.nbt.LongTag
-                && session.getLongOr("revision",Long.MIN_VALUE)==chapter
+        return validStoryIdentity(session, lane)
                 && session.get("ints") instanceof ListTag && session.get("flags") instanceof ListTag
                 && session.get("synced") instanceof ListTag;
+    }
+
+    private static boolean validOffers(CompoundTag party, String key, StoryLane lane) {
+        if (!(party.get(key) instanceof ListTag list)) return false;
+        var recipients = new java.util.HashSet<UUID>();
+        for (var raw : list) {
+            if (!(raw instanceof CompoundTag offer) || !validStoryIdentity(offer, lane)) return false;
+            UUID target = parseUuid(offer.getStringOr("target", ""));
+            if (target == null || !recipients.add(target)
+                    || offer.contains("source") && parseUuid(offer.getStringOr("source", "")) == null) return false;
+        }
+        return true;
+    }
+
+    private static boolean validStoryIdentity(CompoundTag record, StoryLane lane) {
+        String id = record.getStringOr("questId", "");
+        var arc = QuestPartySessions.parseStoryType(id);
+        int chapter = QuestPartySessions.parseStoryChapter(id);
+        return arc != null && (lane == null || StoryLane.forArc(arc) == lane)
+                && chapter >= 0 && chapter < arc.chapterCount()
+                && id.equals(QuestPartySessions.storySessionId(arc, chapter))
+                && record.get("revision") instanceof net.minecraft.nbt.LongTag
+                && record.getLongOr("revision", Long.MIN_VALUE) == chapter;
     }
 
     static void read(CompoundTag root,
@@ -81,16 +100,16 @@ public final class QuestPartyPersistence {
             readOfferMap(partyNbt.getListOrEmpty("weeklyOffers"), party.weeklyOffers());
             readOfferMap(partyNbt.getListOrEmpty("storyOffers"), party.storyOffers());
             if (!partyNbt.contains("storyLaneFormat")) {
-                if (QuestPartySessions.parseStoryType(party.story().questId()) == StoryArcType.LIVING_KINGDOMS) {
+                if (isKingdomStory(party.story().questId())) {
                     readSharedSession(partyNbt.getCompoundOrEmpty("story"), party.kingdomStory());
                     party.story().clear();
                 }
                 for (var entry : party.storyOffers().entrySet()) {
-                    if (QuestPartySessions.parseStoryType(entry.getValue().questId()) == StoryArcType.LIVING_KINGDOMS)
+                    if (isKingdomStory(entry.getValue().questId()))
                         party.kingdomStoryOffers().put(entry.getKey(), entry.getValue());
                 }
                 party.storyOffers().entrySet().removeIf(entry ->
-                        QuestPartySessions.parseStoryType(entry.getValue().questId()) == StoryArcType.LIVING_KINGDOMS);
+                        isKingdomStory(entry.getValue().questId()));
             } else {
                 readSharedSession(partyNbt.getCompoundOrEmpty("kingdomStory"), party.kingdomStory());
                 readOfferMap(partyNbt.getListOrEmpty("kingdomStoryOffers"), party.kingdomStoryOffers());
@@ -115,6 +134,10 @@ public final class QuestPartyPersistence {
                 invitesByTarget.put(targetId, new PartyInvite(partyId, inviterId, expiresAt));
             }
         }
+    }
+
+    private static boolean isKingdomStory(String questId) {
+        return StoryLane.forArc(QuestPartySessions.parseStoryType(questId)) == StoryLane.KINGDOM;
     }
 
     private static void sanitizePartyRuntime(PartyRuntime party) {

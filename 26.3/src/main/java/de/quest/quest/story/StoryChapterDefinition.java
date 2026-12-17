@@ -67,6 +67,8 @@ public interface StoryChapterDefinition {
 
     default void onAccepted(ServerLevel world, ServerPlayer player) {}
 
+    default int fixedRewardStacks(ServerLevel world, UUID owner) { return 0; }
+
     default void onClaimed(ServerLevel world, ServerPlayer player) {}
 
     default void onServerTick(ServerLevel world, ServerPlayer player) {}

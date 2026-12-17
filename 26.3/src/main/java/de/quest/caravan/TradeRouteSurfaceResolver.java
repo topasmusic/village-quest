@@ -6,9 +6,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Chunk-safe surface selection for route surveys, ferries, and physical caravans. */
@@ -288,19 +292,38 @@ final class TradeRouteSurfaceResolver {
         return de.quest.village.BlockFootingPolicy.supportsFooting(shape);
     }
 
-    private static boolean isSafeFeetPosition(ServerLevel world, BlockPos feet) {
+    enum FootingProblem { GAP, HEADROOM, WATER, HAZARD }
+
+    private static final VoxelShape MERCHANT_CENTER = Shapes.box(0.20, 0, 0.20, 0.80, 1, 0.80);
+
+    static boolean clearPassage(BlockGetter world, BlockPos feet) {
+        return clearCell(world, feet) && clearCell(world, feet.above());
+    }
+
+    private static boolean clearCell(BlockGetter world, BlockPos position) {
+        BlockState state = world.getBlockState(position);
+        if (!state.getFluidState().isEmpty()) return false;
+        VoxelShape shape = state.getCollisionShape(world, position);
+        if (shape.isEmpty()) return true;
+        // The merchant fits beside an open panel. Closed doors still require the player to open them.
+        // Pack mules continue to use their wider native body and their own navigation.
+        return state.getBlock() instanceof DoorBlock && state.getValue(DoorBlock.OPEN)
+                && !Shapes.joinIsNotEmpty(shape, MERCHANT_CENTER, BooleanOp.AND);
+    }
+
+    static FootingProblem footingProblem(net.minecraft.world.level.BlockGetter world, BlockPos feet) {
         BlockPos below = feet.below();
-        BlockState feetState = world.getBlockState(feet);
-        BlockState headState = world.getBlockState(feet.above());
         BlockState belowState = world.getBlockState(below);
-        return feetState.getFluidState().isEmpty()
-                && headState.getFluidState().isEmpty()
-                && feetState.getCollisionShape(world, feet).isEmpty()
-                && headState.getCollisionShape(world, feet.above()).isEmpty()
-                && !belowState.isAir()
-                && belowState.getFluidState().isEmpty()
-                && !belowState.is(BlockTags.LEAVES)
-                && !isDangerousSupport(belowState)
-                && supportsFooting(belowState.getCollisionShape(world, below));
+        if (!world.getBlockState(feet).getFluidState().isEmpty() || !world.getBlockState(feet.above()).getFluidState().isEmpty()
+                || !belowState.getFluidState().isEmpty()) return FootingProblem.WATER;
+        if (!clearPassage(world, feet)) return FootingProblem.HEADROOM;
+        if (belowState.isAir()) return FootingProblem.GAP;
+        if (belowState.is(BlockTags.LEAVES) || isDangerousSupport(belowState)) return FootingProblem.HAZARD;
+        if (!supportsFooting(belowState.getCollisionShape(world, below))) return FootingProblem.GAP;
+        return null;
+    }
+
+    private static boolean isSafeFeetPosition(ServerLevel world, BlockPos feet) {
+        return footingProblem(world, feet) == null;
     }
 }

@@ -63,6 +63,17 @@ final class CaravanCrewData {
         return true;
     }
 
+    static Crew readOnly(PlayerQuestData data, int routeIndex) {
+        var names = new String[CaravanRole.values().length];
+        for (var role : CaravanRole.values()) {
+            String key = TradeRouteData.routeKey(routeIndex, "crew_" + role.name().toLowerCase(java.util.Locale.ROOT) + "_name");
+            String name = data.getTradeRouteString(key);
+            String marker = data.getTradeRouteString(key + "_v2");
+            names[role.ordinal()] = !marker.isBlank() && marker.equals(NpcNames.generated(name)) ? marker : name;
+        }
+        return new Crew(names[0], names[1], names[2], names[3]);
+    }
+
     record Crew(String master, String trader, String guard, String courier) {
         String name(CaravanRole role) {
             return switch (role) {

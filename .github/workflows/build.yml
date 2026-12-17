@@ -34,13 +34,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - project: 26.4
+            minecraft: '26.4'
+            java: 25
           - project: 26.3
+            minecraft: '26.3'
             java: 25
-          - project: 26.2
+          - project: backports/26.2
+            minecraft: '26.2'
             java: 25
-          - project: 26.1.2
-            java: 25
-          - project: 1.21.11
+          - project: backports/1.21.11
+            minecraft: '1.21.11'
             java: 21
     steps:
       - name: Checkout repository
@@ -55,9 +59,9 @@ jobs:
         run: chmod +x ./gradlew
       - name: Build Village Quest ${{ matrix.project }}
         working-directory: ${{ matrix.project }}
-        run: ./gradlew build
+        run: ./gradlew verifyQuality build
       - name: Capture ${{ matrix.project }} artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: village-quest-${{ matrix.project }}
+          name: village-quest-${{ matrix.minecraft }}
           path: ${{ matrix.project }}/build/libs/

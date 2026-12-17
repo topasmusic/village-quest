@@ -99,8 +99,10 @@ public final class GuildCornerLandmarkState extends SavedData {
         MutableLandmark old = key == null ? null : landmarks.get(key);
         if (old == null || old.status != LandmarkStatus.PENDING || post == null || facing == null
                 || footprint == null || !footprint.contains(post)) return false;
-        landmarks.put(key, new MutableLandmark(post, facing, old.style, footprint,
-                LandmarkStatus.PENDING, 0, 0L, old.revision + 1));
+        var relocated = new MutableLandmark(post, facing, old.style, footprint,
+                LandmarkStatus.PENDING, 0, 0L, old.revision + 1);
+        relocated.decorated = old.decorated;
+        landmarks.put(key, relocated);
         setDirty();
         return true;
     }
@@ -127,6 +129,43 @@ public final class GuildCornerLandmarkState extends SavedData {
         return findAt(dimension, pos).map(saved -> !landmarks.get(saved.key()).playerPlaced).orElse(false);
     }
 
+    public boolean isCurrentGeneratedPost(LandmarkSnapshot site) {
+        if (site == null || schemaVersion != CURRENT_SCHEMA_VERSION) return false;
+        var current = landmarks.get(site.key());
+        return current != null && current.status == LandmarkStatus.GENERATED && !current.playerPlaced
+                && current.revision == site.revision() && current.cornerPos.equals(site.cornerPos());
+    }
+
+    boolean canUpgradeCompact(LandmarkSnapshot site) {
+        return isCurrentGeneratedPost(site) && !landmarks.get(site.key()).decorated
+                && !decorativeFootprint(site.footprint());
+    }
+
+    /** Move the tracked root while removing the old one so the removal hook cannot retire the new site. */
+    boolean upgradeCompact(LandmarkSnapshot compact, BlockPos post, CornerFacing facing,
+                           Footprint footprint, java.util.function.BooleanSupplier removeCompact) {
+        if (!canUpgradeCompact(compact) || !decorativeFootprint(footprint) || !footprint.contains(post)
+                || footprint.contains(compact.cornerPos()) || facing == null
+                || findAt(compact.key().dimension(), post).isPresent()) return false;
+        var old = landmarks.get(compact.key());
+        var upgraded = new MutableLandmark(post, facing, old.style, footprint,
+                LandmarkStatus.GENERATED, 0, 0L, old.revision + 1);
+        upgraded.decorated = true;
+        landmarks.put(compact.key(), upgraded);
+        boolean removed = false;
+        try {
+            removed = removeCompact.getAsBoolean();
+            if (removed) setDirty();
+            return removed;
+        } finally {
+            if (!removed) landmarks.put(compact.key(), old);
+        }
+    }
+
+    private static boolean decorativeFootprint(Footprint footprint) {
+        return footprint.maxX() > footprint.minX() && footprint.maxZ() > footprint.minZ();
+    }
+
     /** A crafted replacement at a historical root must retain its ordinary item drop. */
     public void recordPlayerPlacedPost(String dimension, BlockPos pos) {
         findAt(dimension, pos).ifPresent(saved -> {
@@ -151,6 +190,7 @@ public final class GuildCornerLandmarkState extends SavedData {
         if (landmark == null || landmark.status != LandmarkStatus.PENDING) return false;
         landmark.status = LandmarkStatus.GENERATED;
         landmark.playerPlaced = false;
+        landmark.decorated |= decorativeFootprint(landmark.footprint);
         landmark.retryAfterGameTime = 0L;
         landmark.revision++;
         setDirty();
@@ -250,6 +290,7 @@ public final class GuildCornerLandmarkState extends SavedData {
                 landmark.retryAfterGameTime = 0L;
             }
             landmark.playerPlaced = entry.getBooleanOr("playerPlaced", false);
+            landmark.decorated = entry.getBooleanOr("decorated", decorativeFootprint(footprint));
             state.landmarks.put(key, landmark);
         }
         state.schemaVersion = CURRENT_SCHEMA_VERSION;
@@ -286,6 +327,7 @@ public final class GuildCornerLandmarkState extends SavedData {
                     entry.putLong("retryAfterGameTime", landmark.retryAfterGameTime);
                     entry.putInt("revision", landmark.revision);
                     entry.putBoolean("playerPlaced", landmark.playerPlaced);
+                    entry.putBoolean("decorated", landmark.decorated);
                     entries.add(entry);
                 });
         root.put("landmarks", entries);
@@ -433,6 +475,7 @@ public final class GuildCornerLandmarkState extends SavedData {
         private long retryAfterGameTime;
         private int revision;
         private boolean playerPlaced;
+        private boolean decorated;
 
         private MutableLandmark(BlockPos cornerPos, CornerFacing facing, CornerStyle style,
                                 Footprint footprint, LandmarkStatus status, int retryAttempts,

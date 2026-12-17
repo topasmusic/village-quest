@@ -138,9 +138,11 @@ public final class VillageBondService {
 
     public static void grantSigil(ServerLevel world, ServerPlayer player) {
         if (world == null || player == null || hasSigil(world, player.getUUID())) return;
+        if (!de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, player, 1, false)
+                || !de.quest.reward.VanillaRewardService.queueQuestGoods(world, player,
+                GuildArchiveService.issueInitial(world, player, ArchiveItem.WAYFARERS_SIGIL,
+                        new ItemStack(ModItems.WAYFARERS_SIGIL)))) return;
         data(world, player.getUUID()).setTradeRouteFlag(SIGIL_GRANTED, true);
-        give(player, GuildArchiveService.issueInitial(world, player, ArchiveItem.WAYFARERS_SIGIL,
-                new ItemStack(ModItems.WAYFARERS_SIGIL)));
         QuestState.get(world.getServer()).setDirty();
     }
 
@@ -784,6 +786,14 @@ public final class VillageBondService {
     }
 
     public static List<VillageBondView> villages(ServerLevel world, UUID playerId) {
+        return villages(world, playerId, true);
+    }
+
+    public static List<VillageBondView> knownVillages(ServerLevel world, UUID playerId) {
+        return villages(world, playerId, false);
+    }
+
+    private static List<VillageBondView> villages(ServerLevel world, UUID playerId, boolean provision) {
         if (world == null || playerId == null) return List.of();
         List<VillageBondView> result = new ArrayList<>();
         PlayerQuestData playerData = data(world, playerId);
@@ -798,7 +808,7 @@ public final class VillageBondService {
                     playerData, i, registeredDestination)) {
                 continue;
             }
-            VillageBondView view = view(world, playerId, i);
+            VillageBondView view = noticeView(world, playerId, i, provision);
             if (view != null) result.add(view);
         }
         result.sort(Comparator.comparingInt(VillageBondView::index));
@@ -836,7 +846,8 @@ public final class VillageBondService {
                         de.quest.kingdom.KingdomVillageService.identityLabel(world, x, z, contact.type().label()),
                         VillageBondProgression.snapshot(data,index).level().label(), Component.empty(), completions,
                         Component.empty(), Component.empty(), 0, 0, lifeStatus, false, identityOrigin,
-                        de.quest.kingdom.KingdomVillageService.mapDetails(world,playerId,x,z)));
+                        de.quest.kingdom.KingdomVillageService.mapDetails(world,playerId,x,z),
+                        de.quest.kingdom.KingdomVillageService.mapEmblem(world,playerId,x,z)));
                 continue;
             }
             VillageBondView view = view(world, playerId, index);
@@ -847,7 +858,8 @@ public final class VillageBondService {
                     view.network().need().label(), view.network().support(), view.network().energyProgress(),
                     lifeStatus, connected, VillageIdentityOrigin.label(
                             data.getTradeRouteString(villageKey(index, "identity_origin"))),
-                    de.quest.kingdom.KingdomVillageService.mapDetails(world,playerId,x,z)));
+                    de.quest.kingdom.KingdomVillageService.mapDetails(world,playerId,x,z),
+                    de.quest.kingdom.KingdomVillageService.mapEmblem(world,playerId,x,z)));
         }
         return List.copyOf(history);
     }

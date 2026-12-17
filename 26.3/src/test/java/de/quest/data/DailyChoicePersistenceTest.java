@@ -137,6 +137,8 @@ final class DailyChoicePersistenceTest {
             var xp=mockStatic(de.quest.economy.QuestExperienceService.class);
             var unlock=mockStatic(de.quest.questmaster.QuestMasterProgressionService.class);
             var inventory=mockStatic(Class.forName("de.quest.quest.daily.DailyQuestInventory"))) {
+            extra.when(() -> VanillaRewardService.queueQuestGoods(world, player,
+                    completion.rewardB(), completion.rewardC(), net.minecraft.world.item.ItemStack.EMPTY)).thenReturn(true);
             prosperity.when(()->de.quest.economy.ProsperityService.applyFestivalBonus(eq(world),eq(id),anyLong())).thenAnswer(c->c.getArgument(2));
             currency.when(()->de.quest.economy.CurrencyService.formatDelta(anyLong())).thenReturn(net.minecraft.network.chat.Component.empty());
             xp.when(()->de.quest.economy.QuestExperienceService.rewardLine(anyInt(),anyInt(),any())).thenReturn(net.minecraft.network.chat.Component.empty());

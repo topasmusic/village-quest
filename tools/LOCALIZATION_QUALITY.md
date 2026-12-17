@@ -15,7 +15,7 @@ not only a condition for the Friends NPC UI.
 
 The checks run offline in Python and JUnit. They do not use computer/browser automation, screenshots, an LLM, or a Minecraft client/server. No external service or recurring task is required.
 
-For local Windows checks, use `tools/Invoke-TopasProject.ps1` from the actual Topas Mods root with project `MC MODS/Topas Mods/Village Quest/26.3` (or `26.2`), task `verifyQuality`, and task arguments `@('--offline')`. `-CheckOnly` inspects the local plan without running it. The starter selects this PC's configured Python/JDK/cache/build mirror. Missing local tools require `tools/Setup-TopasLocalTools.ps1`; do not install dependencies in the shared source folder.
+For local Windows checks, use `tools/Invoke-TopasProject.ps1` from the actual Topas Mods root with project `MC MODS/Topas Mods/Village Quest 2.7/26.3` or the matching source root from [Version Support](../VERSION_SUPPORT.md), task `verifyQuality`, and task arguments `@('--offline')`. `-CheckOnly` inspects the local plan without running it. The starter selects this PC's configured Python/JDK/cache/build mirror. Missing local tools require `tools/Setup-TopasLocalTools.ps1`; do not install dependencies in the shared source folder.
 
 `verifyQuality` runs the native unit suite, including actual catalog text layout and Trust → Dispatches → Back → Trust input tests. `test`, `check`, and therefore `build` also depend on the offline language gate. CI runs `tools/quality_gate.py` for all four supported lines before its build matrix; a failed check stops the dependent build. The native UI additions apply to 26.3/26.2; older lines keep their own gameplay and native test suites.
 
@@ -28,6 +28,12 @@ For local Windows checks, use `tools/Invoke-TopasProject.ps1` from the actual To
 - Glossary rules cannot be waived by refreshing the text fingerprint. Validator regressions test corrupt inputs and ensure validation never approves its own inputs.
 - The Cartographer's Lens survey quantity comes from the same runtime constant in the offer, objective display, completion boundary and lore. Its native regression checks argument equality, completion immediately below/at the target and all three locale templates. Other prose quantities are still protected by source/context review; they have not all been converted into runtime parameters.
 - Native layout tests exercise all localized project cards and Pilgrim contract offers, final scroll-line reachability, header boundaries and repeated notice/dispatch input round trips at several viewport sizes. Font metrics are simulated at several widths.
+
+The repository gate uses the 26.3 standalone resource validator for that line.
+Its four catalogs, including `fr_fr`, must have identical keys and matching
+format arguments. Update French alongside the other catalogs on 26.3. Check
+the French wording against the same source context. The historical editorial
+review sidecar records the English, German and Spanish fingerprints.
 
 ## Updating texts or mechanics
 

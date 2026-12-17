@@ -151,7 +151,7 @@ public final class EncounterQuestService {
     private static void send(ServerPlayer player,AmbientAdventurerEntity npc,Session s){
         var objective=objective(s.kind,s.offer,0);
         ServerPlayNetworking.send(player,new View(s.token,true,npc.getDisplayName(),tr(s.kind.key()+".title"),tr(s.kind.key()+".dialogue"),objective,
-                tr(s.kind.key()+".rules"),tr("reward",4,s.kind.levels),4,4,s.kind.levels));
+                tr(s.kind.key()+".rules"),tr("reward",4,s.kind.levels),4,4,s.kind.levels,de.quest.kingdom.NpcPortrait.texture(npc)));
     }
     private static void close(ServerPlayer player,Session s){
         SESSIONS.remove(player.getUUID());if(ServerPlayNetworking.canSend(player,View.ID))ServerPlayNetworking.send(player,new View(s.token,false,Component.empty(),Component.empty(),Component.empty(),Component.empty(),Component.empty(),Component.empty(),0,0,0));
@@ -165,13 +165,16 @@ public final class EncounterQuestService {
         if(!p.pending() && p.complete(day())){
             store(player,p);
             de.quest.network.GameplayStatsEvent.send(player, "quest", "completed", "encounter_" + p.kind().key());
-            if(!room(player))player.sendSystemMessage(tr("pending"),false);
+            if(de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player))
+                player.sendSystemMessage(Component.translatable("reward.village-quest.delivery_held"),false);
+            else if(!room(player))player.sendSystemMessage(tr("pending"),false);
         }
-        if(!p.pending() || !room(player))return;
+        if(!p.pending() || de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player) || !room(player))return;
         var kind=p.kind();
         // All mutations run on the server thread and live in the same player save document.
         // No world-saved receipt can get ahead of or behind the inventory/XP snapshot.
-        player.getInventory().add(new ItemStack(Items.EMERALD,4));player.giveExperienceLevels(kind.levels);p.clear();store(player,p);
+        player.getInventory().add(new ItemStack(Items.EMERALD,4));player.giveExperienceLevels(kind.levels);
+        p.recordDelivered();p.clear();store(player,p);
         player.getInventory().setChanged();player.inventoryMenu.broadcastChanges();
         player.sendSystemMessage(completionMessage(kind),false);changed(player);
         if(de.quest.config.ClientPreferenceService.questProgressSounds(player))
@@ -195,6 +198,7 @@ public final class EncounterQuestService {
     /** One server-thread transaction, exact alternative only, never partial or repeated consumption. */
     static boolean collectDelivery(ServerPlayer player,EncounterQuestProgress p){
         if(!p.writable() || !p.active() || !p.kind().delivery() || p.pending() || p.progress()>=p.kind().target)return false;
+        if(de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player))return false;
         Item cost;int amount;
         if(p.kind()==Kind.IRON){cost=Items.IRON_INGOT;amount=1;}
         else if(count(player,Items.BREAD)>=2){cost=Items.BREAD;amount=2;}
@@ -255,6 +259,23 @@ public final class EncounterQuestService {
         var target=kind==Kind.PROVISIONS?tr("provisions.collect",Math.min(2,count(player,Items.BREAD)),Math.min(3,count(player,Items.BAKED_POTATO)))
                 :kind==Kind.IRON?tr("iron.collect",Math.min(1,count(player,Items.IRON_INGOT))):objective(kind,p.snapshot(),p.progress());
         return List.of(new JournalActiveQuest(new TrackerEntry("special:encounter","special",tr(kind.key()+".title"),p.pending()?tr("pending"):target),
-                List.of(tr(kind.key()+".dialogue"),target,kind.delivery()?tr("automatic"):tr("progress",p.progress(),kind.target),tr(kind.key()+".rules"),tr("reward",4,kind.levels),tr(p.pending()?"pending":"automatic")),p.pending()?-1:2));
+                List.of(tr(kind.key()+".dialogue"),target,kind.delivery()?tr("automatic"):tr("progress",p.progress(),kind.target),
+                        tr(kind.key()+".rules"),tr(p.pending()?"pending":"automatic"),
+                        Component.translatable("screen.village-quest.questmaster.rewards"),
+                        de.quest.reward.StoryRewardService.itemPreview(new ItemStack(Items.EMERALD,4)),
+                        Component.translatable("screen.village-quest.questmaster.reward.experience",
+                                de.quest.economy.QuestExperienceService.formatBars(kind.levels))),p.pending()?-1:2));
+    }
+
+    public static List<de.quest.network.JournalArchivePayload.Entry> archive(ServerPlayer player) {
+        if (!(player instanceof AttachmentTarget)) return List.of();
+        var progress=progress(player);
+        var entries=new java.util.ArrayList<de.quest.network.JournalArchivePayload.Entry>();
+        for (var kind:Kind.values()) {
+            int count=progress.completed(kind);
+            if (count>0) entries.add(new de.quest.network.JournalArchivePayload.Entry("special:encounter:"+kind.key(),
+                    tr(kind.key()+".title"),count));
+        }
+        return List.copyOf(entries);
     }
 }

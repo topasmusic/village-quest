@@ -80,9 +80,9 @@ public final class QuestMasterScreen extends CompatScreen {
     ) {}
 
     private record DetailLine(String text, int color, int indent, boolean spacer, boolean descriptionPreview,
-                              de.quest.client.ui.QuestObjectiveRows.Row objective) {
-        DetailLine(String text,int color,int indent,boolean spacer,boolean preview) { this(text,color,indent,spacer,preview,null); }
-        int height() { return spacer ? 3 : objective != null ? 20 : DETAIL_LINE_STEP; }
+                              de.quest.client.ui.QuestObjectiveRows.Row objective,net.minecraft.world.item.ItemStack reward) {
+        DetailLine(String text,int color,int indent,boolean spacer,boolean preview) { this(text,color,indent,spacer,preview,null,null); }
+        int height() { return spacer ? 3 : objective != null ? 20 : reward != null ? 17 : DETAIL_LINE_STEP; }
     }
 
     private record ButtonAction(int action, Component label, boolean enabled) {}
@@ -320,7 +320,9 @@ public final class QuestMasterScreen extends CompatScreen {
         if(isWithin(mouseX,mouseY,left+WINDOW_WIDTH-25,top+3,20,20)){onClose();return true;}
 
         if (isWithin(mouseX, mouseY, left + 444, top + 8, 72, 18)) {
-            UiTestTour.send(new de.quest.network.ReputationPayloads.OpenPayload(1, net.minecraft.core.BlockPos.ZERO, data.entityId()));
+            if (UiTestTour.active()) UiTestTour.send(new de.quest.network.ReputationPayloads.OpenPayload(
+                    1, net.minecraft.core.BlockPos.ZERO, data.entityId()));
+            else de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.QUESTMASTER_TRUST, data.entityId());
             return true;
         }
         List<CategoryView> categories = data.categories();
@@ -454,11 +456,11 @@ public final class QuestMasterScreen extends CompatScreen {
             boolean hovered = isWithin(mouseX, mouseY, x, y, CATEGORY_SLOT_WIDTH, CATEGORY_SLOT_HEIGHT);
             boolean selected = category.categoryId().equals(selectedCategoryId);
             boolean locked = !categoryHasEntries(category.categoryId());
-            drawCategorySlot(context, x, y, category, hovered, selected, locked);
+            drawCategorySlot(context, x, y, category, hovered, selected, locked, mouseX, mouseY);
         }
     }
 
-    private void drawCategorySlot(GuiGraphics context, int x, int y, CategoryView category, boolean hovered, boolean selected, boolean locked) {
+    private void drawCategorySlot(GuiGraphics context, int x, int y, CategoryView category, boolean hovered, boolean selected, boolean locked, int mouseX, int mouseY) {
         int visibleCount = locked ? 0 : category.entryCount();
         VillageUiTheme.drawTab(context, x, y, CATEGORY_SLOT_WIDTH, CATEGORY_SLOT_HEIGHT,
                 selected && !locked, hovered && !locked);
@@ -477,7 +479,7 @@ public final class QuestMasterScreen extends CompatScreen {
         }
         if (hovered) {
             Component tooltip = Component.literal(category.label().getString() + " (" + visibleCount + ")");
-            context.setTooltipForNextFrame(this.font, tooltip, x + CATEGORY_SLOT_WIDTH, y + 8);
+            context.setTooltipForNextFrame(this.font, tooltip, mouseX, mouseY);
         }
     }
 
@@ -517,10 +519,12 @@ public final class QuestMasterScreen extends CompatScreen {
         context.fill(x+2,y+2,x+4,y+ENTRY_HEIGHT-2,selected?VillageUiTheme.TEAL:categoryAccent(entry.categoryId()));
         var art=QuestArtwork.forQuest(entry.entryId(),entry.title()).filter(QuestArtwork.Motif::hasIllustration);
         art.ifPresent(m->JournalV3Visuals.thumbnail(context,m.smallTexture(),x+7,y+11,64,24));
-        if(art.isEmpty())JournalV3Visuals.sprite(context,"scroll",x+22,y+13,24,24);
+        var replacement = archiveItem(entry.entryId());
+        if (replacement != null) VillageUiTheme.drawScaledItem(context,new net.minecraft.world.item.ItemStack(replacement),x+26,y+12,1.5f);
+        else if (art.isEmpty()) JournalV3Visuals.sprite(context,"scroll",x+22,y+13,24,24);
         int textX=x+77,textWidth=ENTRY_WIDTH-87;
         VillageUiTheme.drawWrappedScaled(context,font,entry.title().getString(),textX,y+7,textWidth,TITLE,1.05f,2);
-        VillageUiTheme.drawStringScaled(context,font,compactScaled(entry.status().getString(),textWidth,.75f),textX,y+36,pickStatusColor(entry),.75f);
+        VillageUiTheme.drawWrappedScaled(context,font,entry.status().getString(),textX,y+33,textWidth,pickStatusColor(entry),.75f,2);
         if(hovered)this.hoveredEntryTooltip=entry.title();
         if(entry.locked())context.fill(x+3,y+3,x+ENTRY_WIDTH-3,y+ENTRY_HEIGHT-3,0x339A8B76);
     }
@@ -571,7 +575,7 @@ public final class QuestMasterScreen extends CompatScreen {
 
     private void drawDetailHeader(GuiGraphics context, int x, int y, EntryView entry) {
         int contentWidth = DETAIL_HEADER_WIDTH - (DETAIL_HEADER_HORIZONTAL_PADDING * 2);
-        int badgeWidth=Math.min(104,16+(int)Math.ceil(font.width(entry.status().getString())*.76f));
+        int badgeWidth=Math.min(contentWidth/2,16+(int)Math.ceil(font.width(entry.status().getString())*.76f));
         float titleScale = 1.08f;
         int titleLines = VillageUiTheme.drawWrappedScaled(context,font,entry.title().getString(),
                 x+DETAIL_HEADER_HORIZONTAL_PADDING,y+7,contentWidth-badgeWidth-7,TITLE,titleScale,2);
@@ -601,7 +605,7 @@ public final class QuestMasterScreen extends CompatScreen {
         int clipBottom = textY + viewportHeight;
         List<DetailLine> lines = buildDetailLines(entry,
                 Math.max(1, (int) Math.floor(textWidth / DETAIL_TEXT_SCALE)));
-        var artwork = QuestArtwork.forQuest(entry.entryId(), entry.title()).filter(QuestArtwork.Motif::hasIllustration);
+        var artwork = QuestArtwork.forOffer(entry.entryId(), entry.title(), entry.subtitle()).filter(QuestArtwork.Motif::hasIllustration);
         int illustrationHeight = artwork.isPresent() ? Math.min(38,Math.round(textWidth*72f/192f))+5 : 0;
         int contentHeight = measureDetailHeight(lines) + illustrationHeight;
         this.detailScrollMax = Math.max(0, contentHeight - viewportHeight);
@@ -609,13 +613,16 @@ public final class QuestMasterScreen extends CompatScreen {
 
         context.enableScissor(x + DETAIL_TEXT_LEFT - 2, clipTop,
                 x + DETAIL_BODY_WIDTH - DETAIL_TEXT_RIGHT + 2, clipBottom);
+        try {
         int cursorY = textY - this.detailScrollOffset;
-        if (artwork.isPresent()) {
-            JournalV3Visuals.illustration(context, artwork.get().largeTexture(), textX, cursorY,
-                    textWidth, illustrationHeight-5);
-            cursorY += illustrationHeight;
-        }
+        boolean illustrationDrawn=false;
         for (DetailLine line : lines) {
+            if (!illustrationDrawn && artwork.isPresent() && line.descriptionPreview()) {
+                JournalV3Visuals.illustration(context,artwork.orElseThrow().largeTexture(),textX,cursorY,
+                        textWidth,illustrationHeight-5);
+                cursorY+=illustrationHeight;
+                illustrationDrawn=true;
+            }
             if (line.spacer()) {
                 cursorY += 3;
                 continue;
@@ -634,14 +641,24 @@ public final class QuestMasterScreen extends CompatScreen {
                 int barWidth=textWidth-23;
                 context.fill(textX+19,cursorY+13,textX+19+barWidth,cursorY+17,0xFFB89E70);
                 context.fill(textX+19,cursorY+13,textX+19+row.filledPixels(barWidth),cursorY+17,VillageUiTheme.TEAL);
-            } else if (cursorY >= clipTop && cursorY + DETAIL_LINE_STEP <= clipBottom) {
+            } else if (line.reward()!=null) {
+                VillageUiTheme.drawScaledItem(context,line.reward(),textX+2,cursorY+1,.8f);
+                VillageUiTheme.drawStringScaled(context,font,line.text(),textX+line.indent(),cursorY+3,line.color(),DETAIL_TEXT_SCALE);
+                if (mouseX>=textX && mouseX<textX+textWidth && mouseY>=cursorY && mouseY<cursorY+line.height()
+                        && mouseY>=clipTop && mouseY<clipBottom)
+                    context.setTooltipForNextFrame(font,getTooltipFromItem(minecraft,line.reward()),mouseX,mouseY);
+            } else if (cursorY + DETAIL_LINE_STEP > clipTop && cursorY < clipBottom) {
                 if(line.indent()==0) JournalV3Visuals.heading(context,font,line.text(),textX,cursorY,textWidth,DETAIL_TEXT_SCALE,line.color());
                 else VillageUiTheme.drawStringScaled(context, this.font, line.text(),
                         textX + line.indent(), cursorY, line.color(), DETAIL_TEXT_SCALE);
             }
             cursorY += line.height();
         }
-        context.disableScissor();
+        if (!illustrationDrawn && artwork.isPresent()) JournalV3Visuals.illustration(
+                context,artwork.orElseThrow().largeTexture(),textX,cursorY,textWidth,illustrationHeight-5);
+        } finally {
+            context.disableScissor();
+        }
         drawScrollIndicator(context, x, y, viewportHeight, contentHeight);
     }
 
@@ -651,6 +668,12 @@ public final class QuestMasterScreen extends CompatScreen {
             List<Component> requirements = entry.objectiveLines().isEmpty()
                     ? entry.descriptionLines()
                     : entry.objectiveLines();
+            if (requirements.size()>1 && requirementIcon(requirements.getFirst().getString()).isEmpty()
+                    && requirements.stream().anyMatch(row -> !requirementIcon(row.getString()).isEmpty())) {
+                addStyledDetailSection(lines, Component.translatable("screen.village-quest.journal.home.next"),
+                        List.of(requirements.getFirst()), maxWidth);
+                requirements=requirements.subList(1,requirements.size());
+            }
             addStyledDetailSection(lines,
                     Component.translatable("screen.village-quest.questmaster.unlock_requirements"),
                     requirements,
@@ -676,13 +699,24 @@ public final class QuestMasterScreen extends CompatScreen {
         }
         lines.add(new DetailLine(heading.getString(), TITLE, 0, false, false));
         for (Component component : content) {
-            int color = component.getStyle().getColor() == null
-                    ? BODY
-                    : 0xFF000000 | component.getStyle().getColor().getValue();
-            for (String wrapped : wrapText(component.getString(), maxWidth - 2)) {
-                lines.add(new DetailLine(wrapped, color, 2, false, false));
+            for (String paragraph : component.getString().split("\\R")) {
+                String icon=requirementIcon(paragraph);
+                int color=icon.equals("✓ ") ? 0xFF306C42 : component.getStyle().getColor() == null
+                        ? BODY : 0xFF000000 | component.getStyle().getColor().getValue();
+                boolean first=true;
+                for (String wrapped : wrapText(paragraph.substring(icon.length()), maxWidth - 13)) {
+                    lines.add(new DetailLine((first ? icon : "")+wrapped, color, first || icon.isEmpty()?3:12, false, false));
+                    first=false;
+                }
+                if (icon.isEmpty() && content.size()>1) lines.add(new DetailLine("", BODY, 0, true, false));
             }
         }
+    }
+
+    private static String requirementIcon(String row) {
+        if (row.startsWith("✓ ")) return "✓ ";
+        if (row.startsWith("○ ")) return "○ ";
+        return "";
     }
 
     private void addDetailSection(List<DetailLine> lines, Component heading, List<Component> content, int maxWidth, int bodyColor, boolean descriptionPreview) {
@@ -699,7 +733,16 @@ public final class QuestMasterScreen extends CompatScreen {
             firstParagraph=false;
             var objectives=de.quest.client.ui.QuestObjectiveRows.rows(component);
             if(!objectives.isEmpty()) {
-                for(var row:objectives) lines.add(new DetailLine("",bodyColor,5,false,false,row));
+                for(var row:objectives) lines.add(new DetailLine("",bodyColor,5,false,false,row,null));
+                continue;
+            }
+            if (component.getStyle().getHoverEvent() instanceof net.minecraft.network.chat.HoverEvent.ShowItem item) {
+                var wrap=wrapText(component.getString(),maxWidth-26);
+                if (!wrap.isEmpty()) {
+                    lines.add(new DetailLine(wrap.getFirst(),bodyColor,19,false,descriptionPreview,null,item.item().create()));
+                    for (String continuation:wrap.subList(1,wrap.size()))
+                        lines.add(new DetailLine(continuation,bodyColor,19,false,descriptionPreview));
+                }
                 continue;
             }
             if(component.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
@@ -812,6 +855,9 @@ public final class QuestMasterScreen extends CompatScreen {
                 JournalV3Visuals.action(context,font,slot.action().label().getString(),left+slot.x(),top+BUTTON_Y,slot.width(),BUTTON_HEIGHT,hover);
             else if(slot.action().enabled()) JournalV3Visuals.secondary(context,font,slot.action().label().getString(),left+slot.x(),top+BUTTON_Y,slot.width(),BUTTON_HEIGHT,hover);
             else drawTemplateButton(context,left+slot.x(),top+BUTTON_Y,slot.width(),BUTTON_HEIGHT,slot.action().label(),false,hover);
+            if (slot.action().enabled() && slot.action().action()==Payloads.QuestMasterActionPayload.ACTION_CLAIM
+                    && de.quest.client.hud.QuestTrackerHud.pinnedTitleMatches(entry.title()))
+                de.quest.client.ui.QuestGuidance.frame(context,left+slot.x(),top+BUTTON_Y,slot.width(),BUTTON_HEIGHT);
         }
     }
 
@@ -875,11 +921,11 @@ public final class QuestMasterScreen extends CompatScreen {
     }
 
     private void drawStatusTag(GuiGraphics context, EntryView entry, int x, int y, int maxWidth) {
-        String statusText=compactScaled(entry.status().getString(),maxWidth-12,.76f);
-        int badgeWidth=Math.min(maxWidth,14+(int)Math.ceil(font.width(statusText)*.76f));
-        context.fill(x,y-2,x+badgeWidth,y+9,0xFFD1A14C);
-        context.fill(x+1,y-1,x+badgeWidth-1,y+8,entry.locked()?0xFF7D715D:0xFF315854);
-        VillageUiTheme.drawStringScaled(context,font,statusText,x+6,y,STATUS_TEXT,.76f);
+        String statusText=entry.status().getString();
+        float scale=Math.min(.76f,(maxWidth-12f)/Math.max(1,font.width(statusText)));
+        context.fill(x,y-2,x+maxWidth,y+9,0xFFD1A14C);
+        context.fill(x+1,y-1,x+maxWidth-1,y+8,entry.locked()?0xFF7D715D:0xFF315854);
+        VillageUiTheme.drawStringScaled(context,font,statusText,x+6,y,STATUS_TEXT,scale);
     }
 
     private void ensureSelection() {
@@ -969,6 +1015,17 @@ public final class QuestMasterScreen extends CompatScreen {
             }
         }
         return null;
+    }
+
+    private static net.minecraft.world.item.Item archiveItem(String entry) {
+        String prefix = de.quest.archive.GuildArchiveService.ENTRY_PREFIX;
+        if (!entry.startsWith(prefix)) return null;
+        String id = entry.substring(prefix.length());
+        return switch (id) {
+            case "cartographers_lens" -> de.quest.registry.ModItems.CARTOGRAPHERS_LENS;
+            case "cracked_shrine_core" -> de.quest.registry.ModItems.CRACKED_SHRINE_CORE;
+            default -> de.quest.archive.GuildArchiveService.item(de.quest.archive.GuildArchiveService.ArchiveItem.byId(id));
+        };
     }
 
     private String categoryIcon(String categoryId) {

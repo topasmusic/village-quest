@@ -97,6 +97,18 @@ final class ParallelPartyStoryIntegrationTest {
         assertTrue(QuestPartyService.declineStoryOffer(world,member,StoryLane.KINGDOM));
         assertTrue(p.kingdomStoryOffers().isEmpty()); assertTrue(p.storyOffers().containsKey(guest));
     }
+
+    @Test void futurePersonalStoryFormatBlocksBothPartyOfferActionsWithoutRemovingTheOffer() {
+        var party = load(false);
+        var offer = party.kingdomStoryOffers().get(guest);
+        var nbt = net.minecraft.nbt.NbtOps.INSTANCE;
+        var root = (CompoundTag) QuestState.TYPE.codec().encodeStart(nbt, state).getOrThrow();
+        root.getCompoundOrEmpty("questManager").putInt("storyLaneFormat", 52);
+        state = QuestState.TYPE.codec().parse(nbt, root).getOrThrow();
+        assertFalse(QuestPartyService.acceptStoryOffer(world, member, StoryLane.KINGDOM));
+        assertFalse(QuestPartyService.declineStoryOffer(world, member, StoryLane.KINGDOM));
+        assertEquals(offer, party.kingdomStoryOffers().get(guest));
+    }
     @Test void kingdomAcceptancePreservesCoreAndBonusAndIgnoresCoreCooldown() {
         var p=load(false); var data=state.getPlayerData(guest);
         data.setActiveStoryArc(StoryLane.CORE,StoryArcType.NIGHT_BELLS);
@@ -322,4 +334,41 @@ final class ParallelPartyStoryIntegrationTest {
             assertEquals(admitted,de.quest.kingdom.KingdomStoryProgress.has(state.getPlayerData(other),de.quest.kingdom.KingdomStoryProgress.Deed.MARKET_TRADE));
         }
     }
+
+    @Test void acceptingCorePartyChapterPreservesEarlierEvidenceAcrossReload() {
+        var party = load(false);
+        var data = state.getPlayerData(guest);
+        var arcType = StoryArcType.FAILING_HARVEST;
+        data.setStoryInt(StoryQuestKeys.FAILING_HARVEST_BREAD, 4);
+        data.setStoryInt(StoryQuestKeys.FAILING_HARVEST_WHEAT, 8);
+        data.setStoryFlag(StoryQuestKeys.SHRINES_CORE_RECOVERED, true);
+        assertTrue(de.quest.guildtown.GuildTownProgress.grantReward(data, "guild_waymarker"));
+        PersonalResetReceipts.storyPaidThrough(data, arcType, 2);
+        try (var stories = mockStatic(StoryQuestService.class, CALLS_REAL_METHODS);
+             var trackers = mockStatic(QuestTrackerService.class)) {
+            var arc = mock(StoryArcDefinition.class);
+            var chapter = mock(StoryChapterDefinition.class);
+            when(arc.isUnlocked(world, guest)).thenReturn(true);
+            when(arc.chapter(2)).thenReturn(chapter);
+            when(chapter.title()).thenReturn(Component.literal("Bread for the Square"));
+            when(chapter.canAccept(world, member)).thenReturn(true);
+            stories.when(() -> StoryQuestService.definition(arcType)).thenReturn(arc);
+
+            stories.when(() -> StoryQuestService.availableArcTypeIgnoringCooldown(world, guest)).thenReturn(arcType);
+            assertTrue(QuestPartyService.acceptStoryOffer(world, member, StoryLane.CORE));
+            assertTrue(party.story().hasSynced(guest));
+            var nbt = net.minecraft.nbt.NbtOps.INSTANCE;
+            state = QuestState.TYPE.codec().parse(nbt, QuestState.TYPE.codec().encodeStart(nbt, state).getOrThrow()).getOrThrow();
+            data = state.getPlayerData(guest);
+
+            assertEquals(arcType, data.getActiveStoryArc(StoryLane.CORE));
+            assertEquals(2, data.getStoryChapterProgress(arcType.id()));
+            assertEquals(0, data.getStoryInt(StoryQuestKeys.FAILING_HARVEST_BREAD));
+            assertEquals(8, data.getStoryInt(StoryQuestKeys.FAILING_HARVEST_WHEAT));
+            assertTrue(data.hasStoryFlag(StoryQuestKeys.SHRINES_CORE_RECOVERED));
+            assertTrue(de.quest.guildtown.GuildTownProgress.hasReward(data, "guild_waymarker"));
+            assertTrue(PersonalResetReceipts.storyPaid(data, arcType, 1));
+        }
+    }
+
 }

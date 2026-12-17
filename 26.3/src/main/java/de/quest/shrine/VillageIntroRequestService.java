@@ -38,12 +38,12 @@ public final class VillageIntroRequestService {
     /** Must run before join rewards, market reconciliation or other player mutations. */
     public static boolean recoverBeforeActions(ServerPlayer player) {
         if (!thread(player)) return false;
-        if (!de.quest.data.PersonalResetService.recoverBeforeActions(player)) return false;
         if (!QuestState.get(player.level().getServer()).storyLanesWritable()) {
             if (player.connection != null) player.connection.disconnect(
                     net.minecraft.network.chat.Component.translatable("message.village-quest.story.data_unsupported"));
             return false;
         }
+        if (!de.quest.data.PersonalResetService.recoverBeforeActions(player)) return false;
         try {
             if (recover(player) != VillageIntroDeliveryCoordinator.Result.HELD) return true;
         } catch (RuntimeException unknown) {

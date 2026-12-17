@@ -10,8 +10,6 @@ import java.util.List;
 /** Persistence adapter for route waypoints and in-progress survey drafts. */
 final class TradeRouteSurveyData {
     private static final int GEOMETRY_VERSION_3D = 2;
-    private static final String HOME_X = "home_x";
-    private static final String HOME_Z = "home_z";
     private static final String SURVEY_ROUTE = "survey_route";
     private static final String SURVEY_POINT_COUNT = "survey_point_count";
     private static final String SURVEY_POINT_PREFIX = "survey_point_";
@@ -117,42 +115,19 @@ final class TradeRouteSurveyData {
         data.setTradeRouteFlag(SURVEY_POINT_PREFIX + pointIndex + "_ocean", ocean);
     }
 
-    static List<RouteSurveyPoint> normalizedSurveyPoints(PlayerQuestData data, int routeIndex) {
-        return normalizedSurveyPoints(data, routeIndex, (Integer) null, null);
-    }
-
-    static List<RouteSurveyPoint> normalizedSurveyPoints(PlayerQuestData data, int routeIndex,
-                                                         int homeY, int destinationY) {
-        return normalizedSurveyPoints(data, routeIndex, Integer.valueOf(homeY),
-                Integer.valueOf(destinationY));
-    }
-
-    private static List<RouteSurveyPoint> normalizedSurveyPoints(PlayerQuestData data, int routeIndex,
-                                                                  Integer homeY, Integer destinationY) {
-        RoutePoint home = homeY == null
-                ? new RoutePoint(data.getTradeRouteInt(HOME_X), data.getTradeRouteInt(HOME_Z))
-                : new RoutePoint(data.getTradeRouteInt(HOME_X), homeY, data.getTradeRouteInt(HOME_Z));
-        RoutePoint destination = destinationY == null
-                ? new RoutePoint(routeInt(data, routeIndex, "x"), routeInt(data, routeIndex, "z"))
-                : new RoutePoint(routeInt(data, routeIndex, "x"), destinationY,
-                        routeInt(data, routeIndex, "z"));
-        return normalizedSurveyPoints(data, home, destination);
-    }
-
-    static List<RouteSurveyPoint> normalizedSurveyPoints(PlayerQuestData data, RoutePoint home, RoutePoint destination) {
-        List<RouteSurveyPoint> normalized = new ArrayList<>();
-        RoutePoint previous = home;
-        for (RouteSurveyPoint routed : surveyPointsWithModes(data)) {
-            if (previous.spatialDistanceSquared(routed.point()) < 16.0) {
-                continue;
-            }
-            normalized.add(routed);
-            previous = routed.point();
+    static List<RouteSurveyPoint> normalizedSurveyPoints(List<RouteSurveyPoint> marks,
+                                                        RoutePoint home, RoutePoint destination) {
+        List<RouteSurveyPoint> waypoints = new ArrayList<>();
+        RouteSurveyPoint previous = new RouteSurveyPoint(home, false);
+        for (RouteSurveyPoint mark : marks) {
+            if (mark.equals(previous)) continue;
+            waypoints.add(mark);
+            previous = mark;
         }
-        if (!normalized.isEmpty() && normalized.getLast().point().spatialDistanceSquared(destination) < 16.0) {
-            normalized.removeLast();
+        if (!waypoints.isEmpty() && waypoints.getLast().equals(new RouteSurveyPoint(destination, false))) {
+            waypoints.removeLast();
         }
-        return List.copyOf(normalized);
+        return List.copyOf(waypoints);
     }
 
     static void restoreSurveyPauseState(PlayerQuestData data, int routeIndex) {

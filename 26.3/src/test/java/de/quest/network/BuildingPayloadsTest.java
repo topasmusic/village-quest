@@ -11,6 +11,40 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
 final class BuildingPayloadsTest {
+    @Test void compactOptionsCarryTheirStableTokenAndNameInputThroughTheCouncilPacket() {
+        var label = net.minecraft.network.chat.Component.translatable("screen.village-quest.compacts.emblem.river");
+        var token = UUID.randomUUID();
+        var panel = new BuildingPayloads.CompactPanel(List.of(label),
+                List.of(new BuildingPayloads.CompactButton(token,label,false,-1,BuildingPayloads.CompactSection.PROJECT)), true, 1, 2,
+                List.of(net.minecraft.network.chat.Component.literal("The first project was completed.")), "", -1, "Oakmark", 1);
+        var view = new BuildingPayloads.View(UUID.randomUUID(), 4, true, BlockPos.ZERO, BuildingScanner.Role.COUNCIL,
+                BuildingScanner.Range.BASIC, BuildingScanner.Status.VALID, UUID.randomUUID(), 0, UUID.randomUUID(), 0,
+                true, false, 0, 0, false, "Home", List.of(), List.of(), "", BuildingPayloads.MarketLayout.EMPTY,
+                BuildingPayloads.Recognition.EMPTY, BuildingPayloads.Diplomacy.EMPTY, false, BuildingPayloads.Binding.REGISTERED,
+                net.minecraft.network.chat.Component.empty(), panel);
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            BuildingPayloads.View.CODEC.encode(buf, view);
+            assertEquals(panel, BuildingPayloads.View.CODEC.decode(buf).compact());
+            assertEquals(0, buf.readableBytes());
+        } finally { buf.release(); }
+    }
+
+    @Test void compactActionAndResultCarryTheSameRequestWithoutUsingTheDeskRevision() {
+        var action = new BuildingPayloads.CompactAction(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Éichenhain");
+        var message = net.minecraft.network.chat.Component.translatable("screen.village-quest.compacts.meeting_required");
+        var result = new BuildingPayloads.CompactResult(action.session(), action.request(), false,
+                "screen.village-quest.compacts.meeting_required", message);
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            BuildingPayloads.CompactAction.CODEC.encode(buf, action);
+            BuildingPayloads.CompactResult.CODEC.encode(buf, result);
+            assertEquals(action, BuildingPayloads.CompactAction.CODEC.decode(buf));
+            assertEquals(result, BuildingPayloads.CompactResult.CODEC.decode(buf));
+            assertEquals(0, buf.readableBytes());
+        } finally { buf.release(); }
+    }
+
     @Test void innOpeningDetailsRoundTripWithTheirUntranslatedParameters() {
         var opening=net.minecraft.network.chat.Component.translatable("screen.village-quest.inn.opening.paused",12,40,28,"00");
         var view=new BuildingPayloads.View(UUID.randomUUID(),1,true,BlockPos.ZERO,BuildingScanner.Role.INN,BuildingScanner.Range.BASIC,

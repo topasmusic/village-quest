@@ -9,6 +9,7 @@ import de.quest.quest.special.RelicQuestStage;
 import de.quest.quest.special.ShardRelicQuestStage;
 import de.quest.quest.special.SpecialQuestKind;
 import de.quest.quest.story.StoryArcType;
+import de.quest.quest.story.StoryLane;
 import de.quest.quest.weekly.WeeklyQuestService;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -45,6 +46,7 @@ public final class QuestState extends SavedData {
     // Keep unknown containers and owner records byte-for-byte in NBT; absence alone is new state.
     private net.minecraft.nbt.Tag villageIntroTransactions = new CompoundTag();
     private net.minecraft.nbt.Tag personalResetTransactions = new CompoundTag();
+    private de.quest.kingdom.KingdomProjects kingdomProjects = new de.quest.kingdom.KingdomProjects();
     private final java.util.Set<UUID> resetUnlocked = new java.util.HashSet<>();
     boolean personalResetUnlocked(UUID actor) { return resetUnlocked.contains(actor); }
     boolean confirmPersonalResetTerminal(UUID actor,CompoundTag expected) {
@@ -192,6 +194,7 @@ public final class QuestState extends SavedData {
         root.put("questPartyManager", state.preservedPartyManager == null ? state.questPartyState : state.preservedPartyManager.copy());
         root.put("villageIntroTransactions", state.villageIntroTransactions.copy());
         root.put("personalResetTransactions",state.personalResetTransactions.copy());
+        root.put("kingdomProjects", state.kingdomProjects.toNbt());
         CompoundTag rewards = state.orphanRewards.copy();
         state.players.forEach((id, data) -> { if (!state.orphanRewards.contains(id.toString())) rewards.put(id.toString(), data.vanillaRewards().toNbt()); });
         root.put("vanillaRewards", state.preservedRewards == null ? rewards : state.preservedRewards.copy());
@@ -209,6 +212,8 @@ public final class QuestState extends SavedData {
     public static QuestState get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
+
+    public de.quest.kingdom.KingdomProjects kingdomProjects() { return kingdomProjects; }
 
     public PlayerQuestData getPlayerData(UUID playerId) {
         if (playerId == null) {
@@ -305,6 +310,7 @@ public final class QuestState extends SavedData {
     }
 
     private void readFromNbt(CompoundTag root) {
+        kingdomProjects = de.quest.kingdom.KingdomProjects.fromNbt(root.get("kingdomProjects"));
         var resets=root.get("personalResetTransactions");
         personalResetTransactions=resets==null?new CompoundTag():resets.copy();
         var intro = root.get("villageIntroTransactions");
@@ -375,14 +381,27 @@ public final class QuestState extends SavedData {
         setDirty();
     }
 
-    private static boolean validKingdomStoryOwners(net.minecraft.nbt.Tag raw) {
+    private static boolean validActiveStories(net.minecraft.nbt.Tag raw, int format, boolean kingdom) {
         if (!(raw instanceof ListTag rows)) return false;
-        var owners = new java.util.HashSet<UUID>();
+        var owners = new java.util.HashSet<Map.Entry<UUID, StoryLane>>();
         for (var entry : rows) {
-            if (!(entry instanceof CompoundTag row) || !row.keySet().equals(java.util.Set.of("id"))) return false;
+            if (!(entry instanceof CompoundTag row)) return false;
             String name = row.getStringOr("id", "");
             UUID owner = parseUuid(name);
-            if (owner == null || !owner.toString().equals(name) || !owners.add(owner)) return false;
+            if (owner == null || !owner.toString().equals(name)) return false;
+            StoryArcType arc;
+            if (kingdom && format == 1) {
+                if (!row.keySet().equals(java.util.Set.of("id"))) return false;
+                arc = StoryArcType.LIVING_KINGDOMS;
+            } else {
+                String arcKey = format == 2 ? "arc" : "v";
+                if (!row.keySet().equals(java.util.Set.of("id", arcKey))) return false;
+                arc = StoryArcType.fromId(row.getStringOr(arcKey, ""));
+                if (arc == null || format < 2 && arc == StoryArcType.CROWNS_AND_COMPACTS) return false;
+            }
+            var lane = StoryLane.forArc(arc);
+            if (format == 1 && !kingdom && lane != StoryLane.CORE
+                    || !owners.add(Map.entry(owner, format == 2 ? lane : StoryLane.CORE))) return false;
         }
         return true;
     }
@@ -390,12 +409,21 @@ public final class QuestState extends SavedData {
     private void readDailyQuestData(CompoundTag root) {
         // The shared generic maps contain lane-owned counters and receipts. A future format
         // cannot safely be partially rewritten: retain its complete manager and freeze actions.
-        boolean knownFormat = !root.contains("storyLaneFormat")
-                || root.get("storyLaneFormat") instanceof net.minecraft.nbt.IntTag
-                    && root.getIntOr("storyLaneFormat", -1) == 1;
-        boolean validActive = !root.contains("storyLaneFormat") && !root.contains("kingdomStoryActive")
-                || validKingdomStoryOwners(root.get("kingdomStoryActive"));
-        preservedStoryLaneManager = knownFormat && validActive ? null : root.copy();
+        int laneFormat = !root.contains("storyLaneFormat") ? 0
+                : root.get("storyLaneFormat") instanceof net.minecraft.nbt.IntTag
+                    ? root.getIntOr("storyLaneFormat", -1) : -1;
+        boolean oldCore = !root.contains("activeStoryArc")
+                || validActiveStories(root.get("activeStoryArc"), laneFormat, false);
+        boolean validActive = switch (laneFormat) {
+            case 0 -> !root.contains("storyLaneFormat") && !root.contains("storyActive")
+                    && !root.contains("kingdomStoryActive") && oldCore;
+            case 1 -> !root.contains("storyActive") && oldCore
+                    && validActiveStories(root.get("kingdomStoryActive"), 1, true);
+            case 2 -> !root.contains("activeStoryArc") && !root.contains("kingdomStoryActive")
+                    && validActiveStories(root.get("storyActive"), 2, false);
+            default -> false;
+        };
+        preservedStoryLaneManager = validActive ? null : root.copy();
         if (root.contains("socialReputation")) {
             var raw = root.get("socialReputation"); boolean valid = raw instanceof ListTag;
             java.util.Set<UUID> owners = new java.util.HashSet<>();
@@ -465,8 +493,16 @@ public final class QuestState extends SavedData {
         readUuidSet(root, "questTrackerEnabled", id -> getPlayerData(id).setQuestTrackerEnabled(true));
         readUuidSet(root, "starterShardGranted", id -> getPlayerData(id).setStarterShardGranted(true));
         readUuidStringMap(root, "pendingSpecialOfferType", (id, value) -> getPlayerData(id).setPendingSpecialOfferKind(SpecialQuestKind.fromId(value)));
-        readUuidStringMap(root, "activeStoryArc", (id, value) -> getPlayerData(id).setActiveStoryArc(StoryArcType.fromId(value)));
-        if (storyLanesWritable()) readUuidSet(root, "kingdomStoryActive", id -> getPlayerData(id).setKingdomStoryActive(true));
+        if (validActive && laneFormat == 2) {
+            for (var raw : root.getListOrEmpty("storyActive")) {
+                var row = (CompoundTag) raw;
+                getPlayerData(parseUuid(row.getStringOr("id", "")))
+                        .setActiveStoryArc(StoryArcType.fromId(row.getStringOr("arc", "")));
+            }
+        } else if (validActive) {
+            readUuidStringMap(root, "activeStoryArc", (id, value) -> getPlayerData(id).setActiveStoryArc(StoryArcType.fromId(value)));
+            if (laneFormat == 1) readUuidSet(root, "kingdomStoryActive", id -> getPlayerData(id).setKingdomStoryActive(true));
+        }
         readUuidLongMap(root, "storyCooldownUntil", (id, value) -> getPlayerData(id).setStoryCooldownUntil(value));
         readUuidStringMap(root, "pilgrimActiveContract", (id, value) -> getPlayerData(id).setActivePilgrimContractId(value));
         readUuidIntMap(root, "pilgrimActiveContractProfile", (id, value) -> getPlayerData(id).setActivePilgrimTargetProfile(RepeatableTargetProfile.byId(value)));
@@ -514,9 +550,9 @@ public final class QuestState extends SavedData {
         readUuidNamedSet(root, "dailyProgressFlags", (id, stateKey) -> getPlayerData(id).setDailyFlag(stateKey, true));
         readUuidNamedIntMap(root, "weeklyProgressInts", (id, stateKey, value) -> getPlayerData(id).setWeeklyInt(stateKey, value));
         readUuidNamedSet(root, "weeklyProgressFlags", (id, stateKey) -> getPlayerData(id).setWeeklyFlag(stateKey, true));
-        boolean lanesMigrated = false;
-        if (storyLanesWritable() && !root.contains("storyLaneFormat")) {
-            for (PlayerQuestData data : players.values()) lanesMigrated |= data.migrateLegacyStoryLane();
+        boolean lanesMigrated = validActive && laneFormat < 2 && !root.isEmpty();
+        if (lanesMigrated && laneFormat == 0) {
+            for (PlayerQuestData data : players.values()) data.migrateLegacyStoryLane();
         }
         boolean onboardingMigrated = players.values().stream()
                 .map(FirstDailyChoiceService::migratePre24Progress)
@@ -532,7 +568,6 @@ public final class QuestState extends SavedData {
     static boolean sanitizeLoadedPlayerData(PlayerQuestData data) {
         if (data == null || !data.storyLanesWritable()) return false;
         boolean changed = GuildTownProgress.sanitizeActiveState(data);
-        StoryArcType active = data.getActiveStoryArc();
         for (Map.Entry<String, Integer> entry : Map.copyOf(data.getStoryChapterProgressState()).entrySet()) {
             StoryArcType type = StoryArcType.fromId(entry.getKey());
             if (type == null) {
@@ -546,20 +581,18 @@ public final class QuestState extends SavedData {
                     || entry.getValue() == chapterCount && !completed;
             if (!malformed) continue;
             data.setStoryChapterProgress(type.id(), completed ? chapterCount : 0);
-            if (type == StoryArcType.LIVING_KINGDOMS) data.setKingdomStoryActive(false);
-            if (active == type) {
-                data.setActiveStoryArc(null);
-                active = null;
+            var lane = StoryLane.forArc(type);
+            if (data.getActiveStoryArc(lane) == type) {
+                data.setActiveStoryArc(lane, null);
             }
             changed = true;
         }
-        if (active != null && data.hasStoryCompleted(active.id())) {
-            data.setActiveStoryArc(null);
-            changed = true;
-        }
-        if (data.isKingdomStoryActive() && data.hasStoryCompleted(StoryArcType.LIVING_KINGDOMS.id())) {
-            data.setKingdomStoryActive(false);
-            changed = true;
+        for (var lane : StoryLane.values()) {
+            var active = data.getActiveStoryArc(lane);
+            if (active != null && data.hasStoryCompleted(active.id())) {
+                data.setActiveStoryArc(lane, null);
+                changed = true;
+            }
         }
         return changed;
     }
@@ -619,8 +652,7 @@ public final class QuestState extends SavedData {
         ListTag questTrackerEnabled = new ListTag();
         ListTag starterShardGranted = new ListTag();
         ListTag pendingSpecialOfferType = new ListTag();
-        ListTag activeStoryArc = new ListTag();
-        ListTag kingdomStoryActive = new ListTag();
+        ListTag storyActive = new ListTag();
         ListTag storyCooldownUntil = new ListTag();
         ListTag pilgrimActiveContract = new ListTag();
         ListTag pilgrimActiveContractProfile = new ListTag();
@@ -778,9 +810,12 @@ public final class QuestState extends SavedData {
             if (data.getPendingSpecialOfferKind() != null) {
                 pendingSpecialOfferType.add(entryString(id, data.getPendingSpecialOfferKind().id()));
             }
-            if (data.isKingdomStoryActive()) kingdomStoryActive.add(entryId(id));
-            if (data.getActiveStoryArc() != null) {
-                activeStoryArc.add(entryString(id, data.getActiveStoryArc().id()));
+            for (var lane : StoryLane.values()) {
+                var arc = data.getActiveStoryArc(lane);
+                if (arc == null) continue;
+                var row = entryId(id);
+                row.putString("arc", arc.id());
+                storyActive.add(row);
             }
             if (data.getStoryCooldownUntil() > 0L) {
                 storyCooldownUntil.add(entryLong(id, data.getStoryCooldownUntil()));
@@ -902,9 +937,8 @@ public final class QuestState extends SavedData {
         root.put("questTrackerEnabled", questTrackerEnabled);
         root.put("starterShardGranted", starterShardGranted);
         root.put("pendingSpecialOfferType", pendingSpecialOfferType);
-        root.putInt("storyLaneFormat", 1);
-        root.put("kingdomStoryActive", kingdomStoryActive);
-        root.put("activeStoryArc", activeStoryArc);
+        root.putInt("storyLaneFormat", 2);
+        root.put("storyActive", storyActive);
         root.put("storyCooldownUntil", storyCooldownUntil);
         root.put("pilgrimActiveContract", pilgrimActiveContract);
         root.put("pilgrimActiveContractProfile", pilgrimActiveContractProfile);

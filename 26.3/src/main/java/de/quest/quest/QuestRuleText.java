@@ -10,7 +10,6 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 public final class QuestRuleText {
     private QuestRuleText() {}
     private static final Set<String> RULES = Set.of(
-            "quest.village-quest.daily.wheat.offer.2",
             "quest.village-quest.daily.river.offer.2",
             "quest.village-quest.daily.smelt.offer.2",
             "quest.village-quest.repeatable.peaceful.offer",

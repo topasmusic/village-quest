@@ -41,8 +41,12 @@ final class FriendsGuestTurnInTest {
   var anchor=mock(KingdomAnchorRegistry.AnchorView.class);var anchorId=UUID.randomUUID();when(anchor.id()).thenReturn(anchorId);when(anchor.position()).thenReturn(BlockPos.ZERO);
   when(state.anchors().official(village,BuildingScanner.Role.INN)).thenReturn(Optional.of(anchor));when(state.anchors().mayContinue(anchorId,0)).thenReturn(true);
   statics(DailyQuestService.class);statics(QuestBookHelper.class);statics(QuestTrackerService.class);statics(ProsperityService.class);
-  var rewards=mockStatic(VanillaRewardService.class,CALLS_REAL_METHODS);mocks.add(rewards);rewards.when(()->VanillaRewardService.deliverItems(world,player)).thenReturn(0);
-  statics(RewardItems.class).when(()->RewardItems.encode(eq(world),anyList())).thenAnswer(call -> {var encoded=new ListTag();for(var ignored:(List<?>)call.getArgument(1)){var item=new CompoundTag();item.putString("fixture","native reward boundary");encoded.add(item);}return encoded;});
+  var rewards=mockStatic(VanillaRewardService.class,CALLS_REAL_METHODS);mocks.add(rewards);
+  rewards.when(()->VanillaRewardService.deliverQuestItems(eq(world),eq(player),anyInt())).thenReturn(List.of());
+  var encoder=statics(RewardItems.class);
+  encoder.when(()->RewardItems.encode(eq(world),anyList())).thenAnswer(call -> {var encoded=new ListTag();for(var ignored:(List<?>)call.getArgument(1)){var item=new CompoundTag();item.putString("fixture","native reward boundary");encoded.add(item);}return encoded;});
+  // These synthetic escrow tags have no item data for the completion overview to decode.
+  encoder.when(()->RewardItems.decode(eq(world),any())).thenThrow(new IllegalArgumentException("Test escrow tag"));
  }
  @AfterEach void close() {for(int i=mocks.size()-1;i>=0;i--)mocks.get(i).close();mocks.clear();}
  private void conversation() { conversation(null); }
@@ -54,13 +58,22 @@ final class FriendsGuestTurnInTest {
   network.when(()->net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(eq(player),any())).thenAnswer(call->{if(call.getArgument(1) instanceof de.quest.network.FriendsQuestPayloads.View v)shown=v;return null;});
   FriendsQuestUiService.openLore(world,player,npc,villageId+":0",lore);assertNotNull(shown);assertTrue(shown.valid());
  }
- @Test void raphaelServerConversationHasOnlyLoreAndNoQuestAction() {
+ @Test void raphaelKeepsHisLoreAndOnlyStartsHisOwnQuest() {
   var view=KingdomNpcService.available(world,npc).orElseThrow();when(view.guest()).thenReturn(3);
-  var lore=net.minecraft.network.chat.Component.translatable("message.village-quest.guest.ravel.music");conversation(lore);
-  assertEquals("ravel",shown.who());assertEquals(lore,shown.dialogue());assertEquals(0,shown.chapter());assertFalse(shown.active());
-  assertTrue(shown.options().isEmpty());assertTrue(shown.objectives().isEmpty());assertEquals(net.minecraft.network.chat.Component.empty(),shown.reward());
-  FriendsQuestUiService.handle(player,new de.quest.network.FriendsQuestPayloads.Action(shown.session(),shown.revision(),"accept"));
-  assertFalse(new FriendsQuestProgress(data).active("simon"));assertEquals(0,data.getCurrencyBalance());assertTrue(data.vanillaRewards().pending().isEmpty());
+  when(QuestState.get(world.getServer()).storyLanesWritable()).thenReturn(true);
+  var original=de.quest.registry.ModItems.RAPHAEL_MUSIC_DISC;
+  de.quest.registry.ModItems.RAPHAEL_MUSIC_DISC=Items.PAPER;
+  try {
+   var lore=net.minecraft.network.chat.Component.translatable("message.village-quest.guest.ravel.music");conversation(lore);
+   assertEquals("ravel",shown.who());assertEquals(lore,shown.dialogue());assertEquals(0,shown.chapter());assertFalse(shown.active());
+   assertEquals(List.of("accept"),shown.options().stream().map(de.quest.network.FriendsQuestPayloads.Option::action).toList());
+   var accept=new de.quest.network.FriendsQuestPayloads.Action(shown.session(),shown.revision(),"accept");
+   FriendsQuestUiService.handle(player,accept);FriendsQuestUiService.handle(player,accept);
+   assertTrue(new RaphaelQuestService.Progress(data).active());
+   assertFalse(new FriendsQuestProgress(data).active("simon"));assertEquals(0,data.getCurrencyBalance());assertTrue(data.vanillaRewards().pending().isEmpty());
+  } finally {
+   de.quest.registry.ModItems.RAPHAEL_MUSIC_DISC=original;
+  }
  }
  @Test void conversationTurnInReplayCannotConsumeOrRewardTwice() {
   new FriendsQuestProgress(data).accept("simon",0,0,0);

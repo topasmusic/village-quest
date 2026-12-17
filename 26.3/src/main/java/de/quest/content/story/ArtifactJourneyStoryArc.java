@@ -27,7 +27,36 @@ public final class ArtifactJourneyStoryArc implements StoryArcDefinition {
     @Override public int chapterCount() { return 5; }
     @Override public boolean isUnlocked(ServerLevel world,UUID id) { return ArtifactJourneyService.unlocked(world,id); }
     @Override public boolean shouldShowLockedEntry(ServerLevel world,UUID id) { return data(world,id).hasStoryCompleted("living_kingdoms"); }
-    @Override public Component lockedEntryBody(ServerLevel world,UUID id) { return Component.translatable(TEXT+"locked"); }
+    @Override public List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID id) {
+        var proof = ArtifactJourneyService.requirements(world, id);
+        int total = ArtifactJourneyProgress.REQUIRED_ARTIFACTS.size();
+        var kingdom = StoryQuestService.definition(StoryArcType.LIVING_KINGDOMS).title();
+        return List.of(new de.quest.quest.ProgressionRequirement(proof.livingKingdoms(),
+                        de.quest.quest.JourneyView.text("require.story", kingdom),
+                        de.quest.quest.JourneyView.text("complete_story", kingdom)),
+                new de.quest.quest.ProgressionRequirement(proof.concord(), de.quest.quest.JourneyView.text("require.concord"),
+                        de.quest.quest.JourneyView.text("next.concord")),
+                new de.quest.quest.ProgressionRequirement(proof.missing().isEmpty(),
+                        Component.translatable(TEXT + "requirement.artifacts", total - proof.missing().size(), total),
+                        de.quest.quest.JourneyView.text("archive_artefact")));
+    }
+
+    @Override public Component lockedEntryBody(ServerLevel world,UUID id) {
+        var requirements = ArtifactJourneyService.requirements(world, id);
+        int total = ArtifactJourneyProgress.REQUIRED_ARTIFACTS.size();
+        var lines = Component.empty()
+                .append(requirement("requirement.kingdom", requirements.livingKingdoms()))
+                .append(requirement("requirement.concord", requirements.concord()))
+                .append(Component.translatable(TEXT + "requirement.artifacts", total - requirements.missing().size(), total));
+        for (var item : requirements.missing()) {
+            lines.append(Component.literal("\n  · ")).append(Component.translatable(
+                    de.quest.archive.GuildArchiveService.item(item).getDescriptionId()));
+        }
+        return lines;
+    }
+    private static Component requirement(String key, boolean met) {
+        return Component.translatable(TEXT + key, Component.translatable(TEXT + (met ? "done" : "needed"))).append("\n");
+    }
     @Override public StoryChapterDefinition chapter(int index) { return index>=0&&index<5?new Chapter(index):null; }
     private static Component part(int index,String suffix) { return de.quest.quest.QuestRuleText.translate(TEXT+"chapter_"+(index+1)+"."+suffix); }
     private static Component command(String key,String command) {

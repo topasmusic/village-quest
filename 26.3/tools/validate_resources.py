@@ -13,8 +13,9 @@ from localization_context import DAMAGED_UNICODE, validate_catalog_context
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LANGUAGES = ("en_us", "de_de", "es_es")
+LANGUAGES = ("en_us", "de_de", "es_es", "fr_fr")
 PLACEHOLDER = re.compile(r"%(?:\d+\$)?[a-zA-Z]")
+FRENCH_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 TRANSLATABLE = re.compile(r'(?:Component|Text)\.translatable\(\s*"([^"]+)"')
 
 
@@ -62,10 +63,13 @@ def validate() -> tuple[dict[str, object], list[str]]:
             errors.append(f"{path.relative_to(ROOT)}: localization root must be an object")
             continue
         catalogs[language] = value
-        errors.extend(validate_catalog_context(language,value))
+        if language != "fr_fr":
+            errors.extend(validate_catalog_context(language,value))
         for key,text in value.items():
             if not isinstance(text,str) or DAMAGED_UNICODE.search(text):
                 errors.append(f"{language}: invalid or damaged locale text for {key}")
+            elif language == "fr_fr" and (not text.strip() or FRENCH_CONTROLS.search(text)):
+                errors.append(f"{language}: empty locale text or unexpected control character for {key}")
 
     english = catalogs.get("en_us", {})
     for language in LANGUAGES[1:]:
@@ -110,7 +114,7 @@ def main() -> int:
         for error in errors:
             print(f"- {error}", file=sys.stderr)
         return 1
-    print(f"Validated JSON resources and {len(english)} localization keys for 26.3.")
+    print(f"Validated JSON resources and {len(english)} localization keys in {len(LANGUAGES)} locales for 26.3.")
     return 0
 
 

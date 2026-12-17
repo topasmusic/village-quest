@@ -106,7 +106,7 @@ public abstract class InventoryScreenMixin extends Screen {
             return;
         }
         InventoryJournalTutorialState.markInventoryHintSeen();
-        client.player.connection.sendCommand("vq journal open");
+        de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.JOURNAL);
     }
 
     @Unique

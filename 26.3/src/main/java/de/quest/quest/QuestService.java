@@ -98,6 +98,7 @@ public final class QuestService {
         ServerTickEvents.END_SERVER_TICK.register(QuestTrackerService::onServerTick);
         ServerTickEvents.END_SERVER_TICK.register(PilgrimService::onServerTick);
         ServerTickEvents.END_SERVER_TICK.register(VillageQuestRecipeBookService::onServerTick);
+        ServerTickEvents.END_SERVER_TICK.register(QuestService::retryJoinInventory);
         ServerTickEvents.END_SERVER_TICK.register(GuildArchiveService::onServerTick);
         ServerTickEvents.END_SERVER_TICK.register(GuildCornerPlacementService::onServerTick);
         ServerTickEvents.END_SERVER_TICK.register(GuildTownService::onServerTick);
@@ -108,16 +109,18 @@ public final class QuestService {
                     if (!de.quest.network.ProgressionProtocol.require(handler.player)) return;
                     if (!de.quest.shrine.VillageIntroRequestService.recoverBeforeActions(handler.player)) return;
                     QuestState state = QuestState.get(server);
+                    de.quest.kingdom.RegionalSupplyStory.recover(handler.player);
                     if (FirstDailyChoiceService.migratePre24Progress(
                             state.getPlayerData(handler.player.getUUID()))) {
                         state.setDirty();
                     }
                     QuestPartyService.handleJoin(handler.player);
+                    de.quest.kingdom.CrownCompactsProgress.syncDefence(handler.player);
                     QuestAvailabilityNotifier.handleJoin(handler.player);
-                    TradeRouteService.backfillUnlockedLedger(server.overworld(), handler.player);
-                    de.quest.caravan.TradeGuildService.deliverPendingRefund(server.overworld(), handler.player);
-                    ReputationService.backfillRoadwardenHorn(server.overworld(), handler.player);
-                    GuildArchiveService.migrateInventoryOnJoin(server.overworld(), handler.player);
+                    recoverJoinInventory(handler.player,
+                            () -> de.quest.shrine.OrdinaryDeliveryInventory.recover(handler.player),
+                            () -> marketPending(handler.player),
+                            () -> runJoinInventory(handler.player));
                     VillageQuestRecipeBookService.unlockEligibleRecipes(handler.player);
                 }));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
@@ -125,6 +128,16 @@ public final class QuestService {
 
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             if (world instanceof ServerLevel sw && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+                if(hand==net.minecraft.world.InteractionHand.MAIN_HAND) {
+                    if (de.quest.ferry.FerryWizard.showShard(sw, sp, hit)) return InteractionResult.SUCCESS;
+                    if (de.quest.ferry.FerryRuneAdventure.inspect(sw, sp, hit)) return InteractionResult.SUCCESS;
+                    if (de.quest.ferry.PhaseBAdventure.inspect(sw, sp, hit)) return InteractionResult.SUCCESS;
+                    de.quest.kingdom.RegionalMasonsStory.inspect(sw,sp,hit);
+                    var ferry = de.quest.ferry.FerryDiscovery.examine(sw, sp, hit);
+                    if (ferry != InteractionResult.PASS) return ferry;
+                    var drawing=de.quest.kingdom.InnDrawingService.examine(sw,sp,hit);
+                    if(drawing!=InteractionResult.PASS) return drawing;
+                }
                 InteractionResult specialResult = SpecialQuestService.onUseBlock(sw, sp, hit.getBlockPos());
                 if (specialResult != InteractionResult.PASS) {
                     return specialResult;
@@ -232,12 +245,55 @@ public final class QuestService {
         });
     }
 
+    private static final java.util.Set<java.util.UUID> DEFERRED_JOIN_INVENTORY = new java.util.HashSet<>();
+
+    private static boolean marketPending(ServerPlayer player) {
+        de.quest.kingdom.KingdomMarketTransferService.reconcilePlayer(player);
+        return de.quest.kingdom.KingdomMarketTransferService.inventoryAwaitingRecovery(player);
+    }
+
+    private static void runJoinInventory(ServerPlayer player) {
+        var world=player.level().getServer().overworld();
+        de.quest.caravan.TradeGuildService.deliverPendingRefund(world,player);
+        if (!de.quest.shrine.OrdinaryDeliveryInventory.recover(player)
+                || de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player)) {
+            DEFERRED_JOIN_INVENTORY.add(player.getUUID());
+            return;
+        }
+        GuildArchiveService.migrateInventoryOnJoin(world,player);
+        TradeRouteService.backfillUnlockedLedger(world,player);
+        ReputationService.backfillRoadwardenHorn(world,player);
+    }
+
+    private static void retryJoinInventory(net.minecraft.server.MinecraftServer server) {
+        if (DEFERRED_JOIN_INVENTORY.isEmpty() || server.getTickCount()%200!=0) return;
+        for (var id : java.util.List.copyOf(DEFERRED_JOIN_INVENTORY)) {
+            var player=server.getPlayerList().getPlayer(id);
+            if (player!=null && (!de.quest.shrine.OrdinaryDeliveryInventory.recover(player) || marketPending(player))) continue;
+            DEFERRED_JOIN_INVENTORY.remove(id);
+            if (player!=null) runJoinInventory(player);
+        }
+    }
+
+    static void recoverJoinInventory(ServerPlayer player, java.util.function.BooleanSupplier recover,
+                                     java.util.function.BooleanSupplier marketPending, Runnable inventoryWork) {
+        if (recover.getAsBoolean() && !marketPending.getAsBoolean()) {
+            inventoryWork.run();
+            return;
+        }
+        DEFERRED_JOIN_INVENTORY.add(player.getUUID());
+        de.quest.VillageQuest.LOGGER.warn("Deferred login inventory migrations and refunds for {} due to a pending delivery or market proof",
+                player.getUUID());
+        player.sendSystemMessage(net.minecraft.network.chat.Component.translatable("reward.village-quest.delivery_held"), false);
+    }
+
     private static void handleDisconnect(ServerPlayer player) {
         de.quest.kingdom.ArtifactJourneyService.disconnected(player.getUUID());
         if (player == null) {
             return;
         }
         var playerId = player.getUUID();
+        DEFERRED_JOIN_INVENTORY.remove(playerId);
         QuestAvailabilityNotifier.handleDisconnect(playerId);
         QuestBookHelper.handleDisconnect(playerId);
         de.quest.config.QuestSetupService.disconnect(playerId);

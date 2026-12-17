@@ -57,7 +57,8 @@ jobs:
           unzip -p "dist/$JAR" fabric.mod.json | jq -e \
             --arg version "$VERSION" \
             --arg minecraft "$MINECRAFT" \
-            '.id == "village-quest" and .version == $version and .depends.minecraft == ("~" + $minecraft)'
+            '.id == "village-quest" and .version == $version and
+             (.depends.minecraft == $minecraft or .depends.minecraft == ("~" + $minecraft))'
 
       - name: Select the platform announcement
         shell: bash
@@ -65,7 +66,11 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           MINECRAFT: ${{ steps.release.outputs.minecraft }}
         run: |
-          announcement="$MINECRAFT/releases/$VERSION-platforms.md"
+          line="$MINECRAFT"
+          if [[ -d "backports/$MINECRAFT/releases" && -s "backports/$MINECRAFT/releases/$VERSION-platforms.md" ]]; then
+            line="backports/$MINECRAFT"
+          fi
+          announcement="$line/releases/$VERSION-platforms.md"
           if [[ -s "$announcement" ]]; then
             cp "$announcement" dist/platform-announcement.md
           else

@@ -179,6 +179,8 @@ public final class KingdomAnchorRegistry {
             index(anchor);
         }
         anchor.report = report; anchor.operation.observe(report.status(), tick); state.setDirty();
+        if (anchor.slot.role == BuildingScanner.Role.MARKET && report.status() == BuildingScanner.Status.VALID)
+            state.marketStory().completeMarket(anchor.slot.village, tick);
         return Result.APPLIED;
     }
 

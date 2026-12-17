@@ -54,7 +54,8 @@ final class ShopPaymentDeliveryTest {
             items.when(()->RewardItems.decode(eq(world),any(net.minecraft.nbt.Tag.class))).thenAnswer(a->{assertEquals(1,state.pending().size());return new ItemStack(Items.BREAD);});
             items.when(()->RewardItems.encode(eq(world),anyList())).thenReturn(encoded);
             assertTrue(purchase(world,player,goods,10));assertEquals(1,state.pending().size(),"Full inventory must retain claim");
-            verify(inventory,times(1)).add(any(ItemStack.class));
+            verify(inventory,never()).add(any(ItemStack.class));
+            VanillaRewardService.clearPersonalSession(id);
             money.verify(()->CurrencyService.addBalance(world,id,10),never());
         }
     }

@@ -62,12 +62,32 @@ final class NativeNpcActivities {
                 return true;
             }
         }
+        if(LivingWorldStories.activity(world,npc,person,anchor,report,now)) return false;
+        if (person.role()==KingdomPersonRegistry.Role.BERA && person.visit()==null && !npc.isSleeping()) {
+            var entrance = de.quest.hall.HallService.dedicationVisit(world,report.walkable(),anchor.position());
+            if (entrance != null) {
+                if (npc.blockPosition().closerThan(entrance,1.5)) navigation.stop();
+                else if (navigation.isDone() || navigation.getPath() == null || !navigation.getPath().getTarget().equals(entrance))
+                    navigation.moveTo(entrance.getX()+.5,entrance.getY(),entrance.getZ()+.5,.75);
+                return false;
+            }
+        }
         if(person.role()==KingdomPersonRegistry.Role.LEADER && person.visit()==null && !npc.isSleeping()) {
             var state=LivingKingdomsState.get(world.getServer());
             state.anchors().official(person.village(),BuildingScanner.Role.INN).filter(a -> state.anchors().maySpawn(a.id(),now)).ifPresent(a ->
                 state.people().ensure(person.village(),KingdomPersonRegistry.Role.INNKEEPER,0).filter(p -> p.body()!=null).ifPresent(p -> {
                     if(world.getEntity(p.body()) instanceof KingdomNpcEntity partner && KingdomNpcService.available(world,partner).isPresent()
                             && !partner.isSleeping() && npc.distanceToSqr(partner)<=36 && npc.hasLineOfSight(partner) && npc.beginSmallTalk(now)) {
+                        var story = state.marketStory().get(person.village());
+                        if (story != null && story.outcome() != VillageMarketStory.Outcome.OPEN
+                                && npc.hasMarketStorySmallTalk(story.outcome().ordinal())) {
+                            String key = "message.village-quest.market_story.scene."
+                                    + story.outcome().name().toLowerCase(java.util.Locale.ROOT);
+                            if (NpcSpeechService.exchange(world, npc, partner, Component.translatable(key + ".leader"),
+                                    Component.translatable(key + ".innkeeper")))
+                                npc.markMarketStorySmallTalk(story.outcome().ordinal());
+                            return;
+                        }
                         int variant=person.personality()%2;
                         NpcSpeechService.exchange(world,npc,partner,Component.translatable("message.village-quest.kingdom.smalltalk.question."+variant),
                                 Component.translatable("message.village-quest.kingdom.smalltalk.answer."+variant));
@@ -82,7 +102,7 @@ final class NativeNpcActivities {
         if(person.role()!=KingdomPersonRegistry.Role.STOREKEEPER && person.role()!=KingdomPersonRegistry.Role.INNKEEPER
                 && !npc.isSleeping() && navigation.isDone()) {
             var work=anchor.position().relative(anchor.facing());
-            if(person.role()==KingdomPersonRegistry.Role.MARKET_TRADER) {
+            if(person.role().marketTrader() && anchor.role()==BuildingScanner.Role.MARKET) {
                 var place=LivingKingdomsState.get(world.getServer()).marketDays().appearancePlace(anchor.villageId(),person.id(),now);
                 if(place.isEmpty()) return false; work=place.get().position();
             }

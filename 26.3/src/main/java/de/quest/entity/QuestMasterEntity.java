@@ -234,7 +234,8 @@ public final class QuestMasterEntity extends PathfinderMob {
             return InteractionResult.SUCCESS;
         }
 
-        QuestMasterService.interact((ServerLevel) serverPlayer.level(), serverPlayer, this);
+        de.quest.kingdom.QuestActionDialogs.withSpeaker(serverPlayer,this,
+                ()->QuestMasterService.interact(serverPlayer.level(),serverPlayer,this));
         return InteractionResult.SUCCESS;
     }
 

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "village-quest:block/cargo_mark"
+    },
+    "facing=west": {
+      "model": "village-quest:block/cargo_mark",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "village-quest:block/cargo_mark",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "village-quest:block/cargo_mark",
+      "y": 270
+    }
+  }
+}

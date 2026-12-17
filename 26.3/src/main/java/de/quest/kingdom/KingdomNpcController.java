@@ -59,7 +59,9 @@ final class KingdomNpcController {
                     KingdomCrisisService.consider(p,council.villageId());
                 });
             }
-            for(var retired:state.diplomacy().reconcileMeetings()) {
+            var retiredVisitors = new ArrayList<>(state.diplomacy().reconcileMeetings());
+            retiredVisitors.addAll(state.compacts().reconcileMeetings(now));
+            for(var retired:retiredVisitors) {
                 var town=state.village(retired.village());
                 if(town.isPresent()) {
                     var world=server.getLevel(ResourceKey.create(Registries.DIMENSION,Identifier.parse(town.get().legacyKey().dimension())));
@@ -72,6 +74,11 @@ final class KingdomNpcController {
                 var player=players.get(Math.floorMod(playerCursor++,players.size()));
                 KingdomCrisisService.observe(player);
                 KingdomAttackService.observe(player);
+                if (player.level() instanceof ServerLevel world) {
+                    NativeCompactMeetings.observe(world, player, state, now);
+                    CrownCompactsRoad.observe(world, player, state);
+                    InnDrawingService.observe(world,player);
+                }
                 for(var anchor:state.anchors().near(player.level().dimension().identifier().toString(),player.blockPosition(),128,8))
                     if (interests.containsKey(anchor.id()) || interests.size()<64) interests.put(anchor.id(),now);
             }
@@ -91,6 +98,17 @@ final class KingdomNpcController {
         }
         if(anchor.role()==BuildingScanner.Role.COUNCIL)
             for(var visitor:state.people().visitors(anchor.villageId()).stream().filter(p -> p.role()==KingdomPersonRegistry.Role.LEADER).limit(4).toList()) observe(state,anchor,now,visitor.id());
+        if(anchor.role()==BuildingScanner.Role.STOREHOUSE || anchor.role()==BuildingScanner.Role.INN) {
+            var world=server.getLevel(ResourceKey.create(Registries.DIMENSION,Identifier.parse(anchor.dimension())));
+            if(world==null || !areaLoaded(world,anchor) || !state.anchors().mayContinue(anchor.id(),now)) return;
+            var roles=java.util.List.of(KingdomPersonRegistry.Role.NELA,KingdomPersonRegistry.Role.TARIN,KingdomPersonRegistry.Role.BERA);
+            for(var specialist:roles) {
+                if(anchor.role()==BuildingScanner.Role.INN && specialist==KingdomPersonRegistry.Role.BERA) continue;
+                state.people().ensure(anchor.villageId(),specialist,0)
+                        .filter(person -> person.visit()==null && state.people().serviceRole(person,now)==anchor.role())
+                        .ifPresent(person -> observe(state,anchor,now,person.id()));
+            }
+        }
     }
     private void observe(LivingKingdomsState state,KingdomAnchorRegistry.AnchorView anchor,long now,UUID marketPerson) {
         ServerLevel world=server.getLevel(ResourceKey.create(Registries.DIMENSION,Identifier.parse(anchor.dimension())));
@@ -105,11 +123,12 @@ final class KingdomNpcController {
         var person=marketPerson==null?state.people().ensure(anchor.villageId(),role,0):state.people().person(marketPerson); if(person.isEmpty()) return;
         var view=person.get();
         if(view.visit()!=null && !view.visit().equals(anchor.villageId())) return;
+        boolean market = anchor.role() == BuildingScanner.Role.MARKET;
         boolean visiting=view.visit()!=null;
         boolean loaded=areaLoaded(world,anchor);
-        boolean allowed=KingdomNpcPresencePolicy.mayAppear(role,VillageLifeState.get(server).status(town.get().legacyKey()),anchor.phase(),world.getOverworldClockTime());
+        boolean allowed=KingdomNpcPresencePolicy.mayAppear(view.role(),VillageLifeState.get(server).status(town.get().legacyKey()),anchor.phase(),world.getOverworldClockTime());
         if(view.guest()>=0) allowed=state.tavernGuests().active(view.village())==view.guest() && anchor.phase()==BuildingOperation.Phase.ACTIVE;
-        if(role==KingdomPersonRegistry.Role.MARKET_TRADER) allowed=(allowed || state.marketTravel().evening(anchor.villageId(),view.id())
+        if(market) allowed=(allowed || state.marketTravel().evening(anchor.villageId(),view.id())
                 && anchor.phase()==BuildingOperation.Phase.ACTIVE && VillageLifeState.get(server).status(town.get().legacyKey())!=VillageLifeState.Status.ABANDONED)
                 && state.marketDays().appearancePlace(anchor.villageId(),view.id(),now).isPresent();
         if(view.presence()==KingdomPersonRegistry.Presence.DEAD) state.people().observeActive(view.id(),now,loaded && allowed);
@@ -133,10 +152,12 @@ final class KingdomNpcController {
                     else navigation.invalidate();
                     boolean fleeing=NativeNpcActivities.tick(world,npc,view,anchor,
                             state.anchors().mayContinue(anchor.id(),now)?report.orElse(null):null,now);
+                    if (!fleeing && allowed && (now / 20 + view.appearanceSeed()) % 10 == 0)
+                        VillagePulse.observe(world,state,npc,view,anchor,now);
                     long clock=Math.floorMod(world.getOverworldClockTime(),24000);
                     if(clock<13000 || clock>=23000)
                         state.people().beds().lease(view.id()).ifPresent(lease -> NativeInnBeds.wake(world,npc,lease));
-                    var bed=fleeing||visiting?java.util.Optional.<KingdomBedRegistry.LeaseView>empty():NativeInnBeds.observe(world,npc,view,now);
+                    var bed=fleeing||visiting||view.role().profile!=null?java.util.Optional.<KingdomBedRegistry.LeaseView>empty():NativeInnBeds.observe(world,npc,view,now);
                     if(bed.isPresent()) {
                         if(clock>=13000 && clock<23000) {
                             if(!NativeInnBeds.trySleep(world,npc,bed.get()) && !npc.isSleeping()
@@ -152,7 +173,7 @@ final class KingdomNpcController {
                         }
                     }
                 }
-                if (loaded && !allowed && (role!=KingdomPersonRegistry.Role.MARKET_TRADER || state.marketDays().mayDismiss(anchor.villageId(),view.id(),world.getOverworldClockTime(),now)) && anchor.phase()!=BuildingOperation.Phase.GRACE
+                if (loaded && !allowed && (!market || state.marketDays().mayDismiss(anchor.villageId(),view.id(),world.getOverworldClockTime(),now)) && anchor.phase()!=BuildingOperation.Phase.GRACE
                         && (visiting?state.people().pauseVisit(view.id(),view.generation(),view.body()):state.people().dismiss(view.id(),view.generation(),view.body()))) npc.discard();
             } else state.people().observeAbsent(view.id(),now,loaded && entity==null && world.isPositionEntityTicking(view.position()));
             return;
@@ -161,7 +182,7 @@ final class KingdomNpcController {
         if (!loaded || !allowed || view.presence()!=KingdomPersonRegistry.Presence.DORMANT && !visiting || !state.anchors().maySpawn(anchor.id(),now)) return;
         var report=state.anchors().report(anchor.id()); if(report.isEmpty()) return;
         int guestIndex=view.guest();
-        var positions=role==KingdomPersonRegistry.Role.MARKET_TRADER
+        var positions=market
                 ?state.marketDays().appearancePlace(anchor.villageId(),view.id(),now).map(place -> java.util.List.of(place.position())).orElse(java.util.List.of())
                 :report.get().walkable().stream().filter(pos -> guestIndex<0 || KingdomTavernGuestService.place(report.get(),anchor,pos)).sorted(java.util.Comparator.comparingDouble(pos -> pos.distSqr(anchor.position()))).limit(8).toList();
         for(BlockPos position:positions) {
@@ -217,7 +238,9 @@ final class KingdomNpcController {
         }
         var traders=visit.get().traders(); if(traders.isEmpty()) return;
         int cursor=marketCursor.getOrDefault(anchor.id(),0); marketCursor.put(anchor.id(),(cursor+1)%traders.size());
-        observe(state,anchor,now,traders.get(Math.floorMod(cursor,traders.size())).person());
+        var selected=traders.get(Math.floorMod(cursor,traders.size())).person();
+        observe(state,anchor,now,selected);
+        if(loaded) MarketDayEncounters.observe(world,state,anchor,selected,now,routes);
     }
     private boolean safe(ServerLevel world,BlockPos pos) {
         if(!world.hasChunkAt(pos) || !world.isPositionEntityTicking(pos)) return false;
@@ -233,12 +256,13 @@ final class KingdomNpcController {
             var town=state.village(location); if(town.isEmpty()) continue;
             ServerLevel world=server.getLevel(ResourceKey.create(Registries.DIMENSION,Identifier.parse(town.get().legacyKey().dimension())));
             if(world==null || !(world.getEntity(person.body()) instanceof KingdomNpcEntity npc) || !npc.isAlive()) continue;
-            if(person.role()==KingdomPersonRegistry.Role.MARKET_TRADER && state.marketDays().mayDismiss(location,person.id(),world.getOverworldClockTime(),now)
+            var serviceRole = state.people().serviceRole(person,now);
+            if(serviceRole==BuildingScanner.Role.MARKET && state.marketDays().mayDismiss(location,person.id(),world.getOverworldClockTime(),now)
                     && world.isPositionEntityTicking(npc.blockPosition()) && retire(state,person)) { npc.discard(); continue; }
-            if(state.anchors().knownDetached(location,person.role().anchor)
+            if(state.anchors().knownDetached(location,serviceRole)
                     && world.isPositionEntityTicking(npc.blockPosition())
                     && retire(state,person)) { npc.discard(); continue; }
-            var official=state.anchors().official(location,person.role().anchor);
+            var official=state.anchors().official(location,serviceRole);
             if(official.isPresent() && state.anchors().maySpawn(official.get().id(),now) && !npc.isSleeping()
                     && state.anchors().report(official.get().id()).filter(report -> !report.walkable().contains(person.position())).isPresent()
                     && retire(state,person)) { npc.discard(); continue; }

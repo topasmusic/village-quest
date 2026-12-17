@@ -53,8 +53,19 @@ final class KingdomMarketVisitors {
                     if(person.isPresent() && state.marketTravel().canPlan(host,person.get().id(),clock/24000)) plans.add(plan(state,person.get(),profile.get(),routes,clock/24000));
                 }
             }
+            long date = clock / 24000;
+            if (useSpecialist(host, date) && !plans.isEmpty()) {
+                var candidate = plans.getFirst();
+                profile(state, quests, candidate.home(), observer).ifPresent(origin ->
+                        state.people().staff(candidate.home(), KingdomPersonRegistry.Role.TARIN)
+                                .filter(person -> person.generation() > 0 && state.marketTravel().canPlan(host, person.id(), date))
+                                .ifPresent(person -> plans.set(0, plan(state, person, origin, routes, date))));
+            }
         }
         return state.marketDays().observe(host,clock,now,earnedCapacity,plans,ready,routes);
+    }
+    static boolean useSpecialist(UUID host, long date) {
+        return Math.floorMod(date + host.getLeastSignificantBits(), 4) == 0;
     }
     /** A fresh visit may carry partner specialties; an existing visit is never rebuilt from these inputs. */
     static KingdomMarketLedger.TraderPlan plan(LivingKingdomsState state,KingdomPersonRegistry.View person, VillageBondType type,

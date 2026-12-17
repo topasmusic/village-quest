@@ -35,6 +35,32 @@ final class KingdomMarketTravelTest {
         for(int n=0;n<=1100;n+=20) observe(f,n,2000+n,true,List.of(f.route));
         assertEquals(KingdomMarketTravel.Phase.STAY,f.state.marketTravel().journey(f.person).orElseThrow().phase());
     }
+    @Test void ferryArchiveAcceptsOneRealVisitOnThePinnedDirectRoute() {
+        var f = fixture();
+        var host = KingdomMarketPlacesTest.TOWN;
+        var owner = KingdomMarketPlacesTest.OWNER;
+        var stranger = UUID.randomUUID();
+        assertFalse(f.state.fileFerryRuling(stranger, host, "a", "charter"));
+        assertTrue(f.state.fileFerryRuling(owner, host, "a", "charter"));
+        assertFalse(f.state.fileFerryRuling(owner, host, "a", "map"));
+        assertEquals(List.of("a"), f.state.ferryExhibits(host, ""));
+        assertEquals("", f.state.ferryMarketHome(host, "a"));
+        var visit = start(f);
+        assertTrue(f.state.marketTravel().ferryVisitRoute(host, f.person, visit.id(), List.of(f.route)).isEmpty());
+        arrive(f);
+        assertTrue(f.state.marketTravel().ferryVisitRoute(host, f.person, visit.id(), List.of()).isEmpty());
+        assertTrue(f.state.marketTravel().ferryVisitRoute(host, f.person, UUID.randomUUID(), List.of(f.route)).isEmpty());
+        var route = f.state.marketTravel().ferryVisitRoute(host, f.person, visit.id(), List.of(f.route)).orElseThrow();
+        f.state.witnessFerryMarket(host, f.home, f.person, visit.id(), route);
+        var saved = LivingKingdomsState.fromNbt(LivingKingdomsState.toNbt(f.state));
+        assertEquals("charter", saved.ferryRuling(host, "a"));
+        assertEquals("Forge home", saved.ferryMarketHome(host, "a"));
+        f.state.witnessFerryMarket(host, f.home, f.person, UUID.randomUUID(), route);
+        assertEquals(LivingKingdomsState.toNbt(saved).get("ferryCouncilV1"),
+                LivingKingdomsState.toNbt(f.state).get("ferryCouncilV1"));
+        observe(f, 1120, 13000, true, List.of(f.route));
+        assertTrue(f.state.marketTravel().ferryVisitRoute(host, f.person, visit.id(), List.of(f.route)).isEmpty());
+    }
     @Test void confirmedPermanentRouteLossReleasesTheVisitorWithoutRefillingSavedTrade() {
         var f=fixture(); var visit=start(f); arrive(f);
         var actor=UUID.randomUUID();

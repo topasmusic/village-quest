@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public abstract class CompatScreen extends Screen {
+    private Screen navigationParent;
     private static final float MAX_PANEL_WIDTH_RATIO = 0.82f;
     private static final float MAX_PANEL_HEIGHT_RATIO = 0.86f;
 
@@ -47,7 +48,22 @@ public abstract class CompatScreen extends Screen {
     }
     @Override public void onClose() {
         if (UiTestTour.active()) { UiTestTour.closed(); return; }
-        super.onClose();
+        if (navigationParent != null) minecraft.gui.setScreen(navigationParent);
+        else super.onClose();
+    }
+
+    public final Screen navigationParent() { return navigationParent; }
+    public final void navigationParent(Screen parent) {
+        for (var candidate = parent; candidate != null;
+                candidate = candidate instanceof CompatScreen screen ? screen.navigationParent() : null) {
+            if (candidate == this) return;
+        }
+        navigationParent = parent;
+    }
+
+    @Override public void removed() {
+        de.quest.client.network.UiNavigation.left(this);
+        super.removed();
     }
 
     public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {

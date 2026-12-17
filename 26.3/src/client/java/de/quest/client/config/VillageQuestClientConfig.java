@@ -1,12 +1,16 @@
 package de.quest.client.config;
 
 import de.quest.VillageQuest;
+import de.quest.config.ChatNotice;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.Properties;
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -64,6 +68,8 @@ public final class VillageQuestClientConfig {
     private final float questTrackerBackgroundOpacity;
     private final boolean questAvailableChatNotifications;
     private final boolean caravanEventNotifications;
+    private int chatNoticeMask = ChatNotice.ALL;
+    private final Map<UUID,Integer> playerChatMasks = new HashMap<>();
     private final boolean questProgressSounds;
     private final float questProgressSoundVolume;
     private final boolean minimapEnabledByDefault;
@@ -168,6 +174,31 @@ public final class VillageQuestClientConfig {
         store(path, properties);
         return load(path);
     }
+    public int chatNoticeMask(UUID player) { return playerChatMasks.getOrDefault(player,chatNoticeMask); }
+
+    private static String chatProperty(UUID player,String category) {
+        return "chat_notifications."+(player==null?"":player+".")+category;
+    }
+
+    public boolean saveChatNotices(UUID player,int mask) {
+        try {
+            instance = saveChatNotices(configPath(), player, mask);
+            return true;
+        } catch (IOException failure) {
+            VillageQuest.LOGGER.warn("Could not save chat notifications", failure);
+            return false;
+        }
+    }
+
+    static VillageQuestClientConfig saveChatNotices(Path path,UUID player,int mask) throws IOException {
+        var properties = new Properties();
+        if (Files.isRegularFile(path)) try (var input = Files.newInputStream(path)) { properties.load(input); }
+        for (var notice : ChatNotice.values())
+            properties.setProperty(chatProperty(player,notice.key()), Boolean.toString(notice.enabled(mask)));
+        store(path, properties);
+        return load(path);
+    }
+
     public static VillageQuestClientConfig get() {
         return instance;
     }
@@ -177,8 +208,6 @@ public final class VillageQuestClientConfig {
     public TrackerPlacement trackerPlacement() { return trackerPlacement; }
     public float questTrackerScale() { return questTrackerScale; }
     public float questTrackerBackgroundOpacity() { return questTrackerBackgroundOpacity; }
-    public boolean questAvailableChatNotifications() { return questAvailableChatNotifications; }
-    public boolean caravanEventNotifications() { return caravanEventNotifications; }
     public boolean questProgressSounds() { return questProgressSounds; }
     public float questProgressSoundVolume() { return questProgressSoundVolume; }
     public boolean minimapEnabledByDefault() { return minimapEnabledByDefault; }
@@ -233,6 +262,25 @@ public final class VillageQuestClientConfig {
                 integer(properties, "map_cache_retention_days", defaults.mapCacheRetentionDays, 1, 3650),
                 bool(properties, "tutorial_hints", defaults.tutorialHints)
         );
+        int legacy = ChatNotice.legacy(config.questAvailableChatNotifications, config.caravanEventNotifications);
+        config.chatNoticeMask = 0;
+        for (var notice : ChatNotice.values())
+            if (bool(properties, "chat_notifications." + notice.key(), notice.enabled(legacy)))
+                config.chatNoticeMask |= notice.bit();
+        for (String key : properties.stringPropertyNames()) {
+            if (!key.startsWith("chat_notifications.")) continue;
+            var suffix=key.substring("chat_notifications.".length()).split("\\.",2);
+            if (suffix.length!=2) continue;
+            try {
+                var player=UUID.fromString(suffix[0]);
+                var notice=ChatNotice.valueOf(suffix[1].toUpperCase(Locale.ROOT));
+                int mask=config.playerChatMasks.getOrDefault(player,config.chatNoticeMask);
+                mask=bool(properties,key,notice.enabled(mask))?mask|notice.bit():mask&~notice.bit();
+                config.playerChatMasks.put(player,mask);
+            } catch (IllegalArgumentException ignored) {
+                // Older/newer categories and unrelated properties do not change current preferences.
+            }
+        }
         config.speechBubblesEnabled=bool(properties,"speech_bubbles_enabled",true);
         config.trackerPlacement = TrackerPlacement.load(properties);
         return config;

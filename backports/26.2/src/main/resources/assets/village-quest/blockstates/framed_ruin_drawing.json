@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "village-quest:block/framed_ruin_drawing",
+      "y": 180
+    },
+    "facing=south": {
+      "model": "village-quest:block/framed_ruin_drawing"
+    },
+    "facing=west": {
+      "model": "village-quest:block/framed_ruin_drawing",
+      "y": 90
+    },
+    "facing=east": {
+      "model": "village-quest:block/framed_ruin_drawing",
+      "y": 270
+    }
+  }
+}

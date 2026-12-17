@@ -68,6 +68,19 @@ final class GuildCornerPlacementServiceTest {
     }
 
     @Test
+    void naturalGrassAndSnowCanSupportTheFullGuildCorner() {
+        for (var ground : java.util.List.of(Blocks.GRASS_BLOCK, Blocks.DIRT, Blocks.PODZOL,
+                Blocks.MYCELIUM, Blocks.SNOW_BLOCK)) {
+            assertTrue(GuildCornerPlacementService.isNaturalSurface(ground.defaultBlockState()), ground.toString());
+        }
+        for (var protectedBlock : java.util.List.of(Blocks.DIRT_PATH, Blocks.POWDER_SNOW,
+                Blocks.CHEST, Blocks.SPRUCE_PLANKS, Blocks.WATER)) {
+            assertFalse(GuildCornerPlacementService.isNaturalSurface(protectedBlock.defaultBlockState()),
+                    protectedBlock.toString());
+        }
+    }
+
+    @Test
     void flatSiteBeatsAnEarlierOneBlockSlopeWithinTheSameSearchTier() {
         assertTrue(GuildCornerPlacementService.isBetterSurfaceFit(0, 1));
         assertFalse(GuildCornerPlacementService.isBetterSurfaceFit(1, 0));

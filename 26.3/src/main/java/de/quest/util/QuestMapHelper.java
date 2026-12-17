@@ -7,6 +7,7 @@ import net.minecraft.world.item.component.CustomData;
 
 public final class QuestMapHelper {
     private static final String TAG_QUEST_MAP = "village_quest_map";
+    private static final String TAG_QUEST_MAP_OWNER = "village_quest_map_owner";
 
     private QuestMapHelper() {}
 
@@ -21,12 +22,27 @@ public final class QuestMapHelper {
         return questId.equals(custom.copyTag().getStringOr(TAG_QUEST_MAP, ""));
     }
 
+    public static void tagOwned(ItemStack stack, String questId, java.util.UUID owner) {
+        tag(stack, questId);
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putString(TAG_QUEST_MAP_OWNER, owner.toString()));
+    }
+
+    public static int removeOwnedMaps(ServerPlayer player, String questId) {
+        String owner = player.getUUID().toString();
+        return removeMaps(player, stack -> isTagged(stack, questId) && owner.equals(stack.getOrDefault(
+                DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().getStringOr(TAG_QUEST_MAP_OWNER,"")));
+    }
+
     public static int removeTaggedMaps(ServerPlayer player, String questId) {
+        return removeMaps(player, stack -> isTagged(stack, questId));
+    }
+
+    private static int removeMaps(ServerPlayer player, java.util.function.Predicate<ItemStack> matches) {
         if (player == null) return 0;
         int removed = 0;
         for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
-            if (!isTagged(stack, questId)) continue;
+            if (!matches.test(stack)) continue;
             removed += stack.getCount();
             player.getInventory().setItem(slot, ItemStack.EMPTY);
         }

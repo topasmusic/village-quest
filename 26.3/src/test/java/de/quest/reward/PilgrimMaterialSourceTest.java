@@ -38,7 +38,10 @@ final class PilgrimMaterialSourceTest {
         var data=quests.getPlayerData(id);data.setShardRelicQuestStage(de.quest.quest.special.ShardRelicQuestStage.TRIAL_ACTIVE);
         when(world.registryAccess()).thenReturn(net.minecraft.core.RegistryAccess.fromRegistryOfRegistries(net.minecraft.core.registries.BuiltInRegistries.REGISTRY));
         var pending=RewardItems.encode(world,java.util.List.of(new ItemStack(Items.BLAZE_ROD,4)));data.vanillaRewards().pending(pending);
-        try(var states=mockStatic(de.quest.data.QuestState.class);
+        var bag = new net.minecraft.world.SimpleContainer(4);
+        when(inventory.getContainerSize()).thenReturn(bag.getContainerSize());
+        when(inventory.getItem(anyInt())).thenAnswer(call -> bag.getItem(call.getArgument(0)));
+        try(var states=mockStatic(de.quest.data.QuestState.class); var delivery=new RewardDeliveryTestBridge(world, player, quests);
             var intro=mockStatic(de.quest.shrine.VillageIntroRequestService.class);
             var books=mockStatic(de.quest.quest.QuestBookHelper.class);var trackers=mockStatic(de.quest.quest.QuestTrackerService.class);
             var ui=mockStatic(de.quest.questmaster.QuestMasterUiService.class)) {
@@ -48,7 +51,9 @@ final class PilgrimMaterialSourceTest {
             var status=de.quest.quest.special.ShardRelicQuestService.openStatus(world,id);
             assertTrue(status.lines().stream().anyMatch(c->c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
                     && t.getKey().equals("quest.village-quest.special.shards.blaze_source")));
-            when(inventory.add(any(ItemStack.class))).thenAnswer(c->{((ItemStack)c.getArgument(0)).setCount(0);return true;});
+            doAnswer(call -> { var stack = call.getArgument(0,ItemStack.class);
+                stack.setCount(bag.addItem(stack).getCount()); return stack.isEmpty();
+            }).when(inventory).add(any(ItemStack.class));
             assertEquals(4,VanillaRewardService.deliverItems(world,player));
             assertEquals(1,data.getShardRelicBlazeRodProgress());assertTrue(data.vanillaRewards().pending().isEmpty());
             assertEquals(0,VanillaRewardService.deliverItems(world,player));

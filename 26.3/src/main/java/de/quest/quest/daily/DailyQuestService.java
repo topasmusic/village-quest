@@ -291,6 +291,7 @@ public final class DailyQuestService {
         data.setLastRewardDay(currentDay());
         setDirty(world);
         if (firstCompletion && data.getDailyChoice() != null) {
+            de.quest.quest.QuestCompletionHistory.record(data,de.quest.quest.QuestCompletionHistory.key("daily",data.getDailyChoice()));
             de.quest.network.GameplayStatsEvent.send(world.getServer().getPlayerList().getPlayer(playerId),
                     "quest", "completed", "daily_" + data.getDailyChoice().name());
         }
@@ -305,6 +306,7 @@ public final class DailyQuestService {
         boolean firstCompletion = data.getBonusRewardDay() != currentDay();
         data.setBonusRewardDay(currentDay());
         if (firstCompletion && data.getBonusChoice() != null) {
+            de.quest.quest.QuestCompletionHistory.record(data,de.quest.quest.QuestCompletionHistory.key("daily:bonus",data.getBonusChoice()));
             de.quest.network.GameplayStatsEvent.send(world.getServer().getPlayerList().getPlayer(playerId),
                     "quest", "completed", "bonus_" + data.getBonusChoice().name());
         }
@@ -412,6 +414,11 @@ public final class DailyQuestService {
 
     private static DailyQuestDefinition definitionFor(DailyQuestType quest) {
         return DailyQuestGenerator.definition(quest);
+    }
+
+    public static Component journalTitle(DailyQuestType quest) {
+        var definition=definitionFor(quest);
+        return definition==null?fallbackQuestTitle(quest):definition.title();
     }
 
     private static DailyQuestDefinition activeDefinition(ServerLevel world, UUID playerId) {
@@ -1015,10 +1022,7 @@ public final class DailyQuestService {
             var lines=new ArrayList<Component>(definitionFor(type).descriptionLines(world,playerId));
             if(lines.isEmpty()) return List.copyOf(lines);
             var tail=lines.getLast().copy();
-            if(type==DailyQuestType.WHEAT_HARVEST) {
-                delivery(tail,net.minecraft.world.item.Items.WHEAT,wheatTarget());
-                delivery(tail,net.minecraft.world.item.Items.BREAD,breadTarget());
-            } else if(type==DailyQuestType.SMITH_SMELTING) {
+            if(type==DailyQuestType.SMITH_SMELTING) {
                 delivery(tail,net.minecraft.world.item.Items.RAW_IRON,smithSmeltRawDeliveryTarget());
                 delivery(tail,net.minecraft.world.item.Items.IRON_INGOT,smithSmeltIngotTarget());
             } else if(type==DailyQuestType.RIVER_MEAL) {
@@ -1700,6 +1704,12 @@ public final class DailyQuestService {
         return completeIfEligible(world, player, false);
     }
 
+    public static void recordWheatFunnel(ServerLevel world, ServerPlayer player, String step) {
+        var slot = activeQuestSlot(world, player.getUUID());
+        if (slot != null) de.quest.network.GameplayStatsEvent.send(player, "funnel",
+                slot == ActiveQuestSlot.BONUS ? "bonus_wheat_harvest" : "daily_wheat_harvest", step);
+    }
+
     public static boolean claimFromQuestMaster(ServerLevel world, ServerPlayer player) {
         return completeIfEligible(world, player, true);
     }
@@ -1734,27 +1744,40 @@ public final class DailyQuestService {
                 : data.hasDailyFlag(DailyQuestKeys.SHARED_TURN_IN_CONSUMED));
         if (!requirementsConsumed && !withTargetProfile(data, slot, () -> definition.isComplete(world, player))) {
             Component blocked = withTargetProfile(data, slot, () -> definition.claimBlockedMessage(world, player));
-            if (blocked != null) {
-                player.sendSystemMessage(blocked, false);
+            if (questType == DailyQuestType.WHEAT_HARVEST) {
+                boolean materials = blocked != null
+                        && blocked.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents reason
+                        && reason.getKey().startsWith("text.village-quest.turnin_missing.");
+                recordWheatFunnel(world, player, materials ? "turnin_materials" : "turnin_progress");
+            }
+            if (blocked != null) player.sendSystemMessage(blocked, false);
+            else if (questMasterClaim) {
+                Component objective = withTargetProfile(data, slot, () -> definition.progressLine(world, playerId));
+                if (!objective.getString().isBlank()) player.sendSystemMessage(objective, false);
             }
             return false;
         }
+        DailyQuestCompletion completion = withTargetProfile(data, slot, () -> definition.completionFor(world));
+        if (!canQueueCompletion(world, player, slot, completion, questMasterClaim)) return false;
         if (!requirementsConsumed
                 && !withTargetProfile(data, slot, () -> definition.consumeCompletionRequirements(world, player))) {
+            if (questType == DailyQuestType.WHEAT_HARVEST) recordWheatFunnel(world, player, "turnin_materials");
             return false;
         }
         if (!requirementsConsumed && shared) {
             QuestPartyService.markDailyTurnInRequirementsConsumed(world, playerId, questType);
         }
 
-        DailyQuestCompletion completion = withTargetProfile(data, slot, () -> definition.completionFor(world));
         boolean allowMagicShardDrop = slot == ActiveQuestSlot.NORMAL;
         if (shared) {
             List<ServerPlayer> recipients = onlinePlayers(world, QuestPartyService.activeDailyMembers(world, playerId, questType, false));
+            boolean completed = false;
             for (ServerPlayer recipient : recipients) {
-                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())) continue;
+                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())
+                        || !canQueueCompletion(world, recipient, ActiveQuestSlot.NORMAL, completion, true)) continue;
                 boolean storyWasUnlocked = QuestMasterProgressionService.isStoryCategoryUnlocked(world, recipient.getUUID());
-                deliverCompletion(world, recipient, questType, completion, true);
+                if (!deliverCompletion(world, recipient, questType, completion, true)) continue;
+                completed = true;
                 markCompletedToday(world, recipient.getUUID());
                 de.quest.reputation.SocialReputationService.recordQuestCompletion(world.getServer(), recipient.getUUID(),
                         de.quest.reputation.SocialReputationRules.BenefitKind.DAILY, currentDay(), "normal");
@@ -1765,10 +1788,10 @@ public final class DailyQuestService {
                 refreshQuestUi(world, recipient.getUUID());
             }
             QuestPartyService.clearDailySessionIfFinished(world, playerId, questType);
-            return !recipients.isEmpty();
+            return completed;
         }
         boolean storyWasUnlocked = QuestMasterProgressionService.isStoryCategoryUnlocked(world, playerId);
-        deliverCompletion(world, player, questType, completion, allowMagicShardDrop);
+        if (!deliverCompletion(world, player, questType, completion, allowMagicShardDrop)) return false;
         de.quest.reputation.SocialReputationService.recordQuestCompletion(world.getServer(), playerId,
                 de.quest.reputation.SocialReputationRules.BenefitKind.DAILY, currentDay(),
                 slot == ActiveQuestSlot.BONUS ? "bonus" : "normal");
@@ -1805,12 +1828,16 @@ public final class DailyQuestService {
         DailyQuestType questType = activeQuestChoice(world, playerId);
         boolean allowMagicShardDrop = slot == ActiveQuestSlot.NORMAL;
         DailyQuestCompletion completion = withTargetProfile(data(world, playerId), slot, () -> definition.completionFor(world));
+        if (!canQueueCompletion(world, player, slot, completion, true)) return false;
         if (slot == ActiveQuestSlot.NORMAL && isSharedNormalDaily(world, playerId, questType)) {
             List<ServerPlayer> recipients = onlinePlayers(world, QuestPartyService.activeDailyMembers(world, playerId, questType, false));
+            boolean completed = false;
             for (ServerPlayer recipient : recipients) {
-                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())) continue;
+                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())
+                        || !canQueueCompletion(world, recipient, ActiveQuestSlot.NORMAL, completion, true)) continue;
                 boolean storyWasUnlocked = QuestMasterProgressionService.isStoryCategoryUnlocked(world, recipient.getUUID());
-                deliverCompletion(world, recipient, questType, completion, allowMagicShardDrop);
+                if (!deliverCompletion(world, recipient, questType, completion, allowMagicShardDrop)) continue;
+                completed = true;
                 markCompletedToday(world, recipient.getUUID());
                 if (FirstDailyChoiceService.complete(data(world, recipient.getUUID()))) {
                     VillageWelcomeService.unlockAfterFirstDaily(world, recipient);
@@ -1819,10 +1846,10 @@ public final class DailyQuestService {
                 refreshQuestUi(world, recipient.getUUID());
             }
             QuestPartyService.clearDailySessionIfFinished(world, playerId, questType);
-            return !recipients.isEmpty();
+            return completed;
         }
         boolean storyWasUnlocked = QuestMasterProgressionService.isStoryCategoryUnlocked(world, playerId);
-        deliverCompletion(world, player, questType, completion, allowMagicShardDrop);
+        if (!deliverCompletion(world, player, questType, completion, allowMagicShardDrop)) return false;
         if (slot == ActiveQuestSlot.BONUS) {
             markBonusCompletedToday(world, playerId);
         } else {
@@ -1864,17 +1891,17 @@ public final class DailyQuestService {
                 .append(Component.literal("\n"));
     }
 
-    private static void deliverCompletion(ServerLevel world,
+    private static boolean deliverCompletion(ServerLevel world,
                                           ServerPlayer player,
                                           DailyQuestType questType,
                                           DailyQuestCompletion completion,
                                           boolean allowMagicShardDrop) {
-        int shardCountBefore = ModItems.MAGIC_SHARD == null ? 0 : countInventoryItem(player, ModItems.MAGIC_SHARD);
+        ItemStack bonusReward = allowMagicShardDrop ? maybeRollMagicShardReward(world, player.getUUID()) : ItemStack.EMPTY;
+        if (!de.quest.reward.VanillaRewardService.queueQuestGoods(world, player, completion.rewardB(), completion.rewardC(), bonusReward)) return false;
         String extraSlot = activeQuestSlot(world, player.getUUID()) == ActiveQuestSlot.BONUS ? "bonus" : "daily";
         PlayerQuestData accepted = data(world, player.getUUID());
         long acceptedDay = extraSlot.equals("bonus") ? accepted.getBonusAcceptedDay() : accepted.getAcceptedDay();
         de.quest.reward.VanillaRewardService.complete(world, player, extraSlot, questType.name() + ":" + acceptedDay);
-        ItemStack bonusReward = allowMagicShardDrop ? maybeRollMagicShardReward(world, player.getUUID()) : ItemStack.EMPTY;
         ReputationService.ReputationTrack track = completion.reputationTrack();
         long actualCurrencyReward = ProsperityService.applyFestivalBonus(world, player.getUUID(),
                 completion.currencyReward() + VillageProjectService.bonusCurrency(world, player.getUUID(), track));
@@ -1885,11 +1912,6 @@ public final class DailyQuestService {
         if (track != null && completion.reputationAmount() > 0) {
             actualReputationReward = VillageProjectService.applyReputationReward(world, player.getUUID(), track, completion.reputationAmount());
         }
-        giveReward(player, completion.rewardB());
-        giveReward(player, completion.rewardC());
-        giveReward(player, bonusReward);
-        int shardCountAfter = ModItems.MAGIC_SHARD == null ? 0 : countInventoryItem(player, ModItems.MAGIC_SHARD);
-        QuestMasterProgressionService.onMagicShardCountChanged(world, player, shardCountBefore, shardCountAfter);
         int projectExperienceBonus = VillageProjectService.bonusLevels(world, player.getUUID(), track);
         QuestExperienceService.grant(
                 player,
@@ -1930,6 +1952,14 @@ public final class DailyQuestService {
 
         player.sendSystemMessage(rewardBody, false);
         world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.9f, 1.0f);
+        return true;
+    }
+
+    private static boolean canQueueCompletion(ServerLevel world, ServerPlayer player, ActiveQuestSlot slot,
+                                              DailyQuestCompletion completion, boolean notifyPlayer) {
+        int slots = (completion.rewardB().isEmpty() ? 0 : 1) + (completion.rewardC().isEmpty() ? 0 : 1);
+        if (slot == ActiveQuestSlot.NORMAL && ModItems.MAGIC_SHARD != null) slots++;
+        return de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, player, slots, notifyPlayer);
     }
 
     private static ItemStack maybeRollMagicShardReward(ServerLevel world, UUID playerId) {
@@ -1989,12 +2019,6 @@ public final class DailyQuestService {
             return DailyAdminState.NEXTDAY_PREPARED;
         }
         return DailyAdminState.NOT_GENERATED;
-    }
-
-    private static void giveReward(ServerPlayer player, ItemStack stack) {
-        if (!stack.isEmpty()) {
-            DailyQuestInventory.giveOrDrop(player, stack);
-        }
     }
 
     public static int countInventoryItem(Player player, Item item) {

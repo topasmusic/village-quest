@@ -15,8 +15,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.component.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.*;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.InventoryMenu;
 import org.junit.jupiter.api.*;
 
 final class LegacyShopCommissionTest {
@@ -27,16 +25,14 @@ final class LegacyShopCommissionTest {
         Items.POTION.builtInRegistryHolder().bindComponents(DataComponentMap.builder().set(DataComponents.MAX_STACK_SIZE,1).build());
         var server=mock(MinecraftServer.class);var world=mock(ServerLevel.class);when(world.getServer()).thenReturn(server);when(world.registryAccess()).thenReturn(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
         var random=mock(net.minecraft.util.RandomSource.class);when(world.getRandom()).thenReturn(random);when(random.nextFloat()).thenReturn(0.9f);
-        var player=mock(ServerPlayer.class);var id=UUID.randomUUID();when(player.getUUID()).thenReturn(id);when(player.isAlive()).thenReturn(true);var inventory=mock(Inventory.class);when(player.getInventory()).thenReturn(inventory);
-        var menu=net.minecraft.world.entity.player.Player.class.getField("inventoryMenu");menu.setAccessible(true);menu.set(player,mock(InventoryMenu.class));
-        var received=new ArrayList<ItemStack>();when(inventory.add(any(ItemStack.class))).thenAnswer(call -> { var stack=call.getArgument(0,ItemStack.class);received.add(stack.copy());stack.setCount(0);return true; });
+        var player=mock(ServerPlayer.class);var id=UUID.randomUUID();when(player.getUUID()).thenReturn(id);
         var load=QuestState.class.getDeclaredMethod("fromNbt",CompoundTag.class);load.setAccessible(true);var state=(QuestState)load.invoke(null,new CompoundTag());
         try(var lookup=mockStatic(QuestState.class);var shop=mockStatic(ShopService.class,CALLS_REAL_METHODS);var weekly=mockStatic(WeeklyQuestService.class);var special=mockStatic(SpecialQuestService.class);var prosperity=mockStatic(ProsperityService.class)) {
             lookup.when(() -> QuestState.get(server)).thenReturn(state);shop.when(() -> ShopService.isOfferUnlocked(world,id,"hunters_satchel")).thenReturn(false);shop.when(() -> ShopService.isOfferUnlocked(world,id,"proviantbeutel")).thenReturn(false);
-            assertTrue(ShopService.fulfillCommission(world,player,"hunters_satchel"));assertEquals(32,received.stream().filter(i->i.is(Items.ARROW)).mapToInt(ItemStack::getCount).sum());assertEquals(6,received.stream().filter(i->i.is(Items.COOKED_BEEF)).mapToInt(ItemStack::getCount).sum());
-            received.clear();assertTrue(ShopService.fulfillCommission(world,player,"proviantbeutel"));assertEquals(24,received.stream().filter(i->i.is(Items.GOLDEN_CARROT)).mapToInt(ItemStack::getCount).sum());assertEquals(8,received.stream().filter(i->i.is(Items.GOLD_INGOT)).mapToInt(ItemStack::getCount).sum());
-            received.clear();var data=state.getPlayerData(id);var snapshot=new CompoundTag();snapshot.putString("key","shop:hunters_satchel");snapshot.put("items",RewardItems.encode(world,RewardItems.create(world,RewardShopCatalog.get("hunters_satchel").goods())));assertTrue(data.vanillaRewards().accept("shop","paid:1",snapshot));data.setMilestoneFlag("reward.shop_snapshot",true);
-            assertTrue(ShopService.fulfillCommission(world,player,"hunters_satchel"));assertEquals(2,received.stream().filter(i->i.is(Items.POTION)).mapToInt(ItemStack::getCount).sum());assertEquals(1,received.stream().filter(i->i.is(Items.GOLDEN_APPLE)).mapToInt(ItemStack::getCount).sum());assertFalse(received.stream().anyMatch(i->i.is(Items.ARROW)));assertFalse(data.hasMilestoneFlag("reward.shop_snapshot"));
+            assertTrue(ShopService.fulfillCommission(world,player,"hunters_satchel"));var received=VanillaRewardService.queuedItems(world,player);assertEquals(32,received.stream().filter(i->i.is(Items.ARROW)).mapToInt(ItemStack::getCount).sum());assertEquals(6,received.stream().filter(i->i.is(Items.COOKED_BEEF)).mapToInt(ItemStack::getCount).sum());
+            state.getPlayerData(id).vanillaRewards().pending(new net.minecraft.nbt.ListTag());assertTrue(ShopService.fulfillCommission(world,player,"proviantbeutel"));received=VanillaRewardService.queuedItems(world,player);assertEquals(24,received.stream().filter(i->i.is(Items.GOLDEN_CARROT)).mapToInt(ItemStack::getCount).sum());assertEquals(8,received.stream().filter(i->i.is(Items.GOLD_INGOT)).mapToInt(ItemStack::getCount).sum());
+            var data=state.getPlayerData(id);data.vanillaRewards().pending(new net.minecraft.nbt.ListTag());var snapshot=new CompoundTag();snapshot.putString("key","shop:hunters_satchel");snapshot.put("items",RewardItems.encode(world,RewardItems.create(world,RewardShopCatalog.get("hunters_satchel").goods())));assertTrue(data.vanillaRewards().accept("shop","paid:1",snapshot));data.setMilestoneFlag("reward.shop_snapshot",true);
+            assertTrue(ShopService.fulfillCommission(world,player,"hunters_satchel"));received=VanillaRewardService.queuedItems(world,player);assertEquals(2,received.stream().filter(i->i.is(Items.POTION)).mapToInt(ItemStack::getCount).sum());assertEquals(1,received.stream().filter(i->i.is(Items.GOLDEN_APPLE)).mapToInt(ItemStack::getCount).sum());assertFalse(received.stream().anyMatch(i->i.is(Items.ARROW)));assertFalse(data.hasMilestoneFlag("reward.shop_snapshot"));
         }
     }
 }

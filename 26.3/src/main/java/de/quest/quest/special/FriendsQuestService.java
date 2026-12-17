@@ -27,6 +27,55 @@ public final class FriendsQuestService {
     public static FriendsQuestProgress progress(ServerLevel world,UUID player) {
         return new FriendsQuestProgress(QuestState.get(world.getServer()).getPlayerData(player));
     }
+    public static boolean canAbandon(ServerLevel world, ServerPlayer player, String id) {
+        if (!id.startsWith("special:friend:")) return false;
+        var p = progress(world, player.getUUID());
+        return switch (id.substring("special:friend:".length())) {
+            case "simon_herbs" -> p.number("simon.herbs") == 1;
+            case "simon" -> p.active("simon");
+            case "lutte" -> p.active("lutte") && (p.stage("lutte") != 1
+                    || p.text("lutte.replacementDue").isBlank() && p.number("lutte.generation") < Integer.MAX_VALUE);
+            case "marius" -> p.active("marius") && (p.stage("marius") != 2 || p.number("marius.raidPhase") != 2);
+            default -> false;
+        };
+    }
+
+    public static boolean abandon(ServerLevel world, ServerPlayer player, String id) {
+        if (!canAbandon(world, player, id)) return false;
+        var p = progress(world, player.getUUID());
+        String who = id.substring("special:friend:".length());
+        switch (who) {
+            case "simon_herbs" -> p.number("simon.herbs", 0);
+            case "simon" -> {
+                if (p.stage(who) == 2) {
+                    for (String key : List.of("walk.base","sprint.base","crouch.base","simon.walk")) p.number(key,0);
+                    p.text("simon.villages","");
+                    p.text("simon.biomes","");
+                }
+            }
+            case "lutte" -> {
+                if (p.stage(who) == 0) p.text("lutte.biomes", "");
+                if (p.stage(who) == 1) LutteCoastalQuest.resetSurvey(world, player.getUUID(), p);
+            }
+            case "marius" -> {
+                switch (p.stage(who)) {
+                    case 0 -> p.text("marius.nightKills","");
+                    case 1 -> p.number("marius.healed",0);
+                    case 2 -> {
+                        for (String key : List.of("raidPhase","victory","wait","centerX","centerY","centerZ")) p.number("marius."+key,0);
+                        for (String key : List.of("raidDue","village","dimension","raid","raiders")) p.text("marius."+key,"");
+                    }
+                    default -> { }
+                }
+            }
+            default -> { return false; }
+        }
+        if (!who.equals("simon_herbs")) p.number(who+".active",0);
+        FriendsQuestUiService.disconnected(player.getUUID());
+        changed(world, player);
+        return true;
+    }
+
     public static MutableComponent tr(String suffix,Object... args) { return de.quest.quest.QuestRuleText.translate("quest.village-quest.friends."+suffix,args); }
     private static int stat(ServerPlayer player,net.minecraft.resources.Identifier id) { return DailyQuestService.getCustomStat(player,id); }
     public static void changed(ServerLevel world,ServerPlayer player) {
@@ -115,7 +164,15 @@ public final class FriendsQuestService {
             player.sendSystemMessage(tr("not_ready"),false);
         } else if(action.equals("herbs") && who.equals("simon") && p.stage(who)==3 && p.number("simon.herbs")==1) {
             var costs=plants(); var goods=List.of(new ItemStack(de.quest.registry.ModItems.WEATHER_TONIC));
-            if(has(player,costs) && enqueue(world,player,goods)) { consume(player,costs); p.number("simon.herbs",0); de.quest.network.GameplayStatsEvent.send(player,"quest","completed","special_simon_herbs"); changed(world,player); VanillaRewardService.deliverItems(world,player); return 1; }
+            if(has(player,costs) && enqueue(world,player,goods)) {
+                consume(player,costs);
+                p.number("simon.herbs",0);
+                de.quest.quest.QuestCompletionHistory.record(QuestState.get(world.getServer()).getPlayerData(player.getUUID()),"special:friend:simon_herbs");
+                de.quest.network.GameplayStatsEvent.send(player,"quest","completed","special_simon_herbs");
+                changed(world,player);
+                presentCompletion(world,player,"simon.herbs",goods,0,0);
+                return 1;
+            }
             de.quest.network.GameplayStatsEvent.send(player,"reject","friends","materials");
             player.sendSystemMessage(tr("not_ready"),false);
         }
@@ -146,7 +203,9 @@ public final class FriendsQuestService {
         if(stage==2) p.text("simon.finishVisit",p.text("simon.currentVisit"));
         PersonalResetReceipts.friendPaidThrough(data,"simon",stage+1);
         if(payout) { CurrencyService.addBalance(world,player.getUUID(),new int[]{10,30,25}[stage]); experience(player,stage==0?1.5:4); }
-        VanillaRewardService.deliverItems(world,player); return true;
+        presentCompletion(world,player,"simon."+(stage+1),goods,payout?new int[]{10,30,25}[stage]:0,
+                payout?(stage==0?1.5:4):0);
+        return true;
     }
     static Map<Item,Integer> forgeCosts() {return Map.of(Items.ANCIENT_DEBRIS,2,Items.REDSTONE,16,Items.AMETHYST_SHARD,8);}
     private static boolean turnInLutte(ServerLevel world,ServerPlayer player,FriendsQuestProgress p) {
@@ -166,11 +225,29 @@ public final class FriendsQuestService {
         if(stage==1)LutteCoastalQuest.finished(world,player.getUUID());
         PersonalResetReceipts.friendPaidThrough(data,"lutte",stage+1);
         if(payout) { CurrencyService.addBalance(world,player.getUUID(),stage==0?12:20);experience(player,stage==0?2:3); }
-        VanillaRewardService.deliverItems(world,player);return true;
+        presentCompletion(world,player,"lutte."+(stage+1),goods,payout?(stage==0?12:20):0,
+                payout?(stage==0?2:3):0);
+        return true;
+    }
+
+    static void presentCompletion(ServerLevel world,ServerPlayer player,String key,List<ItemStack> goods,long coins,double xp) {
+        var delivery=VanillaRewardService.deliverQuestItems(world,player,goods.size());
+        var rows=new ArrayList<>(de.quest.reward.StoryRewardService.queuedRows(delivery,Component.empty()));
+        if (coins>0) rows.add(new de.quest.network.StoryRewardOverviewPayload.RewardRow(ItemStack.EMPTY,CurrencyService.formatBalance(coins),
+                de.quest.reward.StoryRewardService.text("money_received"),true));
+        if (xp>0) rows.add(new de.quest.network.StoryRewardOverviewPayload.RewardRow(ItemStack.EMPTY,Component.translatable(
+                "screen.village-quest.questmaster.reward.experience",de.quest.economy.QuestExperienceService.formatBars(xp)),
+                de.quest.reward.StoryRewardService.text("experience_received"),true));
+        de.quest.reward.StoryRewardService.present(player,de.quest.reward.StoryRewardService.text("quest_complete",tr(key+".title")),
+                List.of(tr("completed")),rows,true);
     }
     public static void experience(ServerPlayer player,double bars) {
         int levels=(int)bars; player.giveExperienceLevels(levels); if(bars>levels) player.giveExperiencePoints(Math.max(1,(int)Math.round((bars-levels)*player.getXpNeededForNextLevel())));
     }
+    public static boolean herbsReady(ServerPlayer player) {
+        return has(player, plants());
+    }
+
     public static boolean ready(ServerLevel world,ServerPlayer player,String who) {
         var p=progress(world,player.getUUID()); if(!p.active(who)) return false;
         if(who.equals("marius")) return MariusQuestService.ready(world,player,p);

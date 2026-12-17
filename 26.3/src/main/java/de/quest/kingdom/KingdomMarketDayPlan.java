@@ -10,6 +10,14 @@ public final class KingdomMarketDayPlan {
     private Tag retained=new CompoundTag(); private boolean opaque;
     KingdomMarketDayPlan(LivingKingdomsState state) { this.state=state; }
     public boolean readOnly() { return opaque || state.readOnly() || state.markets().readOnly() || state.marketPlaces().readOnly() || state.marketHomes().readOnly() || state.marketTravel().readOnly(); }
+    /** Called only after canonical physical presence at the certified stand was checked. */
+    void witness(UUID host,UUID person,UUID visit) {
+        var day=days.get(host);
+        if(!readOnly() && day!=null && day.visit.equals(visit) && day.slots.containsKey(person) && day.witnessed.add(person)) state.setDirty();
+    }
+    List<UUID> witnessed(UUID host) {
+        var day=days.get(host); return readOnly() || day==null?List.of():day.witnessed.stream().sorted().toList();
+    }
     boolean plannedToday(UUID host,long clock) {
         var day=days.get(host); return clock>=0 && day!=null && day.date==clock/24000;
     }
@@ -95,6 +103,14 @@ public final class KingdomMarketDayPlan {
                             || current.traders().stream().noneMatch(t -> t.person().equals(person))) throw new IllegalArgumentException();
                     day.payloads.put(person,tag.copy());
                 }
+                if(row.contains("witnessed")) {
+                    if(!(row.get("witnessed") instanceof ListTag seen) || seen.size()>5) throw new IllegalArgumentException();
+                    for(var element:seen) {
+                        if(!(element instanceof StringTag name)) throw new IllegalArgumentException();
+                        var person=UUID.fromString(name.value());
+                        if(!day.slots.containsKey(person) || !day.witnessed.add(person)) throw new IllegalArgumentException();
+                    }
+                }
                 if(day.slots.size()!=current.traders().size()) throw new IllegalArgumentException(); days.put(host,day);
             }
         } catch(RuntimeException malformed) { days.clear(); opaque=true; }
@@ -106,12 +122,15 @@ public final class KingdomMarketDayPlan {
             row.putString("anchor",day.anchor.toString()); row.putString("visit",day.visit.toString());
             var slots=new ListTag(); day.slots.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(slot -> {
                 var tag=day.payloads.getOrDefault(slot.getKey(),new CompoundTag()).copy(); tag.putString("person",slot.getKey().toString()); tag.putInt("slot",slot.getValue()); slots.add(tag);
-            }); row.put("slots",slots); rows.add(row);
+            }); row.put("slots",slots);
+            var witnessed=new ListTag(); day.witnessed.stream().sorted().forEach(id -> witnessed.add(StringTag.valueOf(id.toString())));
+            row.put("witnessed",witnessed); rows.add(row);
         }); root.put("days",rows); return root;
     }
     private static final class Day {
         final long date; final UUID anchor,visit; CompoundTag retained=new CompoundTag();
         final Map<UUID,Integer> slots=new LinkedHashMap<>(); final Map<UUID,CompoundTag> payloads=new HashMap<>();
+        final Set<UUID> witnessed=new HashSet<>();
         Day(long date,UUID anchor,UUID visit) { this.date=date; this.anchor=anchor; this.visit=visit; }
     }
 }

@@ -40,12 +40,20 @@ public final class DeliveryEconomy {
     }
 
     public static boolean canAccept(PlayerQuestData data, int day) {
+        return canAccept(data, day, DAILY_COMMISSIONS);
+    }
+
+    public static boolean canAccept(PlayerQuestData data, int day, int dailyLimit) {
         // A clock correction cannot replenish already used commissions.
-        return day > data.getTradeRouteInt(DAY) || Math.max(0, data.getTradeRouteInt(ACCEPTED)) < DAILY_COMMISSIONS;
+        return day > data.getTradeRouteInt(DAY) || Math.max(0, data.getTradeRouteInt(ACCEPTED)) < dailyLimit;
     }
 
     public static boolean reserve(PlayerQuestData data, int day) {
-        if (!canAccept(data, day)) return false;
+        return reserve(data, day, DAILY_COMMISSIONS);
+    }
+
+    public static boolean reserve(PlayerQuestData data, int day, int dailyLimit) {
+        if (!canAccept(data, day, dailyLimit)) return false;
         if (day > data.getTradeRouteInt(DAY)) {
             data.setTradeRouteInt(DAY, day);
             data.setTradeRouteInt(ACCEPTED, 0);

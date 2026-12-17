@@ -2,7 +2,7 @@
 
 This wiki covers **2.6.5 — Living Kingdoms** for Minecraft 1.21.11, 26.2 and 26.3.
 
-Current stable release: `2.6.5` — Living Kingdoms for Minecraft `26.3`.
+Current stable release: `2.7.0` for Minecraft `26.3`.
 
 The **2.6.5 update** fixes the pale border on the *A Favor for the Smithy*
 illustration and keeps the [Making amends desk](social-reputation.md#active-reparation)

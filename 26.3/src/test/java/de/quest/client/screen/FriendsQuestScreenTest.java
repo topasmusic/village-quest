@@ -27,12 +27,18 @@ final class FriendsQuestScreenTest {
             var art=FriendsQuestScreen.artwork(view.who(),view.chapter());assertNotNull(getClass().getResource("/assets/village-quest/"+art.getPath()),step.state());
         }
     }
-    @Test void raphaelShowsHisHarpAndCompositionLoreWithoutAnyQuestOrReward() {
+    @Test void raphaelLoreTourShowsTheCompactHarpArtwork() throws java.io.IOException {
         var view=FriendsQuestPreview.view("ravel_lore");
         assertEquals(0,view.chapter());assertFalse(view.active());assertTrue(view.objectives().isEmpty());assertTrue(view.options().isEmpty());assertTrue(view.progress().isEmpty());assertEquals(Component.empty(),view.reward());
         assertTrue(view.dialogue().getSiblings().stream().anyMatch(c->c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t && t.getKey().equals("message.village-quest.guest.ravel.music")));
         var image=FriendsQuestScreen.artwork("ravel",0);assertTrue(image.getPath().endsWith("/raphael_harp.png"));
-        var area=de.quest.client.ui.QuestArtwork.contentArea(image);assertEquals(768,area.textureWidth());assertEquals(288,area.textureHeight());
+        var area=de.quest.client.ui.QuestArtwork.contentArea(image);
+        assertEquals(192,area.textureWidth());assertEquals(72,area.textureHeight());
+        try (var stream=getClass().getResourceAsStream("/assets/village-quest/"+image.getPath())) {
+            assertNotNull(stream);
+            var texture=javax.imageio.ImageIO.read(stream);
+            assertEquals(area.textureWidth(),texture.getWidth());assertEquals(area.textureHeight(),texture.getHeight());
+        }
     }
     @Test void longLocalizedContentReachesItsFinalLineWithoutMovingTheFooterAtEveryViewport()throws Exception {
         try(var client=mockStatic(Minecraft.class);var tour=mockStatic(UiTestTour.class);var theme=mockStatic(VillageUiTheme.class,CALLS_REAL_METHODS)) {
@@ -73,6 +79,17 @@ final class FriendsQuestScreenTest {
         assertEquals("Abgeben",FriendsQuestScreen.actionLabel(Component.literal("[Abgeben]")));
         assertEquals("Entregar",FriendsQuestScreen.actionLabel(Component.literal("[Entregar]")));
     }
+    @Test void raphaelReplayAndArrangeActionsFitOnTwoRowsWithRoomForTheText() {
+        int height = FriendsQuestScreen.H;
+        var bounds = FriendsQuestScreen.footerBounds(0, 0, height, 6);
+        assertEquals(7, bounds.size());
+        assertEquals(4, bounds.stream().filter(button -> button.y() == bounds.getFirst().y()).count());
+        assertEquals(3, bounds.stream().filter(button -> button.y() == bounds.getLast().y()).count());
+        assertTrue(FriendsQuestScreen.bodyBottom(height, 6) + 20 < bounds.getFirst().y());
+        assertTrue(bounds.getFirst().y() + bounds.getFirst().height() < bounds.getLast().y());
+        assertTrue(bounds.stream().allMatch(button -> button.width() >= 100));
+    }
+
     @Test void allFriendsStatesKeepTheSameFixedPanelAndQuestArtMatchesTheActualActions()throws Exception {
         try(var client=mockStatic(Minecraft.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));

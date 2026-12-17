@@ -43,6 +43,13 @@ public final class KingdomBuildingService {
     private static final Map<MinecraftServer, Runtime> RUNTIMES = new WeakHashMap<>();
     private KingdomBuildingService() {}
     public static void register() {
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            var quests = QuestState.get(server);
+            var state = LivingKingdomsState.get(server);
+            boolean peace = quests.kingdomProjects().reconcilePeaceOnLoad(state);
+            boolean supply = quests.kingdomProjects().reconcileSupplyOnLoad(state, de.quest.village.LivingVillageNetworkState.get(server));
+            if (peace || supply) quests.setDirty();
+        });
         ServerTickEvents.END_SERVER_TICK.register(KingdomBuildingService::tick);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> RUNTIMES.remove(server));
     }
@@ -58,10 +65,22 @@ public final class KingdomBuildingService {
         return unlocked(player,role);
     }
     public static void open(ServerLevel world, ServerPlayer player, BlockPos pos, BuildingScanner.Role role, Direction facing) {
+        open(world, player, pos, role, facing, null, false);
+    }
+
+    private static Desk open(ServerLevel world, ServerPlayer player, BlockPos pos, BuildingScanner.Role role, Direction facing,
+                             UUID councilVillage, boolean navigation) {
         Runtime runtime = runtime(world.getServer()); long now = runtime.now(); runtime.budget.begin(now);
         if (player.blockPosition().distSqr(pos) > 64 || !world.hasChunkAt(pos)
-                || now - runtime.lastOpen.getOrDefault(player.getUUID(), -100L) < 10
-                || runtime.desks.size() >= 128 && !runtime.desks.containsKey(player.getUUID())) return;
+                || runtime.desks.size() >= 128 && !runtime.desks.containsKey(player.getUUID())) return null;
+        if (now - runtime.lastOpen.getOrDefault(player.getUUID(), -100L) < 10) {
+            var current = runtime.desks.get(player.getUUID());
+            if (!navigation || current == null || current.role != role || !pos.equals(current.policy.position())
+                    || !current.policy.dimension().equals(world.dimension().identifier().toString())) return null;
+            current.councilVillage = councilVillage;
+            runtime.send(player, current, true);
+            return current;
+        }
         runtime.lastOpen.put(player.getUUID(), now);
         Desk previous = runtime.desks.remove(player.getUUID()); if (previous != null) previous.policy.close();
         var marker = ShadowsTradeRoadEncounterService.currentVillage(world, pos);
@@ -69,23 +88,160 @@ public final class KingdomBuildingService {
         Desk desk = new Desk(new BuildingSessionPolicy(player.getUUID(), world.dimension().identifier().toString(), pos, now), role, facing);
         if (marker!=null) runtime.state.byLegacy(new VillageKey(desk.policy.dimension(),marker.centerX(),marker.centerZ()))
                 .filter(v -> v.origin()==LivingKingdomsState.Origin.GENERATED).ifPresent(v -> desk.nativeContext=v.id());
+        desk.councilVillage = councilVillage;
         desk.range=BuildingScanner.Range.BASIC;
         runtime.state.anchors().at(desk.policy.dimension(), pos).filter(a -> a.role() == role).ifPresent(a -> desk.range = a.range());
         runtime.desks.put(player.getUUID(), desk); runtime.offer(desk);
         runtime.entry(desk, now); runtime.send(player, desk, true);
+        return desk;
+    }
+
+    public static Component openNearbyCouncil(ServerPlayer player, String context) {
+        if (!(player.level() instanceof ServerLevel world) || !player.isAlive() || player.isSpectator()
+                || !unlocked(player,BuildingScanner.Role.COUNCIL))
+            return Component.translatable(TEXT+"nav_council_unavailable");
+        var state=LivingKingdomsState.get(world.getServer());
+        var data=data(player);
+        var crisis=state.crises().current(player.getUUID()).orElse(null);
+        UUID seat=CrownCompactsProgress.seat(data);
+        boolean charter = context.equals("charter");
+        var nearby=state.anchors().near(world.dimension().identifier().toString(),player.blockPosition(),8,16).stream()
+                .filter(anchor -> anchor.role()==BuildingScanner.Role.COUNCIL
+                        && NativeCompactMeetings.council(world, player, state, anchor.villageId()) != null
+                        && state.anchors().official(anchor.villageId(),anchor.role()).filter(anchor::equals).isPresent()
+                        && KingdomDiplomacyService.canRead(state,data,player.getUUID(),anchor.villageId()))
+                .filter(anchor -> !context.equals("mediation") || crisis!=null && crisis.host().equals(anchor.villageId()))
+                .filter(anchor -> !(context.equals("kingdom") || charter) || seat==null || seat.equals(anchor.villageId()))
+                .filter(anchor -> !charter || state.canManageVillage(player.getUUID(),anchor.villageId())
+                        && CrownCompactsProgress.canSelect(data,state.compacts(),anchor.villageId())
+                        && state.compacts().meetingAt(anchor.villageId()).filter(CrownCompacts.Meeting::met).isPresent())
+                .filter(anchor -> physicalCouncil(world,anchor.position(),anchor.facing()))
+                .findFirst().orElse(null);
+        if (nearby == null) return Component.translatable(TEXT+"nav_council_unavailable");
+        if (open(world,player,nearby.position(),nearby.role(),nearby.facing(),nearby.villageId(),true)==null)
+            return Component.translatable(TEXT+"nav_council_busy");
+        return Component.empty();
+    }
+
+    static boolean certifiedCouncil(ServerLevel world, LivingKingdomsState state, KingdomAnchorRegistry.AnchorView council) {
+        var spec = new BuildingWatchIndex.Spec(council.dimension(), council.position(), council.facing(),
+                council.role(), council.range(), council.revision());
+        return state.anchors().mayContinue(council.id(), world.getServer().overworld().getGameTime())
+                && loaded(world, spec) && physicalCouncil(world, council.position(), council.facing());
+    }
+
+    private static boolean physicalCouncil(ServerLevel world, BlockPos position, Direction facing) {
+        if (!world.hasChunkAt(position)) return false;
+        var physical = world.getBlockState(position);
+        return physical.getBlock() instanceof KingdomAnchorBlock block && block.role()==BuildingScanner.Role.COUNCIL
+                && physical.getValue(KingdomAnchorBlock.FACING)==facing;
+    }
+
+    /** Ordinary founder command. The physical council and current mandate are resolved on the server. */
+    public static LivingKingdomsState.Mutation manageDelegate(ServerPlayer actor, UUID target, boolean grant) {
+        if (!(actor.level() instanceof ServerLevel world) || !world.getServer().isSameThread()
+                || actor.isRemoved() || de.quest.shrine.VillageIntroRequestService.blocksActions(world, actor.getUUID()))
+            return LivingKingdomsState.Mutation.UNAUTHORIZED;
+        var state = LivingKingdomsState.get(world.getServer());
+        String dimension = world.dimension().identifier().toString();
+        var councils = state.anchors().near(dimension, actor.blockPosition(), 8, 128).stream()
+                .filter(anchor -> anchor.role() == BuildingScanner.Role.COUNCIL
+                        && state.anchors().mayContinue(anchor.id(), world.getServer().overworld().getGameTime())
+                        && world.hasChunkAt(anchor.position()))
+                .limit(2).toList();
+        if (councils.isEmpty()) return LivingKingdomsState.Mutation.UNAUTHORIZED;
+        var council = councils.getFirst();
+        if (councils.size() == 2 && actor.blockPosition().distSqr(council.position())
+                == actor.blockPosition().distSqr(councils.getLast().position())) return LivingKingdomsState.Mutation.UNAUTHORIZED;
+        var physical = world.getBlockState(council.position());
+        if (!actor.isAlive() || actor.isSpectator() || !(physical.getBlock() instanceof KingdomAnchorBlock block)
+                || block.role() != BuildingScanner.Role.COUNCIL || physical.getValue(KingdomAnchorBlock.FACING) != council.facing())
+            return LivingKingdomsState.Mutation.UNAUTHORIZED;
+        var village = state.village(council.villageId()).orElseThrow();
+        return state.setDelegate(actor.getUUID(), village.id(), village.revision(), target, grant);
+    }
+
+    public static boolean configureLivingWorldPlace(ServerPlayer actor, String choice) {
+        var layout = LivingWorldPlaces.Layout.valueOf(choice);
+        var selection = livingWorldSelection(actor, layout, null, true);
+        if (selection == null) return false;
+        var state = LivingKingdomsState.get(actor.level().getServer());
+        var village = state.village(selection.village()).orElseThrow();
+        var binding = selection.binding();
+        return state.livingWorldPlaces().bind(actor.getUUID(), village.id(), village.revision(), binding.revision(),
+                binding, actor.level().getServer().overworld().getGameTime()) == LivingWorldPlaces.Result.APPLIED;
+    }
+
+    static LivingWorldPlaces.Selection livingWorldSelection(ServerPlayer actor, LivingWorldPlaces.Layout layout, UUID home,
+                                                            boolean manager) {
+        if (!(actor.level() instanceof ServerLevel world) || !world.getServer().isSameThread()
+                || actor.isRemoved() || !actor.isAlive() || actor.isSpectator()
+                || de.quest.shrine.VillageIntroRequestService.blocksActions(world, actor.getUUID())) return null;
+        if (!(actor.pick(5, 1, false) instanceof net.minecraft.world.phys.BlockHitResult hit)
+                || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            LivingWorldStories.tell(actor, "place_target");
+            return null;
+        }
+        var point = layout.kind == LivingWorldPlaces.Kind.RECEPTION
+                ? hit.getBlockPos().relative(hit.getDirection()) : hit.getBlockPos();
+        if (!world.hasChunkAt(point)) {
+            LivingWorldStories.tell(actor, "place_pending");
+            return null;
+        }
+        var state = LivingKingdomsState.get(world.getServer());
+        String dimension = world.dimension().identifier().toString();
+        long now = world.getServer().overworld().getGameTime();
+        var places = state.livingWorldPlaces();
+        LivingWorldPlaces.Problem problem = LivingWorldPlaces.Problem.PENDING;
+        for (var anchor : state.anchors().near(dimension, point, 24, 24)) {
+            if (anchor.role() != layout.role || home != null && !home.equals(anchor.villageId())) continue;
+            var village = state.village(anchor.villageId()).orElseThrow();
+            if (manager && !state.canManageVillage(actor.getUUID(), village.id())) continue;
+            long revision = places.binding(village.id(), layout.kind).map(LivingWorldPlaces.Binding::revision).orElse(0L);
+            var proposal = new LivingWorldPlaces.Binding(anchor.id(), layout, point, revision);
+            var inspection = LivingWorldPlaces.inspect(state, village.id(), anchor.id(), layout, point, now);
+            if (inspection.problem() != null) {
+                if (problem == LivingWorldPlaces.Problem.PENDING) problem = inspection.problem();
+                continue;
+            }
+            var geometry = inspection.geometry();
+            if (layout.kind == LivingWorldPlaces.Kind.WORKPLACE && !LivingWorldPlaces.surface(world, point)) {
+                problem = LivingWorldPlaces.Problem.SURFACE;
+                continue;
+            }
+            var live = LivingWorldPlaces.obstruction(world, geometry);
+            if (live == null) return new LivingWorldPlaces.Selection(village.id(), proposal, geometry);
+            problem = live;
+        }
+        LivingWorldStories.tell(actor, problem.message());
+        return null;
     }
     public static void handle(ServerPlayer player, BuildingPayloads.Action action) {
         Runtime runtime = runtime(((ServerLevel) player.level()).getServer()); Desk desk = runtime.desks.get(player.getUUID());
         if (desk == null || !desk.policy.id().equals(action.session())) return;
         if (action.kind() == BuildingPayloads.Kind.CLOSE) { desk.policy.close(); runtime.desks.remove(player.getUUID()); return; }
-        long now = runtime.now(); runtime.budget.begin(now);
+        long now = runtime.now();
+        if (action.kind() == BuildingPayloads.Kind.KEEP_OPEN) {
+            if (player.isAlive() && !player.isSpectator())
+                desk.policy.keepOpen(player.getUUID(), player.level().dimension().identifier().toString(), player.blockPosition(), now);
+            return;
+        }
+        runtime.budget.begin(now);
         var access = desk.policy.validate(player.getUUID(), player.level().dimension().identifier().toString(), player.blockPosition(), now, action.revision());
         if (access != BuildingSessionPolicy.Access.ALLOWED) {
             if (access == BuildingSessionPolicy.Access.STALE) { desk.feedback = TEXT + "stale"; runtime.send(player, desk, false); }
             else { desk.policy.close(); runtime.desks.remove(player.getUUID()); }
             return;
         }
-        if (now - desk.lastAction < 2) return; desk.lastAction = now; desk.pendingFound = null; desk.pendingConfirm=null;
+        if (now - desk.lastAction < 2) {
+            if (action.kind()==BuildingPayloads.Kind.CRISIS_CHOICE) {
+                desk.feedback=TEXT+"stale";
+                desk.policy.changed();
+                runtime.send(player,desk,false);
+            }
+            return;
+        }
+        desk.lastAction = now; desk.pendingFound = null; desk.pendingConfirm=null;
         BlockState physical = runtime.read((ServerLevel) player.level(), desk.policy.position());
         if (physical == null || !(physical.getBlock() instanceof KingdomAnchorBlock anchor) || anchor.role() != desk.role
                 || physical.getValue(KingdomAnchorBlock.FACING) != desk.facing) { desk.feedback = TEXT + "unknown"; runtime.send(player, desk, false); return; }
@@ -94,7 +250,7 @@ public final class KingdomBuildingService {
             case SELECT -> {
                 runtime.offer(desk);
                 if(desk.choices.size()<2 || action.target().equals(BuildingPayloads.NONE) || !desk.policy.select(action.target())) desk.feedback=TEXT+"stale";
-                else desk.explicitSelection=true;
+                else { desk.explicitSelection=true; desk.compactContactPage = 0; }
             }
             case RECHECK -> { Entry entry = runtime.entry(desk, now); if (entry != null) entry.requested = true; }
             case EXTEND -> { desk.evidence=null; desk.evidenceTick=-1; desk.range = desk.range == BuildingScanner.Range.BASIC ? BuildingScanner.Range.EXTENDED : BuildingScanner.Range.BASIC; runtime.offer(desk); desk.policy.changed(); runtime.entry(desk, now); }
@@ -140,6 +296,18 @@ public final class KingdomBuildingService {
                     catch(NumberFormatException invalidRevision) { /* Malformed packet is never a signature. */ }
                     desk.feedback=TEXT+(saved?"diplomacy_saved":action.kind()==BuildingPayloads.Kind.DIPLOMACY_MEETING?"diplomacy_meeting_wait":"stale");
                 } else desk.feedback=TEXT+"denied";
+                desk.policy.changed();
+            }
+            case COMPACT_CONTACT_PAGE -> {
+                UUID selected = desk.policy.selected();
+                var council = runtime.state.anchors().official(selected, BuildingScanner.Role.COUNCIL);
+                if (desk.role == BuildingScanner.Role.COUNCIL && action.target().equals(selected)
+                        && action.index() < desk.compact.contactPages()
+                        && runtime.state.village(selected).filter(v -> v.revision() == desk.policy.villageRevision()).isPresent()
+                        && council.filter(a -> a.position().equals(desk.policy.position())
+                                && desk.policy.matchesAnchor(a.id(), a.revision())).isPresent()
+                        && runtime.state.canManageVillage(player.getUUID(), selected)) desk.compactContactPage = action.index();
+                else desk.feedback = TEXT + "stale";
                 desk.policy.changed();
             }
             case PROJECT -> {
@@ -216,6 +384,65 @@ public final class KingdomBuildingService {
         }
         runtime.send(player, desk, false);
     }
+    private static final String COMPACTS = "screen.village-quest.compacts.";
+
+    public static void handleCompact(ServerPlayer actor, BuildingPayloads.CompactAction action) {
+        var world = actor.level();
+        var runtime = runtime(world.getServer());
+        var desk = runtime.desks.get(actor.getUUID());
+        if (desk == null || !desk.policy.id().equals(action.session()) || desk.role != BuildingScanner.Role.COUNCIL
+                || !actor.isAlive() || actor.isSpectator() || !desk.policy.keepOpen(actor.getUUID(),
+                        world.dimension().identifier().toString(), actor.blockPosition(), runtime.now())) {
+            replyCompact(actor, action, COMPACTS + "desk_expired");
+            return;
+        }
+        var cached = desk.compactResults.cached(action.request());
+        if (cached != null) {
+            sendCompactResult(actor, action, cached);
+            return;
+        }
+        if (!desk.compactResults.accepts(action.request())) {
+            replyCompact(actor, action, COMPACTS + "action_changed");
+            return;
+        }
+        // The token binds the specific operation and its story revision. The desk revision also
+        // changes for unrelated scan and diplomacy data, so it cannot identify a charter edit.
+        UUID village = desk.policy.selected();
+        var option = desk.compact.options().stream().filter(entry -> entry.token().equals(action.option())).findFirst().orElse(null);
+        var council = NativeCompactMeetings.council(world, actor, runtime.state, village);
+        var result = QuestActionDialogs.withFeedback(actor, () -> {
+            if (council == null || !council.position().equals(desk.policy.position()) || council.facing()!=desk.facing
+                    || !desk.policy.matchesAnchor(council.id(), council.revision())) return TEXT + "nav_council_unavailable";
+            if (runtime.state.compacts().readOnly() || !data(actor).storyLanesWritable()) return COMPACTS + "read_only";
+            if (!runtime.state.canManageVillage(actor.getUUID(), village)
+                    && (option == null || option.requiresMandate())) return TEXT + "mandate_required";
+            if (option == null) return COMPACTS + "action_changed";
+            if (option.editsCharter())
+                return CrownCompactsDesk.saveCharter(actor, village, desk.compact.contactPage(), option, action.name());
+            return CrownCompactsDesk.act(actor, village, desk.compact.contactPage(), option, action.name())
+                    ? COMPACTS + "saved" : COMPACTS + "action_changed";
+        });
+        desk.compactResults.remember(action.request(), result);
+        desk.feedback = result.status();
+        desk.policy.changed();
+        runtime.send(actor, desk, false);
+        if (result.status().equals(COMPACTS + "saved")) {
+            de.quest.quest.QuestBookHelper.refreshQuestBook(world, actor);
+            de.quest.quest.QuestTrackerService.refresh(world, actor);
+        }
+        sendCompactResult(actor, action, result);
+    }
+
+    public static void replyCompact(ServerPlayer actor, BuildingPayloads.CompactAction action, String feedback) {
+        sendCompactResult(actor, action, new QuestActionDialogs.ActionFeedback(feedback, Component.empty()));
+    }
+
+    private static void sendCompactResult(ServerPlayer actor, BuildingPayloads.CompactAction action, QuestActionDialogs.ActionFeedback result) {
+        if (ServerPlayNetworking.canSend(actor, BuildingPayloads.CompactResult.ID))
+            ServerPlayNetworking.send(actor, new BuildingPayloads.CompactResult(action.session(), action.request(),
+                    result.status().equals(COMPACTS + "saved"), result.status(), result.detail()));
+    }
+
     /** Successful native mutations only. Called by Level#setBlock without reading blocks or loading data/chunks. */
     public static void onBlockChanged(ServerLevel world, BlockPos pos) {
         Runtime runtime = RUNTIMES.get(world.getServer()); if (runtime == null) return;
@@ -242,21 +469,46 @@ public final class KingdomBuildingService {
             player.sendSystemMessage(Component.translatable("message.village-quest.village_check.cooldown"),true); return false;
         }
         runtime.lastCheck.put(player.getUUID(),now);
-        var request=new Diagnosis(world.dimension().identifier().toString(),player.blockPosition(),java.util.UUID.randomUUID(),now+600);
+        var request=new Diagnosis(world.dimension().identifier().toString(),player.blockPosition(),java.util.UUID.randomUUID(),now+600,null);
         runtime.diagnoses.put(player.getUUID(),request);
         return sendVillageCheck(runtime,world,player,request,true)>0;
     }
+
+    public static void useBuilderHammer(ServerLevel world, ServerPlayer player, BlockPos target) {
+        var runtime = runtime(world.getServer());
+        String dimension = world.dimension().identifier().toString();
+        var anchor = runtime.state.anchors().at(dimension, target).orElse(null);
+        if (anchor == null || !KingdomDiplomacyService.canRead(runtime.state, data(player), player.getUUID(), anchor.villageId())
+                || !world.hasChunkAt(target) || player.getEyePosition().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target)) > 36) {
+            player.sendSystemMessage(de.quest.reward.StoryRewardService.text("hammer_no_anchor"), true);
+            return;
+        }
+        long now = runtime.now();
+        if (!de.quest.reward.StoryRewardService.cooldown(player, de.quest.reward.StoryReward.MASTER_BUILDER_HAMMER, 40)) return;
+        var request = new Diagnosis(dimension, player.blockPosition(), UUID.randomUUID(), now + 160, target.immutable());
+        runtime.diagnoses.put(player.getUUID(), request);
+        if (sendVillageCheck(runtime, world, player, request, true) == 0)
+            player.sendSystemMessage(de.quest.reward.StoryRewardService.text("hammer_unknown"), true);
+    }
+
     private static final class Diagnosis {
         final String dimension; final BlockPos origin; final UUID session; final long until;
+        final BlockPos target;
+        long lastOutline = Long.MIN_VALUE;
         List<de.quest.network.VillageCheckPayload.Marker> markers=List.of();
-        Diagnosis(String dimension,BlockPos origin,UUID session,long until) { this.dimension=dimension;this.origin=origin.immutable();this.session=session;this.until=until; }
+        Diagnosis(String dimension,BlockPos origin,UUID session,long until,BlockPos target) {
+            this.dimension=dimension;this.origin=origin.immutable();this.session=session;this.until=until;this.target=target;
+        }
     }
     private static int sendVillageCheck(Runtime runtime,ServerLevel world,ServerPlayer player,Diagnosis request,boolean initial) {
         long now=runtime.now();
         String dimension=world.dimension().identifier().toString();
         var markers=new ArrayList<de.quest.network.VillageCheckPayload.Marker>();
         int confirmed=0;
-        for(var anchor:runtime.state.anchors().near(dimension,player.blockPosition(),48,8)) {
+        var anchors = request.target == null ? runtime.state.anchors().near(dimension,player.blockPosition(),48,8)
+                : runtime.state.anchors().at(dimension,request.target).stream()
+                        .filter(anchor -> KingdomDiplomacyService.canRead(runtime.state,data(player),player.getUUID(),anchor.villageId())).toList();
+        for(var anchor:anchors) {
             var spec=new BuildingWatchIndex.Spec(dimension,anchor.position(),anchor.facing(),anchor.role(),anchor.range(),anchor.revision());
             if(!world.hasChunkAt(anchor.position()) || !loaded(world,spec)) continue;
             // A removed or rotated physical anchor must not display the previous successful report.
@@ -276,10 +528,14 @@ public final class KingdomBuildingService {
                     status==BuildingScanner.Status.UNKNOWN?List.of():snapshot.map(s -> rows(s.report())).orElse(List.of()),assignmentConflict));
             if(runtime.watches.fresh(entry.id,now).isEmpty() || status==BuildingScanner.Status.UNKNOWN) { entry.requested=true; continue; }
             confirmed++;
-            if(status==BuildingScanner.Status.VALID && anchor.villageId().equals(ArtifactJourneyProgress.target(data(player))))
+            if (request.target != null && report != null && request.lastOutline != now && (initial || now % 20 == 0)) {
+                request.lastOutline = now;
+                outline(world, player, report.walkable());
+            }
+            if(request.target==null && status==BuildingScanner.Status.VALID && anchor.villageId().equals(ArtifactJourneyProgress.target(data(player))))
                 ArtifactJourneyService.confirmed(world,player,ArtifactJourneyProgress.Deed.CHECK,anchor.position());
         }
-        if(markers.isEmpty() && initial) {
+        if(markers.isEmpty() && initial && request.target == null) {
             player.sendSystemMessage(Component.translatable("message.village-quest.village_check.empty"),true); return 0;
         }
         if(initial || !request.markers.equals(markers)) {
@@ -288,6 +544,23 @@ public final class KingdomBuildingService {
             if(ServerPlayNetworking.canSend(player,de.quest.network.VillageCheckPayload.ID)) ServerPlayNetworking.send(player,payload);
         }
         return confirmed;
+    }
+
+    private static void outline(ServerLevel world, ServerPlayer player, java.util.Set<BlockPos> floor) {
+        var edges = new ArrayList<net.minecraft.world.phys.Vec3>();
+        for (var pos : floor.stream().sorted().toList())
+            for (var face : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                if (floor.contains(pos.relative(face))) continue;
+                var centre = net.minecraft.world.phys.Vec3.atBottomCenterOf(pos)
+                        .add(face.getStepX() * 0.46, 0.12, face.getStepZ() * 0.46);
+                edges.add(centre);
+            }
+        int count = Math.min(edges.size(), 64);
+        for (int i = 0; i < count; i++) {
+            var point = edges.get(i * edges.size() / count);
+            world.sendParticles(player, net.minecraft.core.particles.ParticleTypes.GLOW, true, false,
+                    point.x, point.y, point.z, 1, 0, 0, 0, 0);
+        }
     }
     static BuildingScanner.Status villageCheckStatus(LivingKingdomsState state,UUID anchor,BuildingScanner.Report report,long now) {
         if(report==null || state.readOnly()) return BuildingScanner.Status.UNKNOWN;
@@ -480,7 +753,8 @@ public final class KingdomBuildingService {
             var options = BuildingVillageChoices.offer(state,desk.policy.dimension(),desk.policy.position(),desk.nativeContext,desk.role,desk.range);
             Map<UUID, Long> offered = new LinkedHashMap<>(); for (var village : options) offered.put(village.id(), village.revision());
             desk.policy.offer(offered); desk.choices = options.stream().map(v -> new BuildingPayloads.Choice(v.id(), v.name())).toList();
-            if(options.size()==1) { desk.explicitSelection=false; desk.policy.select(options.getFirst().id()); }
+            if(desk.councilVillage != null && desk.policy.select(desk.councilVillage)) desk.explicitSelection=true;
+            else if(options.size()==1) { desk.explicitSelection=false; desk.policy.select(options.getFirst().id()); }
             else if(!desk.explicitSelection || desk.policy.selected().equals(BuildingPayloads.NONE)) { desk.explicitSelection=false; desk.policy.clearSelection(); }
         }
         void refreshSelection(Desk desk) { offer(desk); if(!desk.policy.selected().equals(BuildingPayloads.NONE)) desk.policy.select(desk.policy.selected()); desk.policy.changed(); }
@@ -592,19 +866,37 @@ public final class KingdomBuildingService {
             var layout=BuildingPayloads.MarketLayout.EMPTY;
             if(desk.role==BuildingScanner.Role.MARKET && official.filter(a -> a.position().equals(desk.policy.position())).isPresent()) {
                 var anchor=official.orElseThrow(); var places=state.marketPlaces(); var usable=places.usable(anchor.id(),now);
+                var reserved=places.otherMarketBlocks(anchor.id());
                 layout=new BuildingPayloads.MarketLayout(places.revision(anchor.id()),places.assigned(anchor.id()).stream()
-                        .map(p -> stand(p,usable.contains(p))).toList(),places.candidates(anchor.id(),now).stream().map(p -> stand(p,true)).toList(),
+                        .map(p -> stand(p,usable.contains(p))).toList(),places.candidates(anchor.id(),now).stream()
+                                .map(p -> stand(p,!KingdomMarketPlaces.touches(p,reserved))).toList(),
                         state.marketTravel().at(anchor.villageId()).stream().filter(j -> state.markets().visit(anchor.villageId()).filter(v -> v.id().equals(j.visit())).isPresent())
                                 .limit(5).map(j -> new BuildingPayloads.Travel(j.person(),state.people().person(j.person()).orElseThrow().name(),
                                         state.village(j.home()).orElseThrow().name(),name,j.phase().name().toLowerCase(java.util.Locale.ROOT),
-                                        (int)j.remaining(),j.paused(),j.late())).toList());
+                                        (int)j.remaining(),j.paused(),j.late())).toList(),state.recognition().capacity(anchor.villageId()));
             }
             if(!layout.equals(desk.layout)) { desk.layout=layout; desk.policy.changed(); }
+            var connections = desk.role == BuildingScanner.Role.COUNCIL
+                    ? de.quest.caravan.KingdomRouteConnections.read(server) : List.<de.quest.caravan.KingdomRouteConnections.Connection>of();
             var diplomacy=desk.role==BuildingScanner.Role.COUNCIL?KingdomDiplomacyService.view(state,data(player),player.getUUID(),desk.policy.selected(),desk.diplomacyPage,
-                    de.quest.caravan.KingdomRouteConnections.read(server)):BuildingPayloads.Diplomacy.EMPTY;
+                    connections):BuildingPayloads.Diplomacy.EMPTY;
             if(desk.role==BuildingScanner.Role.COUNCIL) diplomacy=new BuildingPayloads.Diplomacy(diplomacy.page(),diplomacy.pages(),diplomacy.partners(),diplomacy.readOnly(),
                     KingdomCrisisService.view(player,desk.policy.selected()));
-            if(!diplomacy.equals(desk.diplomacy)) { desk.diplomacy=diplomacy; desk.policy.changed(); }
+            if (!diplomacy.equals(desk.diplomacy)) {
+                var previous=desk.diplomacy;
+                desk.diplomacy=diplomacy;
+                // Remaining time is display-only until expiry changes the crisis revision.
+                if (!diplomacy.crisis().id().equals(previous.crisis().id())
+                        || diplomacy.crisis().revision()!=previous.crisis().revision()
+                        || !new BuildingPayloads.Diplomacy(diplomacy.page(),diplomacy.pages(),diplomacy.partners(),
+                                diplomacy.readOnly(),previous.crisis()).equals(previous)) desk.policy.changed();
+            }
+            var compact = desk.role == BuildingScanner.Role.COUNCIL && official.filter(a -> a.position().equals(desk.policy.position())).isPresent()
+                    ? CrownCompactsDesk.view(state, data(player), player.getUUID(), desk.policy.selected(), desk.compactContactPage,
+                            QuestState.get(server).kingdomProjects(), connections, de.quest.village.LivingVillageNetworkState.get(server))
+                    : CrownCompactsDesk.View.EMPTY;
+            desk.compactContactPage = compact.contactPage();
+            if (!compact.equals(desk.compact)) { desk.compact = compact; desk.policy.changed(); }
             var payload = new BuildingPayloads.View(desk.policy.id(), desk.policy.revision(), open, desk.policy.position(), desk.role, desk.range, status,
                     desk.policy.selected(), desk.policy.villageRevision(), official.map(KingdomAnchorRegistry.AnchorView::id).orElse(BuildingPayloads.NONE),
                     official.map(KingdomAnchorRegistry.AnchorView::revision).orElse(-1L), state.canManageVillage(player.getUUID(), desk.policy.selected()),
@@ -615,7 +907,8 @@ public final class KingdomBuildingService {
                     desk.role==BuildingScanner.Role.COUNCIL?KingdomRecognitionService.view(player,desk.policy.selected()):BuildingPayloads.Recognition.EMPTY,desk.diplomacy,
                     foundingEvidenceFresh(evidence,desk.evidenceTick,now),binding(state,desk.policy.dimension(),desk.policy.position(),desk.role,desk.facing,desk.range,desk.policy.selected()),
                     desk.role==BuildingScanner.Role.INN && official.filter(a -> a.position().equals(desk.policy.position())).isPresent()
-                            ? state.tavernGuests().openingText(desk.policy.selected(),now) : Component.empty());
+                            ? state.tavernGuests().openingText(desk.policy.selected(),now) : Component.empty(),
+                    desk.compact.panel());
             if (ServerPlayNetworking.canSend(player, BuildingPayloads.View.ID)) ServerPlayNetworking.send(player, payload);
             else player.sendSystemMessage(Component.translatable(TEXT + "fallback", Component.translatable(TEXT + "role." + desk.role.name().toLowerCase(java.util.Locale.ROOT))), false);
         }
@@ -676,6 +969,10 @@ public final class KingdomBuildingService {
         boolean pendingWorksite;
         BuildingPayloads.MarketLayout layout=BuildingPayloads.MarketLayout.EMPTY;
         BuildingPayloads.Diplomacy diplomacy=BuildingPayloads.Diplomacy.EMPTY; int diplomacyPage;
+        CrownCompactsDesk.View compact = CrownCompactsDesk.View.EMPTY;
+        UUID councilVillage;
+        final CompactRequestHistory<QuestActionDialogs.ActionFeedback> compactResults = new CompactRequestHistory<>();
+        int compactContactPage;
         Desk(BuildingSessionPolicy policy, BuildingScanner.Role role, Direction facing) { this.policy = policy; this.role = role; this.facing = facing; }
     }
 }

@@ -1,0 +1,10 @@
+{
+  "music_disc.raphael_melody": {
+    "sounds": [
+      {
+        "name": "village-quest:records/raphael_melody",
+        "stream": true
+      }
+    ]
+  }
+}

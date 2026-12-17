@@ -10,6 +10,34 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class PartyStoryLaneMigrationTest {
+    @Test void kingdomPartySlotRetainsNewArcSessionAndOffer() {
+        var p = new PartyRuntime(UUID.randomUUID(), UUID.randomUUID());
+        p.members().add(p.leaderId());
+        p.kingdomStory().bind("crowns_and_compacts#1", 1);
+        p.kingdomStoryOffers().put(p.leaderId(), new QuestJoinOffer("crowns_and_compacts#1", 1, p.leaderId()));
+        p.story().bind("night_bells#2", 2);
+        var root = QuestPartyPersistence.write(Map.of(p.id(), p), Map.of());
+        var restored = load(root).get(p.id());
+        assertNotNull(restored);
+        assertEquals("night_bells#2", restored.story().questId());
+        assertEquals("crowns_and_compacts#1", restored.kingdomStory().questId());
+        assertEquals(p.kingdomStoryOffers(), restored.kingdomStoryOffers());
+    }
+
+    @Test void unknownOfferKeepsRawPartyManagerEvenWithoutActiveSession() {
+        var p = new PartyRuntime(UUID.randomUUID(), UUID.randomUUID());
+        p.members().add(p.leaderId());
+        p.kingdomStoryOffers().put(p.leaderId(), new QuestJoinOffer("future_kingdom#0", 0, p.leaderId()));
+        var raw = QuestPartyPersistence.write(Map.of(p.id(), p), Map.of());
+        var input = new CompoundTag();
+        input.put("questPartyManager", raw);
+        var state = de.quest.data.QuestState.TYPE.codec().parse(net.minecraft.nbt.NbtOps.INSTANCE, input).getOrThrow();
+        assertFalse(state.storyLanesWritable());
+        var output = (CompoundTag) de.quest.data.QuestState.TYPE.codec()
+                .encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, state).getOrThrow();
+        assertEquals(raw, output.getCompoundOrEmpty("questPartyManager"));
+    }
+
     @Test void futurePartyFormatPreservesWholeManagerAndBlocksActions() {
         var p=new PartyRuntime(UUID.randomUUID(),UUID.randomUUID()); p.members().add(p.leaderId());
         var raw=QuestPartyPersistence.write(Map.of(p.id(),p),Map.of());

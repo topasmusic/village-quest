@@ -29,7 +29,7 @@ final class VillageIntroBoardActionTest {
         }
         assertTrue(VillageNetworkPayloads.NoticeBoardPayload.ID.id().getPath().endsWith("_v3"));
         assertTrue(VillageNetworkPayloads.NoticeBoardActionPayload.ID.id().getPath().endsWith("_v2"));
-        assertTrue(VillageNetworkPayloads.NoticeJourneyPayload.ID.id().getPath().endsWith("_v3"));
+        assertTrue(VillageNetworkPayloads.NoticeJourneyPayload.ID.id().getPath().endsWith("_v4"));
     }
     @Test void authorityChecksCancelAndRetryPreservePaidCredits() {
         var server=mock(MinecraftServer.class); var world=mock(ServerLevel.class); var player=mock(ServerPlayer.class);

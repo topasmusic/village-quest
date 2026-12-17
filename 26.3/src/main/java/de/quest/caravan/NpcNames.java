@@ -26,6 +26,7 @@ public final class NpcNames {
             new AmbientProfile("nightrunner_ronan","Ronan","Ironvale",false),
             new AmbientProfile("nightrunner_silas","Silas","Ravenmere",false),
             new AmbientProfile("nightrunner_enna","Enna","Ashford",true));
+    public static final AmbientProfile RUNE_WIZARD = new AmbientProfile("rune_wizard", "Odran", "Stonewell", false);
     public static List<AmbientProfile> ambientProfiles() {
         return java.util.stream.Stream.concat(WANDERERS.stream(),NIGHTRUNNERS.stream()).toList();
     }

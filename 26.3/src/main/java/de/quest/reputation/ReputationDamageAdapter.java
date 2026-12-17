@@ -111,7 +111,8 @@ public final class ReputationDamageAdapter {
         for (UUID id : NOTIFICATIONS.pendingPlayers()) {
             var player = server.getPlayerList().getPlayer(id);
             if (player == null) { NOTIFICATIONS.remove(id); continue; }
-            var message = NOTIFICATIONS.poll(id, tick); if (message != null) player.sendSystemMessage(message, false);
+            var message = NOTIFICATIONS.poll(id, tick); if (message != null) de.quest.kingdom.QuestMessageStyle.notify(
+                    player, de.quest.config.ChatNotice.TRUST, message);
         }
     }
     public enum VictimKind { CREW, VILLAGER, MULE }

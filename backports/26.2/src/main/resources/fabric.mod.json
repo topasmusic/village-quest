@@ -1,0 +1,34 @@
+{
+	"schemaVersion": 1,
+	"id": "village-quest",
+	"version": "${version}",
+	"name": "${display_name}",
+	"description": "Village stories, rune-guided expeditions, living settlements, caravan freight, Crown Councils, Great Hall collections, and shared adventures.",
+	"authors": [
+		"TopasMusic"
+	],
+	"license": [
+		"LGPL-3.0-only",
+		"LicenseRef-Village-Quest-Assets-ARR"
+	],
+	"icon": "assets/village-quest/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"de.quest.VillageQuest"
+		],
+		"client": [
+			"de.quest.client.VillageQuestClient"
+		]
+	},
+	"mixins": [
+		"village-quest.mixins.json",
+		"village-quest.timbertales.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "26.2",
+		"java": ">=25",
+		"fabric-api": ">=0.153.0+26.2"
+	}
+}

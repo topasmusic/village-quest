@@ -4,6 +4,7 @@ import de.quest.data.PlayerQuestData;
 import de.quest.data.QuestState;
 import de.quest.entity.PilgrimEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,9 +19,30 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.UUID;
 
 public final class SpecialQuestService {
-    public static final int TOTAL_SPECIAL_QUESTS = 14;
+    public static final int TOTAL_SPECIAL_QUESTS = 15;
 
     private SpecialQuestService() {}
+
+    public static java.util.List<de.quest.network.JournalArchivePayload.Entry> archive(ServerLevel world,UUID player) {
+        var result=new java.util.ArrayList<de.quest.network.JournalArchivePayload.Entry>();
+        archived(result,"special:relic","special.shards.title",ShardRelicQuestService.isCompleted(world,player));
+        archived(result,"special:merchant_seal","special.merchant.title",MerchantSealQuestService.isCompleted(world,player));
+        archived(result,"special:shepherd_flute","special.flute.title",ShepherdFluteQuestService.isCompleted(world,player));
+        archived(result,"special:apiarist_smoker","special.apiarist_smoker.title",ApiaristSmokerQuestService.isCompleted(world,player));
+        archived(result,"special:surveyor_compass","special.surveyor_compass.title",SurveyorCompassQuestService.isCompleted(world,player));
+        archived(result,"special:raphael","raphael.title",RaphaelQuestService.progress(world,player).earned());
+        var friends=FriendsQuestService.progress(world,player);
+        for(String who:java.util.List.of("simon","lutte","marius"))
+            for(int stage=1;stage<=Math.min(3,friends.stage(who));stage++)
+                archived(result,"special:friend:"+who+":"+stage,"friends."+who+"."+stage+".title",true);
+        return java.util.List.copyOf(result);
+    }
+
+    private static void archived(java.util.List<de.quest.network.JournalArchivePayload.Entry> entries,
+                                 String id,String title,boolean completed) {
+        if(completed) entries.add(new de.quest.network.JournalArchivePayload.Entry(id,
+                net.minecraft.network.chat.Component.translatable("quest.village-quest."+title)));
+    }
 
     public static java.util.List<de.quest.quest.JournalActiveQuest> journalEntries(ServerLevel world,UUID player) {
         var entries=new java.util.ArrayList<de.quest.quest.JournalActiveQuest>();
@@ -30,17 +52,72 @@ public final class SpecialQuestService {
         add(entries,"apiarist_smoker",ApiaristSmokerQuestService.openStatus(world,player));
         add(entries,"surveyor_compass",SurveyorCompassQuestService.openStatus(world,player));
         var friends=FriendsQuestService.progress(world,player);
-        for(String who:java.util.List.of("simon","lutte","marius")) if(friends.active(who)) {
-            var title=net.minecraft.network.chat.Component.translatable("quest.village-quest.friends."+who+"."+(friends.stage(who)+1)+".title");
+        for (int guest=0;guest<3;guest++) {
+            String who=FriendsQuestUiService.who(guest);
+            if (!friends.active(who)) continue;
+            var online=world.getServer().getPlayerList().getPlayer(player);
+            int stage=friends.stage(who);
+            String quest=who+"."+(stage+1);
+            var title=FriendsQuestService.tr(quest+".title");
+            var details=new java.util.ArrayList<>(FriendsQuestService.lines(world,online,friends,who));
+            details.add(guestGiver(guest));
+            details.add(Component.translatable("screen.village-quest.questmaster.rewards"));
+            boolean paid=de.quest.data.PersonalResetReceipts.friendPaid(data(world,player),who,stage);
+            details.add(paid?Component.translatable("message.village-quest.personal_reset.replay"):FriendsQuestService.tr(quest+".reward"));
+            if (!paid && !(who.equals("lutte") && stage==2))
+                for (var item:FriendsQuestRewards.create(world.registryAccess(),who,stage+1,false,player).items())
+                    details.add(de.quest.reward.StoryRewardService.itemPreview(item));
             entries.add(new de.quest.quest.JournalActiveQuest(new de.quest.quest.TrackerEntry("special:friend:"+who,"special",title,
-                    FriendsQuestService.shortObjective(world.getServer().getPlayerList().getPlayer(player),friends,who)),FriendsQuestService.lines(world,world.getServer().getPlayerList().getPlayer(player),friends,who),-1));
+                    FriendsQuestService.shortObjective(online,friends,who)),details,-1));
         }
         if(friends.number("simon.herbs")==1) entries.add(new de.quest.quest.JournalActiveQuest(new de.quest.quest.TrackerEntry(
                 "special:friend:simon_herbs","special",net.minecraft.network.chat.Component.translatable("quest.village-quest.friends.simon.herbs.title"),
                 FriendsQuestService.shortObjective(world.getServer().getPlayerList().getPlayer(player),friends,"simon")),
-                java.util.List.of(net.minecraft.network.chat.Component.translatable("quest.village-quest.friends.simon.herbs.objective")),-1));
+                java.util.List.of(FriendsQuestService.tr("simon.herbs.objective"),guestGiver(1),
+                        Component.translatable("screen.village-quest.questmaster.rewards"),
+                        FriendsQuestService.tr("simon.herbs.reward"),de.quest.reward.StoryRewardService.itemPreview(
+                                FriendsQuestRewards.create(world.registryAccess(),"simon",3,true,player).items().getFirst())),-1));
+        var raphael = RaphaelQuestService.journal(world, player);
+        if (raphael != null) entries.add(raphael);
         return java.util.List.copyOf(entries);
     }
+    public static boolean canAbandon(ServerLevel world, ServerPlayer player, String id) {
+        var data = data(world, player.getUUID());
+        return switch (id) {
+            case "special:relic" -> ShardRelicQuestService.canAbandon(world, player);
+            case "special:merchant_seal" -> unfinished(data.getMerchantSealQuestStage());
+            case "special:shepherd_flute" -> unfinished(data.getShepherdFluteQuestStage());
+            case "special:apiarist_smoker" -> unfinished(data.getApiaristSmokerQuestStage());
+            case "special:surveyor_compass" -> unfinished(data.getSurveyorCompassQuestStage());
+            default -> false;
+        };
+    }
+
+    private static boolean unfinished(RelicQuestStage stage) {
+        return stage == RelicQuestStage.ACTIVE || stage == RelicQuestStage.READY;
+    }
+
+    public static boolean abandon(ServerLevel world, ServerPlayer player, String id) {
+        if (!canAbandon(world, player, id)) return false;
+        var data = data(world, player.getUUID());
+        switch (id) {
+            case "special:relic" -> { return ShardRelicQuestService.abandon(world, player); }
+            case "special:merchant_seal" -> data.resetMerchantSealQuest();
+            case "special:shepherd_flute" -> ShepherdFluteQuestService.abandon(data);
+            case "special:apiarist_smoker" -> data.resetApiaristSmokerQuest();
+            case "special:surveyor_compass" -> SurveyorCompassQuestService.abandon(world, player, data);
+            default -> { return false; }
+        }
+        QuestState.get(world.getServer()).setDirty();
+        de.quest.questmaster.QuestMasterUiService.refreshIfOpen(world, player);
+        return true;
+    }
+
+    static Component guestGiver(int guest) {
+        return Component.translatable("screen.village-quest.journal.quest_giver",
+                de.quest.caravan.NpcNames.guest(de.quest.caravan.NpcNames.GUESTS.get(guest)));
+    }
+
     private static void add(java.util.List<de.quest.quest.JournalActiveQuest> entries,String id,SpecialQuestStatus status) {
         if(status!=null) {
             String prefix=switch(id) {
@@ -48,12 +125,17 @@ public final class SpecialQuestService {
                 default -> id;
             };
             var details=new java.util.ArrayList<net.minecraft.network.chat.Component>(status.lines());
-            details.add(net.minecraft.network.chat.Component.translatable("quest.village-quest.special."+prefix+".offer.1"));
-            details.add(net.minecraft.network.chat.Component.translatable("quest.village-quest.special."+prefix+".offer.2",10));
-            if(id.equals("surveyor_compass")) {
-                details.add(net.minecraft.network.chat.Component.translatable("quest.village-quest.special.surveyor_compass_biomes.offer.1"));
-                details.add(net.minecraft.network.chat.Component.translatable("quest.village-quest.special.surveyor_compass_biomes.offer.2"));
-            }
+            var reward=switch (id) {
+                case "relic" -> de.quest.registry.ModItems.STARREACH_RING;
+                case "merchant_seal" -> de.quest.registry.ModItems.MERCHANT_SEAL;
+                case "shepherd_flute" -> de.quest.registry.ModItems.SHEPHERD_FLUTE;
+                case "apiarist_smoker" -> de.quest.registry.ModItems.APIARISTS_SMOKER;
+                default -> de.quest.registry.ModItems.SURVEYORS_COMPASS;
+            };
+            details.add(net.minecraft.network.chat.Component.translatable("screen.village-quest.journal.quest_giver",
+                    net.minecraft.network.chat.Component.translatable("entity.village-quest.quest_master")));
+            details.add(de.quest.reward.StoryRewardService.itemPreview(new ItemStack(reward)));
+            details.add(net.minecraft.network.chat.Component.translatable("quest.village-quest.special."+prefix+".completed.2"));
             entries.add(new de.quest.quest.JournalActiveQuest(new de.quest.quest.TrackerEntry("special:"+id,"special",status.title(),
                     de.quest.quest.QuestShortObjective.current(status.lines())),details,-1));
         }
@@ -117,6 +199,7 @@ public final class SpecialQuestService {
         if (SurveyorCompassQuestService.isDiscovered(world, playerId)) {
             count++;
         }
+        if (RaphaelQuestService.progress(world, playerId).state() > 0) count++;
         return count + FriendsQuestService.discovered(FriendsQuestService.progress(world, playerId));
     }
 
@@ -137,6 +220,7 @@ public final class SpecialQuestService {
         if (SurveyorCompassQuestService.isCompleted(world, playerId)) {
             count++;
         }
+        if (RaphaelQuestService.progress(world, playerId).state() == 2) count++;
         return count + FriendsQuestService.completed(FriendsQuestService.progress(world, playerId));
     }
 
@@ -157,6 +241,7 @@ public final class SpecialQuestService {
         if (SurveyorCompassQuestService.isActive(world, playerId)) {
             count++;
         }
+        if (RaphaelQuestService.progress(world, playerId).active()) count++;
         return count + FriendsQuestService.active(FriendsQuestService.progress(world, playerId));
     }
 

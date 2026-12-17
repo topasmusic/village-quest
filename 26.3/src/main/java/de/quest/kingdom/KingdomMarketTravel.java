@@ -114,6 +114,13 @@ public final class KingdomMarketTravel {
                     && state.marketDays().hasCurrentSlot(host,person,now)
                     && state.people().person(person).filter(p -> host.equals(p.visit())).isPresent();
     }
+    Optional<UUID> ferryVisitRoute(UUID host, UUID person, UUID visit, List<Connection> routes) {
+        var journey = readOnly() ? null : journeys.get(person);
+        if (journey == null || journey.phase != Phase.STAY || journey.paused || !journey.host.equals(host)
+                || !journey.visit.equals(visit) || !permits(journey.home, host)) return Optional.empty();
+        return routes.stream().filter(c -> c.owner().equals(journey.owner) && c.id().equals(journey.route)
+                && c.active() && c.joins(journey.home, host)).findFirst().map(Connection::id);
+    }
     boolean evening(UUID host,UUID person) {
         var j=readOnly()?null:journeys.get(person);
         return j!=null && j.host.equals(host) && j.phase==Phase.EVENING && !j.paused;

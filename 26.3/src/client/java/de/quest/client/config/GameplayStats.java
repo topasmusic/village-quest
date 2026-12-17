@@ -29,8 +29,8 @@ import net.fabricmc.loader.api.FabricLoader;
 /** Optional official HTTPS statistics; public consent v3 is separate from local testing. */
 public final class GameplayStats {
     private static final boolean LOCAL_MODE = Boolean.getBoolean("villagequest.stats.local");
-    private static final String ADULT_CONSENT = LOCAL_MODE ? "yes-v2-adult" : "yes-v3-adult";
-    private static final boolean AVAILABLE = true;
+    private static final String ADULT_CONSENT = LOCAL_MODE ? "yes-v3-adult" : "yes-v4-adult";
+    private static boolean available;
     private static final String COLLECTOR = "https://village-quest-stats.damp-bread-3f6b.workers.dev";
     private static String minecraftLine;
     private static Path choiceFile;
@@ -73,9 +73,12 @@ public final class GameplayStats {
     private GameplayStats() {}
 
     public static void init() {
-        if (!AVAILABLE) return;
+        version = FabricLoader.getInstance().getModContainer("village-quest")
+                .orElseThrow().getMetadata().getVersion().getFriendlyString();
+        available = supportsVersion(version, LOCAL_MODE);
+        if (!available) return;
         Path config = FabricLoader.getInstance().getConfigDir();
-        String suffix = LOCAL_MODE ? "local-v2" : "public-v3";
+        String suffix = LOCAL_MODE ? "local-v3" : "public-v4";
         choiceFile = config.resolve("village-quest-stats-choice-" + suffix + ".txt");
         pendingFile = config.resolve("village-quest-stats-pending-" + suffix + ".json");
         stateFile = config.resolve("village-quest-stats-measurements-" + suffix + ".json");
@@ -83,8 +86,6 @@ public final class GameplayStats {
         try { Files.deleteIfExists(config.resolve("village-quest-stats-pending-" + (LOCAL_MODE ? "local-v1" : "public-v1") + ".json")); }
         catch (IOException ignored) {}
         minecraftLine = FabricLoader.getInstance().getModContainer("minecraft")
-                .orElseThrow().getMetadata().getVersion().getFriendlyString();
-        version = FabricLoader.getInstance().getModContainer("village-quest")
                 .orElseThrow().getMetadata().getVersion().getFriendlyString();
         try {
             String value = Files.readString(choiceFile);
@@ -170,20 +171,21 @@ public final class GameplayStats {
         WORKER.scheduleWithFixedDelay(GameplayStats::upload, 30, 600, TimeUnit.SECONDS);
     }
 
-    public static boolean available() { return AVAILABLE; }
+    static boolean supportsVersion(String version, boolean local) { return local || "2.7.0".equals(version); }
+    public static boolean available() { return available; }
     public static boolean localMode() { return LOCAL_MODE; }
     public static String privacyUrl() { return COLLECTOR + "/privacy"; }
     public static boolean enabled() { return enabled; }
 
     public static boolean offer() {
-        if (!AVAILABLE || prompted) return false;
+        if (!available || prompted) return false;
         prompted = true;
         saveChoice("no");
         return true;
     }
 
     public static boolean choose(boolean share) {
-        if (!AVAILABLE) return false;
+        if (!available) return false;
         if (share == enabled) return true;
         if (share) {
             if (!saveChoice(ADULT_CONSENT)) return false;

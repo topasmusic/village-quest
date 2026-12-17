@@ -19,6 +19,13 @@ abstract class KingdomBuildingDirtyMixin {
             at = @At(value="INVOKE",target="Lnet/minecraft/world/level/chunk/LevelChunk;setBlockState(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState villageQuest$dirtyBuilding(LevelChunk chunk,BlockPos pos,BlockState state,int flags,Operation<BlockState> original) {
         BlockState before=original.call(chunk,pos,state,flags);
+        if ((Object)this instanceof ServerLevel && before != null
+                && before.is(net.minecraft.world.level.block.Blocks.SNOW)
+                && !state.is(net.minecraft.world.level.block.Blocks.SNOW))
+            de.quest.hall.ConstructionSnow.removePlacement(chunk,pos);
+        if ((Object)this instanceof ServerLevel && before != null
+                && before.is(de.quest.registry.ModBlocks.BUILDER_CRATE) && !before.equals(state))
+            de.quest.hall.HallCrateMarkers.clear(chunk,pos);
         if ((Object) this instanceof ServerLevel world)
             de.quest.village.GuildCornerPlacementService.onBlockReplaced(world, pos, before, state);
         if (BuildingEvidenceChange.affectsReport(before,state) && (Object) this instanceof ServerLevel world)

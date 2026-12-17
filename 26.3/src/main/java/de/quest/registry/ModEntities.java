@@ -77,6 +77,24 @@ public final class ModEntities {
             EntityType.Builder.<KingdomNpcEntity>of(KingdomNpcEntity::new,MobCategory.CREATURE).sized(0.6f,1.8f)
                     .build(ResourceKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID,"kingdom_npc"))));
 
+    public static final EntityType<KingdomNpcEntity> CONSTRUCTION_WORKER = Registry.register(
+            BuiltInRegistries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "construction_worker"),
+            EntityType.Builder.<KingdomNpcEntity>of(KingdomNpcEntity::new, MobCategory.MISC).sized(.6f, 1.8f)
+                    .noSave().noLootTable().noSummon().clientTrackingRange(6).updateInterval(2)
+                    .build(ResourceKey.create(Registries.ENTITY_TYPE,
+                            Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "construction_worker"))));
+
+    public static final EntityType<KingdomNpcEntity> COMPACT_MESSENGER = Registry.register(BuiltInRegistries.ENTITY_TYPE,
+            Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "compact_messenger"),
+            EntityType.Builder.<KingdomNpcEntity>of(KingdomNpcEntity::new, MobCategory.MISC).sized(0.6f, 1.8f)
+                    .noSave().noLootTable().build(ResourceKey.create(Registries.ENTITY_TYPE,
+                            Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "compact_messenger"))));
+    public static final EntityType<TraitorEntity> COMPACT_RAIDER = Registry.register(BuiltInRegistries.ENTITY_TYPE,
+            Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "compact_raider"),
+            EntityType.Builder.<TraitorEntity>of(TraitorEntity::new, MobCategory.MONSTER).sized(0.6f, 1.95f)
+                    .noSave().noLootTable().build(ResourceKey.create(Registries.ENTITY_TYPE,
+                            Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "compact_raider"))));
+
     public static void register() {
         FabricDefaultAttributeRegistry.register(AMBIENT_ADVENTURER,de.quest.entity.AmbientAdventurerEntity.createAttributes());
         FabricDefaultAttributeRegistry.register(PILGRIM, PilgrimEntity.createAttributes());
@@ -85,6 +103,9 @@ public final class ModEntities {
         FabricDefaultAttributeRegistry.register(CARAVAN_PACK_MULE, CaravanPackMuleEntity.createBaseHorseAttributes());
         FabricDefaultAttributeRegistry.register(TRAITOR, TraitorEntity.createAttributes());
         FabricDefaultAttributeRegistry.register(KINGDOM_NPC,KingdomNpcEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(COMPACT_MESSENGER, KingdomNpcEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(CONSTRUCTION_WORKER, KingdomNpcEntity.createAttributes());
+        FabricDefaultAttributeRegistry.register(COMPACT_RAIDER, TraitorEntity.createRaiderAttributes());
         VillageQuest.LOGGER.info("Registered entities");
     }
 }

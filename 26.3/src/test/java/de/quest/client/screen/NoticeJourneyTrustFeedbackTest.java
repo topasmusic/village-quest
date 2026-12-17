@@ -32,7 +32,8 @@ final class NoticeJourneyTrustFeedbackTest {
             var field=Screen.class.getDeclaredField("font"); field.setAccessible(true); field.set(screen,font);
             var graphics = mock(GuiGraphics.class); when(graphics.unwrap()).thenReturn(mock(GuiGraphicsExtractor.class));
             when(graphics.pose()).thenReturn(new org.joml.Matrix3x2fStack(8));
-            theme.when(() -> VillageUiTheme.ellipsize(eq(font),anyString(),anyInt())).thenAnswer(call -> call.getArgument(1));
+            theme.when(() -> VillageUiTheme.ellipsize(eq(font),anyString(),anyInt())).thenCallRealMethod();
+            theme.when(() -> VillageUiTheme.wrapScaledLines(eq(font),anyString(),anyInt(),anyFloat())).thenCallRealMethod();
             screen.showTrustFeedback("reputation.village-quest.open.unavailable");
             screen.render(graphics,0,0,0);
             theme.verify(() -> VillageUiTheme.drawStringScaled(eq(graphics),eq(font),

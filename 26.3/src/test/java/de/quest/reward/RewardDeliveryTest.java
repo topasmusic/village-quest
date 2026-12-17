@@ -39,6 +39,34 @@ final class RewardDeliveryTest {
             assertTrue(ItemStack.isSameItemSameComponents(stack,loaded)); assertEquals(stack.getCount(),loaded.getCount());
         }
     }
+    @Test void fixedQuestGoodsAreQueuedTogetherWithinCapacityAndPreserveOwedStacks() throws Exception {
+        var server = mock(MinecraftServer.class);
+        var world = mock(ServerLevel.class);
+        var player = mock(ServerPlayer.class);
+        when(world.getServer()).thenReturn(server);
+        when(world.registryAccess()).thenReturn(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
+        var id = UUID.randomUUID();
+        when(player.getUUID()).thenReturn(id);
+        var fromNbt = QuestState.class.getDeclaredMethod("fromNbt", CompoundTag.class);
+        fromNbt.setAccessible(true);
+        var quests = (QuestState) fromNbt.invoke(null, new CompoundTag());
+        var state = quests.getPlayerData(id).vanillaRewards();
+        try (var lookup = mockStatic(QuestState.class)) {
+            lookup.when(() -> QuestState.get(server)).thenReturn(quests);
+            var carrots = new ItemStack(Items.GOLDEN_CARROT, 12);
+            assertTrue(VanillaRewardService.canQueueQuestGoods(world, player, 2, false));
+            assertTrue(VanillaRewardService.queueQuestGoods(world, player, carrots, ItemStack.EMPTY, carrots));
+            assertEquals(2, state.pending().size());
+            var existing = state.pending();
+            var seed = existing.getFirst();
+            while (existing.size() < 239) existing.add(seed.copy());
+            state.pending(existing);
+            assertFalse(VanillaRewardService.canQueueQuestGoods(world, player, 2, false));
+            assertFalse(VanillaRewardService.queueQuestGoods(world, player, carrots, carrots));
+            assertEquals(existing, state.pending());
+        }
+    }
+
     @Test void fullThenPartialInventoryRetainsExactItemsAndDoesNotRedeemTwice() throws Exception {
         var server = mock(MinecraftServer.class); var world = mock(ServerLevel.class); var player = mock(ServerPlayer.class); var inventory = mock(Inventory.class);
         when(world.getServer()).thenReturn(server); when(world.registryAccess()).thenReturn(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
@@ -48,16 +76,21 @@ final class RewardDeliveryTest {
         var carrots = new ItemStack(Items.GOLDEN_CARROT,24); carrots.set(DataComponents.CUSTOM_NAME,Component.literal("Saved supplies"));
         var snapshot = new CompoundTag(); snapshot.put("items",RewardItems.encode(world,List.of(potion,carrots)));
         assertTrue(state.getPlayerData(id).vanillaRewards().accept("weekly","1",snapshot));
-        try (var lookup = mockStatic(QuestState.class)) {
+        var bag = new net.minecraft.world.SimpleContainer(4);
+        when(inventory.getContainerSize()).thenReturn(bag.getContainerSize());
+        when(inventory.getItem(anyInt())).thenAnswer(call -> bag.getItem(call.getArgument(0)));
+        try (var lookup = mockStatic(QuestState.class); var delivery = new RewardDeliveryTestBridge(world, player, state)) {
             lookup.when(() -> QuestState.get(server)).thenReturn(state);
             VanillaRewardService.complete(world,player,"weekly","1"); var rewards = state.getPlayerData(id).vanillaRewards();
             assertEquals(2,rewards.pending().size());
             VanillaRewardService.complete(world,player,"weekly","1"); assertEquals(2,rewards.pending().size());
-            when(inventory.add(any(ItemStack.class))).thenAnswer(call -> { var stack=call.getArgument(0,ItemStack.class); if (stack.is(Items.GOLDEN_CARROT)) stack.shrink(5); return false; });
+            when(inventory.add(any(ItemStack.class))).thenAnswer(call -> { var stack=call.getArgument(0,ItemStack.class); if (stack.is(Items.GOLDEN_CARROT)) { bag.setItem(0, stack.copyWithCount(5)); stack.shrink(5); } return false; });
             assertEquals(5,VanillaRewardService.claim(world,player)); assertEquals(2,rewards.pending().size());
             var remaining = RewardItems.decode(world,rewards.pending().get(1)); assertEquals(19,remaining.getCount()); assertEquals(carrots.get(DataComponents.CUSTOM_NAME),remaining.get(DataComponents.CUSTOM_NAME));
             assertEquals(potion.get(DataComponents.POTION_CONTENTS),RewardItems.decode(world,rewards.pending().getFirst()).get(DataComponents.POTION_CONTENTS));
-            when(inventory.add(any(ItemStack.class))).thenAnswer(call -> { call.getArgument(0,ItemStack.class).setCount(0); return true; });
+            doAnswer(call -> { var stack = call.getArgument(0,ItemStack.class);
+                stack.setCount(bag.addItem(stack).getCount()); return stack.isEmpty();
+            }).when(inventory).add(any(ItemStack.class));
             assertEquals(20,VanillaRewardService.claim(world,player)); assertTrue(rewards.pending().isEmpty()); assertEquals(0,VanillaRewardService.claim(world,player));
         }
     }

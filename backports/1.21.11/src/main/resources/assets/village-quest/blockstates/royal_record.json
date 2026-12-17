@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "village-quest:block/royal_record"
+    },
+    "facing=west": {
+      "model": "village-quest:block/royal_record",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "village-quest:block/royal_record",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "village-quest:block/royal_record",
+      "y": 270
+    }
+  }
+}

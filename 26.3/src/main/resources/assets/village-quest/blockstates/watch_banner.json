@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "village-quest:block/watch_banner"
+    },
+    "facing=west": {
+      "model": "village-quest:block/watch_banner",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "village-quest:block/watch_banner",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "village-quest:block/watch_banner",
+      "y": 270
+    }
+  }
+}

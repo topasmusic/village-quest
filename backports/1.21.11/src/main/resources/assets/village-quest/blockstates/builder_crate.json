@@ -1,0 +1,49 @@
+{
+  "variants": {
+    "facing=north,type=single": {
+      "model": "village-quest:block/builder_crate"
+    },
+    "facing=east,type=single": {
+      "model": "village-quest:block/builder_crate",
+      "y": 90
+    },
+    "facing=south,type=single": {
+      "model": "village-quest:block/builder_crate",
+      "y": 180
+    },
+    "facing=west,type=single": {
+      "model": "village-quest:block/builder_crate",
+      "y": 270
+    },
+    "facing=north,type=left": {
+      "model": "village-quest:block/builder_crate_left"
+    },
+    "facing=east,type=left": {
+      "model": "village-quest:block/builder_crate_left",
+      "y": 90
+    },
+    "facing=south,type=left": {
+      "model": "village-quest:block/builder_crate_left",
+      "y": 180
+    },
+    "facing=west,type=left": {
+      "model": "village-quest:block/builder_crate_left",
+      "y": 270
+    },
+    "facing=north,type=right": {
+      "model": "village-quest:block/builder_crate_right"
+    },
+    "facing=east,type=right": {
+      "model": "village-quest:block/builder_crate_right",
+      "y": 90
+    },
+    "facing=south,type=right": {
+      "model": "village-quest:block/builder_crate_right",
+      "y": 180
+    },
+    "facing=west,type=right": {
+      "model": "village-quest:block/builder_crate_right",
+      "y": 270
+    }
+  }
+}

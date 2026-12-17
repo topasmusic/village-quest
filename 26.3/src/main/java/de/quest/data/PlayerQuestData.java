@@ -79,11 +79,20 @@ public final class PlayerQuestData {
         fresh.weeklyRewardCycle = weeklyRewardCycle;
         fresh.starterShardGranted = starterShardGranted;
         tradeRouteIntState.forEach((key, value) -> { if (key.startsWith(PersonalResetReceipts.PREFIX)) fresh.setTradeRouteInt(key, value); });
+        tradeRouteStringState.forEach((key, value) -> { if (key.startsWith(PersonalResetReceipts.PREFIX)) fresh.setTradeRouteString(key, value); });
         tradeRouteFlags.forEach(key -> { if (key.startsWith(PersonalResetReceipts.PREFIX)) fresh.setTradeRouteFlag(key, true); });
         PersonalResetReceipts.captureLegacy(this, fresh);
         // Never reset a generation to 1: copies stored anywhere must remain invalid after a new issue.
         for (var item : de.quest.archive.GuildArchiveService.ArchiveItem.values()) {
             String key = "archive.gen." + item.id();
+            if (item == de.quest.archive.GuildArchiveService.ArchiveItem.MASTER_BUILDER_HAMMER) {
+                // This permanent story reward and any replacement claim survive a personal story restart.
+                for (String prefix : java.util.List.of("archive.gen.", "archive.reissues.", "archive.next_day.")) {
+                    String field=prefix+item.id();
+                    if (tradeRouteIntState.containsKey(field)) fresh.setTradeRouteInt(field,getTradeRouteInt(field));
+                }
+                continue;
+            }
             int old = Math.max(1, getTradeRouteInt(key));
             if (old == Integer.MAX_VALUE) throw new IllegalStateException("Archive generation exhausted");
             fresh.setTradeRouteInt(key, old + 1);
@@ -196,7 +205,7 @@ public final class PlayerQuestData {
     private long surveyorCompassHomeConfirmUntil;
     private long questMasterSummonBlockedUntil;
     private StoryArcType activeStoryArc;
-    private boolean kingdomStoryActive;
+    private StoryArcType kingdomStoryArc;
     private boolean storyLanesReadOnly;
     public boolean storyLanesWritable() { return !storyLanesReadOnly; }
     void preserveUnknownStoryLanes() { storyLanesReadOnly = true; }
@@ -215,6 +224,13 @@ public final class PlayerQuestData {
 
     public void setCurrencyBalance(long currencyBalance) {
         this.currencyBalance = Math.max(0L, currencyBalance);
+    }
+
+    /** For non-market operations. Loading a balance or applying the market receipt uses the raw setter. */
+    public void changeCurrencyBalance(long balance) {
+        long next = Math.max(0L, balance);
+        marketWallet.recordExternalChange(currencyBalance, next);
+        currencyBalance = next;
     }
 
     public long getLastRewardDay() {
@@ -1302,33 +1318,60 @@ public final class PlayerQuestData {
     }
 
     public void setActiveStoryArc(StoryArcType activeStoryArc) {
-        this.activeStoryArc = activeStoryArc;
+        setActiveStoryArc(StoryLane.forArc(activeStoryArc), activeStoryArc);
     }
 
-    public boolean isKingdomStoryActive() { return kingdomStoryActive; }
+    public boolean isKingdomStoryActive() { return kingdomStoryArc == StoryArcType.LIVING_KINGDOMS; }
 
-    public void setKingdomStoryActive(boolean active) { kingdomStoryActive = active; }
+    public void setKingdomStoryActive(boolean active) {
+        if (kingdomStoryArc == null || isKingdomStoryActive()) {
+            setActiveStoryArc(StoryLane.KINGDOM, active ? StoryArcType.LIVING_KINGDOMS : null);
+        }
+    }
 
     public StoryArcType getActiveStoryArc(StoryLane lane) {
         java.util.Objects.requireNonNull(lane);
-        return lane == StoryLane.KINGDOM
-                ? (kingdomStoryActive ? StoryArcType.LIVING_KINGDOMS : null) : activeStoryArc;
+        return lane == StoryLane.KINGDOM ? kingdomStoryArc : activeStoryArc;
+    }
+
+    public boolean isStoryPaused(StoryArcType arc) {
+        if (arc == null || !storyLanesWritable()) return false;
+        StoryLane lane = StoryLane.forArc(arc);
+        return getActiveStoryArc(lane) == arc && getTradeRouteString(storyPauseKey(lane))
+                .equals(arc.id() + ":" + getStoryChapterProgress(arc.id()));
+    }
+
+    /** The marker binds to the occupied lane and exact chapter which the player saw. */
+    public boolean setStoryPaused(StoryArcType arc, int chapter, boolean paused) {
+        if (arc == null || !storyLanesWritable() || chapter < 0 || chapter >= arc.chapterCount()) return false;
+        StoryLane lane = StoryLane.forArc(arc);
+        if (getActiveStoryArc(lane) != arc || getStoryChapterProgress(arc.id()) != chapter
+                || isStoryPaused(arc) == paused) return false;
+        setTradeRouteString(storyPauseKey(lane), paused ? arc.id() + ":" + chapter : "");
+        return true;
+    }
+
+    public void clearStoryPause(StoryLane lane) {
+        setTradeRouteString(storyPauseKey(lane), "");
+    }
+
+    private static String storyPauseKey(StoryLane lane) {
+        return lane == StoryLane.CORE ? "story.pause.core" : "story.pause.kingdom";
     }
 
     public void setActiveStoryArc(StoryLane lane, StoryArcType arc) {
         java.util.Objects.requireNonNull(lane);
         if (arc != null && StoryLane.forArc(arc) != lane)
             throw new IllegalArgumentException("Story arc belongs to another lane");
-        if (lane == StoryLane.KINGDOM) kingdomStoryActive = arc != null;
+        if (lane == StoryLane.KINGDOM) kingdomStoryArc = arc;
         else activeStoryArc = arc;
     }
 
     /** Load-only conversion, after reading every map; never invokes quest or reward callbacks. */
     public boolean migrateLegacyStoryLane() {
         boolean changed = false;
-        if (activeStoryArc == StoryArcType.LIVING_KINGDOMS) {
-            activeStoryArc = null;
-            kingdomStoryActive = !hasStoryCompleted(StoryArcType.LIVING_KINGDOMS.id());
+        if (isKingdomStoryActive() && hasStoryCompleted(StoryArcType.LIVING_KINGDOMS.id())) {
+            kingdomStoryArc = null;
             changed = true;
         }
         for (int chapter = 0; chapter < StoryArcType.LIVING_KINGDOMS.chapterCount(); chapter++) {
@@ -1420,9 +1463,11 @@ public final class PlayerQuestData {
         storyCompleted.clear();
         storyChapterProgressState.clear();
         activeStoryArc = null;
-        kingdomStoryActive = false;
+        kingdomStoryArc = null;
         for (int chapter = 0; chapter < StoryArcType.LIVING_KINGDOMS.chapterCount(); chapter++)
             setTradeRouteFlag("kingdoms.story.ready." + chapter, false);
+        tradeRouteFlags.removeIf(key -> key.startsWith("compacts.story."));
+        tradeRouteStringState.keySet().removeIf(key -> key.startsWith("compacts.story."));
         setTradeRouteString("kingdoms.story.offer_notice", "");
         storyCooldownUntil = 0L;
         storyOfferNoticeKey = null;

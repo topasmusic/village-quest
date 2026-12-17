@@ -116,13 +116,47 @@ final class UiTestTourScreens {
         var deals=List.of(new BuildingPayloads.Deal(0,2,0,false),new BuildingPayloads.Deal(0,0,1,true),new BuildingPayloads.Deal(-1,-1,0,false));
         var partner=new BuildingPayloads.Partner(new java.util.UUID(44,45),sample("homestead").getString(),0,deals,"active",true,
                 new BuildingPayloads.Relation("trading","improving",List.of("trade","delivery"),"none","none"));
-        var crisis=new BuildingPayloads.Crisis(new java.util.UUID(46,47),0,sample("village").getString(),sample("homestead").getString(),"open","granary_pantry",2400,1,0,false);
+        boolean wagon = page.equals("qa14_wagon");
+        var crisis = new BuildingPayloads.Crisis(new java.util.UUID(46,47), 0, sample("village").getString(),
+                sample("homestead").getString(), "open", "granary_pantry", 2400, wagon ? 3 : 1, 0,
+                wagon, wagon ? "loyalty" : "supply");
+        var compact = page.equals("qa11_charter") ? new BuildingPayloads.CompactPanel(List.of(),
+                java.util.Arrays.stream(de.quest.kingdom.CrownCompacts.Emblem.values()).map(emblem ->
+                        new BuildingPayloads.CompactButton(new java.util.UUID(0,emblem.ordinal()),Component.translatable(
+                                "screen.village-quest.compacts.emblem."+emblem.name().toLowerCase(java.util.Locale.ROOT)),true,emblem.ordinal()))
+                        .toList(),false,0,1,List.of(),"Oakfield",2) : BuildingPayloads.CompactPanel.EMPTY;
+        if (page.startsWith("qa13_")) compact=qa13Compact(page);
         return new BuildingPayloads.View(new java.util.UUID(36,37),0,true,new net.minecraft.core.BlockPos(0,64,0),role,de.quest.kingdom.BuildingScanner.Range.BASIC,
                 de.quest.kingdom.BuildingScanner.Status.VALID,founding?BuildingPayloads.NONE:new java.util.UUID(38,39),0,founding?BuildingPayloads.NONE:new java.util.UUID(40,41),0,
                 !founding,founding,0,0,false,founding?"":sample("village").getString(),rows,founding?List.of():List.of(new BuildingPayloads.Choice(new java.util.UUID(38,39),sample("village").getString())),"",
                 layout,new BuildingPayloads.Recognition(0,0,List.of("population","voices","trade","freight"),false),
-                new BuildingPayloads.Diplomacy(0,1,List.of(partner),false,crisis),true,founding?BuildingPayloads.Binding.UNREGISTERED:BuildingPayloads.Binding.REGISTERED);
+                new BuildingPayloads.Diplomacy(0,1,List.of(partner),false,crisis),true,
+                founding?BuildingPayloads.Binding.UNREGISTERED:BuildingPayloads.Binding.REGISTERED,Component.empty(),compact);
     }
+    private static BuildingPayloads.CompactPanel qa13Compact(String page) {
+        String key="screen.village-quest.compacts.";
+        Component willow=sample("village"), flint=sample("homestead");
+        if (page.startsWith("qa13_road")) {
+            List<Component> lines=List.of(Component.translatable(key+"road.decision.intro"),
+                    Component.translatable(key+"road.agreement"),Component.translatable(key+"road.return"));
+            var choices=List.of("find_post","share_receipt","close_post","prepare_relief","prepare_defence");
+            return new BuildingPayloads.CompactPanel(lines,choices.stream().map(action ->
+                    new BuildingPayloads.CompactButton(java.util.UUID.randomUUID(),Component.translatable(key+"road."+action),false)).toList());
+        }
+        List<Component> lines=List.of(Component.translatable(key+"sovereign",Component.literal("Mira")),
+                Component.translatable(key+"project.agenda_current",Component.translatable(key+"project.agenda.trade")),
+                Component.translatable(key+"member",willow,Component.translatable(key+"status_active")),
+                Component.translatable(key+"member",flint,Component.translatable(key+"status_active")),
+                Component.translatable(key+"project.pick"));
+        var projects=List.of("road","knowledge","peace").stream().map(kind ->
+                new BuildingPayloads.CompactButton(java.util.UUID.randomUUID(),Component.translatable(key+"project.propose_"+kind,flint),
+                        false,-1,BuildingPayloads.CompactSection.PROJECT)).toList();
+        return new BuildingPayloads.CompactPanel(lines,projects,true,0,1,List.of(
+                Component.translatable(key+"project.road_done",willow,flint),
+                Component.translatable(key+"chronicle_crowned"),Component.translatable(key+"chronicle_founded")),
+                "",-1,willow.getString(),1);
+    }
+
     private static Payloads.EconomySectionData economySection(String id, String icon, String entryIcon, Component title) {
         if(id.equals("prosperity")) {
             var rows=new java.util.ArrayList<Payloads.EconomyEntryData>();

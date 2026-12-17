@@ -1,0 +1,18 @@
+{
+  "textures": {
+    "particle": "minecraft:block/polished_andesite",
+    "stone": "village-quest:block/memory_stone_sockel",
+    "carved": "minecraft:block/chiseled_stone_bricks",
+    "blue": "minecraft:block/blue_terracotta",
+    "gold": "minecraft:block/gold_block",
+    "gem": "village-quest:block/memory_stone"
+  },
+  "elements": [
+    {"from": [1, 0, 1], "to": [15, 3, 15], "faces": {"north": {"texture": "#stone"}, "south": {"texture": "#stone"}, "east": {"texture": "#stone"}, "west": {"texture": "#stone"}, "up": {"texture": "#stone"}, "down": {"texture": "#stone"}}},
+    {"from": [3, 3, 3], "to": [13, 5, 13], "faces": {"north": {"texture": "#carved"}, "south": {"texture": "#carved"}, "east": {"texture": "#carved"}, "west": {"texture": "#carved"}, "up": {"texture": "#carved"}, "down": {"texture": "#carved"}}},
+    {"from": [4, 5, 4], "to": [12, 10, 12], "faces": {"north": {"texture": "#blue"}, "south": {"texture": "#blue"}, "east": {"texture": "#blue"}, "west": {"texture": "#blue"}, "up": {"texture": "#blue"}, "down": {"texture": "#blue"}}},
+    {"from": [3, 10, 3], "to": [13, 11, 13], "faces": {"north": {"texture": "#gold"}, "south": {"texture": "#gold"}, "east": {"texture": "#gold"}, "west": {"texture": "#gold"}, "up": {"texture": "#gold"}, "down": {"texture": "#gold"}}},
+    {"from": [2, 11, 2], "to": [14, 13, 14], "faces": {"north": {"texture": "#stone"}, "south": {"texture": "#stone"}, "east": {"texture": "#stone"}, "west": {"texture": "#stone"}, "up": {"texture": "#stone"}, "down": {"texture": "#stone"}}},
+    {"from": [6, 13, 6], "to": [10, 16, 10], "faces": {"north": {"texture": "#gem"}, "south": {"texture": "#gem"}, "east": {"texture": "#gem"}, "west": {"texture": "#gem"}, "up": {"texture": "#gem"}, "down": {"texture": "#gem"}}}
+  ]
+}

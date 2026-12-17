@@ -1,5 +1,7 @@
 package de.quest.guildtown;
 
+import de.quest.reward.VanillaRewardService;
+
 import net.minecraft.util.Prediction;
 import de.quest.caravan.TradeRouteService;
 import de.quest.content.story.ShadowsTradeRoadEncounterService;
@@ -76,21 +78,31 @@ public final class GuildTownService {
 
     public static int showChronicle(ServerLevel world, ServerPlayer player, int requestedPage) {
         if (world == null || player == null) return 0;
+        var chronicle = chroniclePage(world, player, requestedPage);
+        player.sendSystemMessage(chronicleHeader(chronicle).withStyle(ChatFormatting.GOLD), false);
+        for (var entry : chronicle.entries()) player.sendSystemMessage(entry, false);
+        return chronicle.total() == 0 ? 0 : 1;
+    }
+
+    public static net.minecraft.network.chat.MutableComponent chronicleHeader(de.quest.network.JournalChroniclePayload page) {
+        return Component.translatable("message.village-quest.guild_town.chronicle.header", page.page(), page.pages(), page.total());
+    }
+
+    public static de.quest.network.JournalChroniclePayload chroniclePage(ServerLevel world, ServerPlayer player, int requestedPage) {
+        int size = de.quest.network.JournalChroniclePayload.PAGE_SIZE;
         List<GuildTownProgress.ChronicleEntry> entries = GuildTownProgress.personalChronicle(data(world, player.getUUID()));
-        int pages = Math.max(1, (entries.size() + 11) / 12);
+        int pages = Math.max(1, (entries.size() + size - 1) / size);
         int page = Math.max(1, Math.min(pages, requestedPage));
-        int end = Math.max(0, entries.size() - (page - 1) * 12);
-        int start = Math.max(0, end - 12);
-        player.sendSystemMessage(Component.translatable("message.village-quest.guild_town.chronicle.header",
-                page, pages, entries.size())
-                .withStyle(ChatFormatting.GOLD), false);
+        int end = entries.size() - (page - 1) * size;
+        int start = Math.max(0, end - size);
+        List<Component> lines = new ArrayList<>();
         for (int i = start; i < end; i++) {
             GuildTownProgress.ChronicleEntry entry = entries.get(i);
-            player.sendSystemMessage(Component.translatable("message.village-quest.guild_town.chronicle.line",
+            lines.add(Component.translatable("message.village-quest.guild_town.chronicle.line",
                     entry.sequence(), entry.village().x(), entry.village().z(), chronicleLabel(entry.eventId()))
-                    .withStyle(entry.milestone() ? ChatFormatting.YELLOW : ChatFormatting.GRAY), false);
+                    .withStyle(entry.milestone() ? ChatFormatting.YELLOW : ChatFormatting.GRAY));
         }
-        return entries.isEmpty() ? 0 : 1;
+        return new de.quest.network.JournalChroniclePayload(page, pages, entries.size(), List.copyOf(lines));
     }
 
     public static List<Component> statusLines(ServerLevel world, ServerPlayer player) {
@@ -310,23 +322,16 @@ public final class GuildTownService {
         }
         GuildTownStory active = storyById(GuildTownProgress.activeStoryId(data));
         if (active == null) active = story;
-        int firstTarget = switch (active) {
-            case SHARED_TABLE -> GRANARY_TARGET;
-            case SPARKS_FOR_THE_ROAD -> FORGE_TARGET;
-            case LONG_DRIVE -> PASTURE_ESCORT_SELECTION_TARGET;
-            case LANTERNS_IN_BLOOM -> APIARY_HONEY_TARGET;
-            case INK_BETWEEN_VILLAGES -> ARCHIVE_TRADE_TARGET;
-        };
-        int secondTarget = switch (active) {
-            case SHARED_TABLE -> 1;
-            case SPARKS_FOR_THE_ROAD -> 6;
-            case LONG_DRIVE -> PASTURE_ESCORT_DISTANCE_TARGET;
-            case LANTERNS_IN_BLOOM -> APIARY_LIGHT_TARGET;
-            case INK_BETWEEN_VILLAGES -> ARCHIVE_SUPPLY_TARGET;
-        };
+        int firstTarget = storyFirstTarget(active);
+        int secondTarget = storySecondTarget(active);
         int state = GuildTownProgress.storyState(data, active);
         boolean available = resolution.state() == NoticePostStoryState.AVAILABLE;
-        Delivery delivery = state == GuildTownProgress.READY ? storyDelivery(data, active) : null;
+        int variant = available && resolution.village() != null
+                ? (resolution.village().needsRecovery() ? GuildTownProgress.RECOVERY : GuildTownProgress.PREVENTIVE)
+                : GuildTownProgress.storyVariant(data, active);
+        int choice = GuildTownProgress.storyProgress(data, active, 2);
+        Delivery delivery = active == GuildTownStory.SHARED_TABLE && choice == 0 ? null
+                : storyDelivery(active, variant, choice);
         return new NoticePostUiState(active.title(), storyProgressLine(data, active),
                 available ? "AVAILABLE" : state == GuildTownProgress.READY ? "READY" : state == GuildTownProgress.PAUSED ? "PAUSED" : "ACTIVE",
                 GuildTownProgress.storyProgress(data, active, 1), firstTarget,
@@ -423,6 +428,9 @@ public final class GuildTownService {
         // active_story_village. Never reconstruct it from optional legacy story metadata.
         GuildTownProgress.VillageIdentity chronicleVillage = identity(player.getUUID(), activeStoryVillage);
         Delivery delivery = storyDelivery(data, story);
+        String memoryReceipt = "story_memory_" + story.key();
+        boolean grantMemory = !GuildTownProgress.hasReward(data, memoryReceipt);
+        if (!VanillaRewardService.canQueueQuestGoods(world, player, grantMemory ? 1 : 0, true)) return 0;
         if (!consumeAtomic(player, delivery.item(), delivery.amount())) {
             return missing(player, delivery.item(), delivery.amount());
         }
@@ -431,7 +439,9 @@ public final class GuildTownService {
         }
         if (data.hasMilestoneFlag("reward.new_town_story")) de.quest.reward.VanillaRewardService.firstBonus(world, player, "town_story:" + story.key());
         data.setMilestoneFlag("reward.new_town_story", false);
-        giveStoryMemory(player, data, story);
+        if (grantMemory && VanillaRewardService.queueQuestGoods(world, player, storyMemory(story))) {
+            GuildTownProgress.grantReward(data, memoryReceipt);
+        }
         var socialVillage = new de.quest.village.VillageLifeState.VillageKey(world.dimension().identifier().toString(),
                 chronicleVillage.x(), chronicleVillage.z());
         de.quest.reputation.SocialReputationService.recordNamedBenefit(world.getServer(), player.getUUID(),
@@ -575,6 +585,13 @@ public final class GuildTownService {
         if (!isNearCommissionPair(player, data)) {
             return fail(player, "message.village-quest.guild_town.commission.return_to_pair");
         }
+        int nextTotal = GuildTownProgress.completedCommissionCount(data) + 1;
+        String sealReceipt = "commission_seal_" + commission.key();
+        boolean grantSeal = !GuildTownProgress.hasReward(data, sealReceipt);
+        boolean grantWaymarker = !GuildTownProgress.hasReward(data, "guild_waymarker");
+        boolean grantIllustration = nextTotal >= 3 && !GuildTownProgress.hasReward(data, "atlas_illustration");
+        int stacks = (grantSeal ? 1 : 0) + (grantWaymarker ? 1 : 0) + (grantIllustration ? 1 : 0);
+        if (!VanillaRewardService.canQueueQuestGoods(world, player, stacks, true)) return 0;
         if (!consumeAtomic(player, commission.deliveryItem(), commission.deliveryAmount())) {
             return missing(player, commission.deliveryItem(), commission.deliveryAmount());
         }
@@ -588,8 +605,18 @@ public final class GuildTownService {
                 "commission.completed." + commission.key(), true, world.getGameTime());
         if (second != null) GuildTownProgress.addPersonalChronicle(data, second,
                 "commission.completed." + commission.key(), true, world.getGameTime());
-        giveCommissionSeal(player, data, commission);
-        grantMilestoneRewards(player, data);
+        if (VanillaRewardService.queueQuestGoods(world, player,
+                grantSeal ? commissionSeal(commission) : ItemStack.EMPTY,
+                grantWaymarker ? named(ModItems.GUILD_NOTICE_POST, "item.village-quest.guild_waymarker",
+                        "item.village-quest.guild_waymarker.lore", Component.empty()) : ItemStack.EMPTY,
+                grantIllustration ? named(Items.MAP, "item.village-quest.atlas_illustration",
+                        "item.village-quest.atlas_illustration.lore", Component.empty()) : ItemStack.EMPTY)) {
+            if (grantSeal) GuildTownProgress.grantReward(data, sealReceipt);
+            if (grantWaymarker) GuildTownProgress.grantReward(data, "guild_waymarker");
+            if (grantIllustration) GuildTownProgress.grantReward(data, "atlas_illustration");
+        }
+        if (nextTotal >= 5) GuildTownProgress.grantReward(data, "concordant_title");
+        if (nextTotal >= GuildTownCommission.values().length) GuildTownProgress.grantReward(data, "pairing_mastery");
         QuestState.get(world.getServer()).setDirty();
         if (extraCommissionEligible) de.quest.reward.VanillaRewardService.firstBonus(world, player, "commission:" + commission.key());
         data.setMilestoneFlag("reward.new_commission", false);
@@ -627,21 +654,51 @@ public final class GuildTownService {
         }
         player.sendSystemMessage(Component.translatable("message.village-quest.guild_town.project.contributed",
                 amount, result.project().progress(), result.project().type().target()).withStyle(ChatFormatting.AQUA), false);
+        if (result.completedNow()) {
+            for (var recipient : result.project().participants()) {
+                var online = world.getServer().getPlayerList().getPlayer(recipient);
+                if (online != null) {
+                    var reward = state.reward(recipient,guild.id(),result.projectId());
+                    if (reward != null) deliverProjectReward(world,online,state,reward);
+                }
+            }
+        }
+        refresh(world,player);
         return 1;
     }
 
     public static int claimSharedProject(ServerLevel world, ServerPlayer player) {
         VillageGuildState.GuildSnapshot guild = VillageGuildService.guild(world, player.getUUID());
         GuildTownSharedState state = GuildTownSharedState.get(world.getServer());
-        GuildTownSharedState.ClaimResult claim = state.claimForParticipant(
-                player.getUUID(), guild == null ? null : guild.id());
-        if (claim == null) return fail(player, "message.village-quest.guild_town.project.claim_failed");
-        de.quest.network.GameplayStatsEvent.send(player,"quest","completed","shared_"+claim.type().key());
-        giveNamed(player, vanillaItem("light_blue_banner", Items.SHIELD), "item.village-quest.guild_project_standard",
-                "item.village-quest.guild_project_standard.lore", claim.type().title());
-        player.sendSystemMessage(Component.translatable("message.village-quest.guild_town.project.claimed")
-                .withStyle(ChatFormatting.GREEN), false);
-        return 1;
+        var reward = state.reward(player.getUUID(),guild == null ? null : guild.id(),null);
+        if (reward == null) return fail(player, "message.village-quest.guild_town.project.claim_failed");
+        return deliverProjectReward(world,player,state,reward) ? 1 : 0;
+    }
+
+    private static boolean deliverProjectReward(ServerLevel world, ServerPlayer player, GuildTownSharedState state,
+                                                GuildTownSharedState.RewardEntitlement reward) {
+        if (!de.quest.reward.StoryRewardService.canAct(player)) return false;
+        var quests = QuestState.get(world.getServer());
+        var data = quests.getPlayerData(player.getUUID());
+        String receipt = "guild_project.reward." + reward.projectId();
+        if (de.quest.data.PersonalResetReceipts.has(data,receipt))
+            return de.quest.shrine.OrdinaryDeliveryInventory.persistSavedData(player,QuestState.TYPE,quests)
+                    && state.acknowledge(player.getUUID(),reward);
+        var banner = named(vanillaItem("light_blue_banner", Items.SHIELD), "item.village-quest.guild_project_standard",
+                "item.village-quest.guild_project_standard.lore", reward.type().title());
+        if (!de.quest.reward.VanillaRewardService.queueItems(world,player,List.of(banner))) return false;
+        de.quest.data.PersonalResetReceipts.record(data,receipt);
+        quests.setDirty();
+        // Queue and receipt are in the same world data. Persist them before releasing the entitlement.
+        if (!de.quest.shrine.OrdinaryDeliveryInventory.persistSavedData(player,QuestState.TYPE,quests)) return false;
+        state.acknowledge(player.getUUID(),reward);
+        de.quest.network.GameplayStatsEvent.send(player,"quest","completed","shared_"+reward.type().key());
+        var delivery = de.quest.reward.VanillaRewardService.deliverQuestItems(world,player,1);
+        var rows = de.quest.reward.StoryRewardService.queuedRows(delivery,Component.empty());
+        de.quest.reward.StoryRewardService.present(player,de.quest.reward.StoryRewardService.text("quest_complete",reward.type().title()),
+                List.of(),rows,delivery.stream().anyMatch(row -> row.delivered()>0));
+        refresh(world,player);
+        return true;
     }
 
     public static boolean finaleEligible(ServerLevel world, UUID playerId) {
@@ -655,11 +712,13 @@ public final class GuildTownService {
         if (GuildTownProgress.finaleClaimed(data)) return fail(player, "message.village-quest.guild_town.concord.claimed_already");
         if (!de.quest.reward.VanillaRewardService.prepare(world, player, "concord", "concord", "concord",
                 de.quest.quest.repeatable.RepeatableTargetProfile.NORMAL, () -> claimConcord(world, player))) return 0;
+        if (!VanillaRewardService.canQueueQuestGoods(world, player, 2, true)
+                || !VanillaRewardService.queueQuestGoods(world, player,
+                named(ModItems.GUILD_MILESTONE, "item.village-quest.concord_plaque",
+                        "item.village-quest.concord_plaque.lore", Component.empty()),
+                named(vanillaItem("white_banner", Items.SHIELD), "item.village-quest.guild_standard",
+                        "item.village-quest.guild_standard.lore", Component.empty()))) return 0;
         if (!GuildTownProgress.markFinaleClaimed(data)) return fail(player, "message.village-quest.guild_town.concord.claimed_already");
-        giveNamed(player, ModItems.GUILD_MILESTONE, "item.village-quest.concord_plaque",
-                "item.village-quest.concord_plaque.lore", Component.empty());
-        giveNamed(player, vanillaItem("white_banner", Items.SHIELD), "item.village-quest.guild_standard",
-                "item.village-quest.guild_standard.lore", Component.empty());
         GuildTownProgress.grantReward(data, "concord_title");
         de.quest.reward.VanillaRewardService.complete(world, player, "concord", "concord");
         QuestState.get(world.getServer()).setDirty();
@@ -882,6 +941,67 @@ public final class GuildTownService {
                 && count(player, commission.deliveryItem()) >= commission.deliveryAmount()) deliverCommission(world, player);
     }
 
+    public static List<de.quest.network.JourneyPayload.Node> journey(ServerLevel world, ServerPlayer player,
+            PlayerQuestData data, java.util.Map<String, de.quest.quest.JournalActiveQuest> quests) {
+        var entries = new ArrayList<de.quest.network.JourneyPayload.Node>();
+        var path = de.quest.network.JourneyPayload.Path.GUILD;
+        var village = VillageWelcomeService.isCompleted(data) && world == world.getServer().overworld()
+                ? GuildTownStoryVillageResolver.current(world, player, data) : null;
+        for (var story : GuildTownStory.values()) {
+            String id = "story:local:" + story.key();
+            int activeVillage = GuildTownProgress.activeStoryVillage(data);
+            var active = quests.get("story:local:" + activeVillage + ":" + story.key());
+            var status = journeyStatus(GuildTownProgress.storyState(data, story),
+                    GuildTownProgress.storyCompleted(data, story));
+            var hint = Component.empty();
+            if (status == de.quest.network.JourneyPayload.Status.LOCKED) {
+                if (GuildTownProgress.activeStoryId(data) < 0 && village != null && village.type() == story.villageType()
+                        && isActiveSettlement(world, village.x(), village.z()))
+                    status = de.quest.network.JourneyPayload.Status.AVAILABLE;
+                hint = de.quest.quest.JourneyView.text("town_contact", story.villageType().label());
+            } else if (active != null) {
+                hint = active.entry().shortObjective().copy();
+            }
+            var row = new de.quest.network.JourneyPayload.Node(path, status, story.title(), hint).identified(id);
+            if (status == de.quest.network.JourneyPayload.Status.COMPLETED) row = row.archived(id);
+            else if (active != null) row = row.link(active.entry().id(), -1);
+            entries.add(row);
+        }
+        for (var commission : GuildTownCommission.values()) {
+            String id = "story:commission:" + commission.key();
+            var status = journeyStatus(GuildTownProgress.commissionState(data, commission),
+                    GuildTownProgress.commissionCompleted(data, commission));
+            var active = quests.values().stream().filter(quest -> quest.entry().id().startsWith("story:commission:")
+                    && quest.entry().id().endsWith(":" + commission.key())).findFirst().orElse(null);
+            Component hint = Component.empty();
+            if (status == de.quest.network.JourneyPayload.Status.LOCKED) {
+                if (GuildTownProgress.activeCommission(data) == null && world == world.getServer().overworld()
+                        && GuildTownProgress.storyCompleted(data, GuildTownStory.forVillage(commission.first()))
+                        && GuildTownProgress.storyCompleted(data, GuildTownStory.forVillage(commission.second()))
+                        && findConnectedPair(world, player.getUUID(), commission) != null)
+                    status = de.quest.network.JourneyPayload.Status.AVAILABLE;
+                hint = de.quest.quest.JourneyView.text("commission_contact", commission.first().label(), commission.second().label());
+            } else if (active != null) {
+                hint = active.entry().shortObjective();
+            }
+            var row = new de.quest.network.JourneyPayload.Node(path, status, commission.title(), hint).identified(id);
+            if (status == de.quest.network.JourneyPayload.Status.COMPLETED) row = row.archived(id);
+            else if (active != null) row = row.link(active.entry().id(), -1);
+            entries.add(row);
+        }
+        return List.copyOf(entries);
+    }
+
+    static de.quest.network.JourneyPayload.Status journeyStatus(int state, boolean completed) {
+        if (completed) return de.quest.network.JourneyPayload.Status.COMPLETED;
+        return switch (state) {
+            case GuildTownProgress.ACTIVE -> de.quest.network.JourneyPayload.Status.ACTIVE;
+            case GuildTownProgress.PAUSED -> de.quest.network.JourneyPayload.Status.PAUSED;
+            case GuildTownProgress.READY -> de.quest.network.JourneyPayload.Status.READY;
+            default -> de.quest.network.JourneyPayload.Status.LOCKED;
+        };
+    }
+
     /** Independent presentation identities, with full details retained in the journal. */
     public static List<de.quest.quest.JournalActiveQuest> sharedProjectJournalEntries(ServerLevel world, UUID owner) {
         var entries=new ArrayList<de.quest.quest.JournalActiveQuest>();
@@ -910,8 +1030,12 @@ public final class GuildTownService {
         var story=storyById(GuildTownProgress.activeStoryId(data));
         if(story!=null) {
             var details=new ArrayList<Component>();
-            details.addAll(story.instructionLines());
-            details.add(storyProgressLine(data,story));
+            details.add(story.instructionLines().getFirst());
+            details.add(localObjective(story,1,GuildTownProgress.storyProgress(data,story,1),storyFirstTarget(story)));
+            details.add(localObjective(story,2,GuildTownProgress.storyProgress(data,story,2),storySecondTarget(story)));
+            details.add(Component.translatable(story==GuildTownStory.LONG_DRIVE
+                    ? "screen.village-quest.notice_journey.escort_area" : "screen.village-quest.notice_journey.story_area"));
+            details.add(story.instructionLines().getLast());
             if(story==GuildTownStory.LONG_DRIVE) {
                 int animal=0;
                 for(UUID id:GuildTownProgress.longDriveAnimals(data)) {
@@ -949,21 +1073,33 @@ public final class GuildTownService {
             var delivery=storyDelivery(data,story);
             return Component.translatable("quest.village-quest.tracker.deliver",delivery.amount(),new ItemStack(delivery.item()).getHoverName());
         }
-        int firstTarget=switch(story) {
+        int firstTarget=storyFirstTarget(story);
+        int part=GuildTownProgress.storyProgress(data,story,1)<firstTarget?1:2;
+        if(story==GuildTownStory.SHARED_TABLE && part==2)
+            return Component.translatable("message.village-quest.guild_town.story.shared_table.choose");
+        return localObjective(story,part,GuildTownProgress.storyProgress(data,story,part),
+                part==1?firstTarget:storySecondTarget(story));
+    }
+
+    private static int storyFirstTarget(GuildTownStory story) {
+        return switch(story) {
             case SHARED_TABLE -> GRANARY_TARGET; case SPARKS_FOR_THE_ROAD -> FORGE_TARGET;
             case LONG_DRIVE -> PASTURE_ESCORT_SELECTION_TARGET; case LANTERNS_IN_BLOOM -> APIARY_HONEY_TARGET;
             case INK_BETWEEN_VILLAGES -> ARCHIVE_TRADE_TARGET;
         };
-        int part=GuildTownProgress.storyProgress(data,story,1)<firstTarget?1:2;
-        if(story==GuildTownStory.SHARED_TABLE && part==2)
-            return Component.translatable("message.village-quest.guild_town.story.shared_table.choose");
-        int target=part==1?firstTarget:switch(story) {
+    }
+
+    private static int storySecondTarget(GuildTownStory story) {
+        return switch(story) {
             case SHARED_TABLE -> 1; case SPARKS_FOR_THE_ROAD -> 6;
             case LONG_DRIVE -> PASTURE_ESCORT_DISTANCE_TARGET; case LANTERNS_IN_BLOOM -> APIARY_LIGHT_TARGET;
             case INK_BETWEEN_VILLAGES -> ARCHIVE_SUPPLY_TARGET;
         };
+    }
+
+    private static Component localObjective(GuildTownStory story,int part,int current,int target) {
         return Component.translatable("screen.village-quest.ui_review.objective_row",
-                Component.translatable("quest.village-quest.tracker.local."+story.key()+"."+part),GuildTownProgress.storyProgress(data,story,part),target);
+                Component.translatable("quest.village-quest.tracker.local."+story.key()+"."+part),current,target);
     }
     private static Component shortCommissionObjective(PlayerQuestData data,GuildTownCommission commission) {
         int state=GuildTownProgress.commissionState(data,commission);
@@ -1328,10 +1464,12 @@ public final class GuildTownService {
     }
 
     private static Delivery storyDelivery(PlayerQuestData data, GuildTownStory story) {
-        int variant = GuildTownProgress.storyVariant(data, story);
+        return storyDelivery(story,GuildTownProgress.storyVariant(data,story),GuildTownProgress.storyProgress(data,story,2));
+    }
+
+    private static Delivery storyDelivery(GuildTownStory story,int variant,int choice) {
         return switch (story) {
             case SHARED_TABLE -> {
-                int choice = GuildTownProgress.storyProgress(data, story, 2);
                 yield choice == 1 ? new Delivery(Items.HAY_BLOCK, variant == GuildTownProgress.RECOVERY ? 6 : 4)
                         : new Delivery(Items.BREAD, variant == GuildTownProgress.RECOVERY ? 12 : 8);
             }
@@ -1342,9 +1480,7 @@ public final class GuildTownService {
         };
     }
 
-    private static void giveStoryMemory(ServerPlayer player, PlayerQuestData data, GuildTownStory story) {
-        String reward = "story_memory_" + story.key();
-        if (!GuildTownProgress.grantReward(data, reward)) return;
+    private static ItemStack storyMemory(GuildTownStory story) {
         Item item = switch (story) {
             case SHARED_TABLE -> ModItems.VILLAGE_LEDGER_PLAQUE;
             case SPARKS_FOR_THE_ROAD -> ModItems.FORGE_CHARTER_PLAQUE;
@@ -1352,33 +1488,17 @@ public final class GuildTownService {
             case LANTERNS_IN_BLOOM -> ModItems.APIARY_CHARTER_PLAQUE;
             case INK_BETWEEN_VILLAGES -> ModItems.MARKET_CHARTER_PLAQUE;
         };
-        giveNamed(player, item, "item.village-quest.guild_town.memory." + story.key(),
+        return named(item, "item.village-quest.guild_town.memory." + story.key(),
                 "item.village-quest.guild_town.memory.lore", story.title());
     }
 
-    private static void giveCommissionSeal(ServerPlayer player, PlayerQuestData data, GuildTownCommission commission) {
-        String reward = "commission_seal_" + commission.key();
-        if (!GuildTownProgress.grantReward(data, reward)) return;
+    private static ItemStack commissionSeal(GuildTownCommission commission) {
         String[] patterns = {"flow_banner_pattern", "guster_banner_pattern", "flower_banner_pattern",
                 "globe_banner_pattern", "mojang_banner_pattern", "creeper_banner_pattern",
                 "skull_banner_pattern", "piglin_banner_pattern", "white_banner", "yellow_banner"};
-        giveNamed(player, vanillaItem(patterns[commission.id()], Items.SHIELD),
+        return named(vanillaItem(patterns[commission.id()], Items.SHIELD),
                 "item.village-quest.guild_town.seal." + commission.key(),
                 "item.village-quest.guild_town.seal.lore", commission.title());
-    }
-
-    private static void grantMilestoneRewards(ServerPlayer player, PlayerQuestData data) {
-        int count = GuildTownProgress.completedCommissionCount(data);
-        if (count >= 1 && GuildTownProgress.grantReward(data, "guild_waymarker")) {
-            giveNamed(player, ModItems.GUILD_NOTICE_POST, "item.village-quest.guild_waymarker",
-                    "item.village-quest.guild_waymarker.lore", Component.empty());
-        }
-        if (count >= 3 && GuildTownProgress.grantReward(data, "atlas_illustration")) {
-            giveNamed(player, Items.MAP, "item.village-quest.atlas_illustration",
-                    "item.village-quest.atlas_illustration.lore", Component.empty());
-        }
-        if (count >= 5) GuildTownProgress.grantReward(data, "concordant_title");
-        if (count >= GuildTownCommission.values().length) GuildTownProgress.grantReward(data, "pairing_mastery");
     }
 
     private static boolean isHarvest(ItemStack stack) {
@@ -1434,13 +1554,13 @@ public final class GuildTownService {
         return count;
     }
 
-    private static void giveNamed(ServerPlayer player, Item item, String nameKey, String loreKey, Component argument) {
+    private static ItemStack named(Item item, String nameKey, String loreKey, Component argument) {
         ItemStack stack = new ItemStack(item);
         stack.set(DataComponents.CUSTOM_NAME, Component.translatable(nameKey).withStyle(ChatFormatting.GOLD));
         stack.set(DataComponents.LORE, new ItemLore(List.of(argument.getString().isBlank()
                 ? Component.translatable(loreKey).withStyle(ChatFormatting.DARK_GRAY)
                 : Component.translatable(loreKey, argument).withStyle(ChatFormatting.DARK_GRAY))));
-        give(player, stack);
+        return stack;
     }
 
     private static void give(ServerPlayer player, ItemStack stack) {
@@ -1478,6 +1598,10 @@ public final class GuildTownService {
     }
 
     private static Component chronicleLabel(String eventId) {
+        if (de.quest.kingdom.RegionalMasonsStory.STONE_CHRONICLE.equals(eventId))
+            return Component.translatable("message.village-quest.regional_masons.found_stone");
+        if (de.quest.kingdom.RegionalMasonsStory.SAND_CHRONICLE.equals(eventId))
+            return Component.translatable("message.village-quest.regional_masons.found_sand");
         if("artifact_reserve".equals(eventId) || "artifact_road".equals(eventId))
             return Component.translatable(eventId.equals("artifact_reserve")?"quest.village-quest.story.artifact_journey.chronicle_reserve"
                     :"quest.village-quest.story.artifact_journey.chronicle_road");

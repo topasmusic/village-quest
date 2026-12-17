@@ -94,6 +94,16 @@ final class VillageNetworkCommands {
         return literal("town")
                 .executes(ctx -> showTown(ctx.getSource()))
                 .then(literal("status").executes(ctx -> showTown(ctx.getSource())))
+                .then(literal("delegate")
+                        .then(literal("grant").then(argument("player", GameProfileArgument.gameProfile())
+                                .executes(ctx -> delegate(ctx.getSource(), profile(ctx, "player"), true))))
+                        .then(literal("revoke").then(argument("player", GameProfileArgument.gameProfile())
+                                .executes(ctx -> delegate(ctx.getSource(), profile(ctx, "player"), false)))))
+                .then(literal("place")
+                        .then(literal("receive_at_storehouse").executes(ctx -> place(ctx.getSource(), "STOREHOUSE_RECEPTION")))
+                        .then(literal("receive_at_inn").executes(ctx -> place(ctx.getSource(), "INN_RECEPTION")))
+                        .then(literal("work_bay").executes(ctx -> place(ctx.getSource(), "SIDE_BAY")))
+                        .then(literal("work_through").executes(ctx -> place(ctx.getSource(), "THROUGH"))))
                 .then(literal("chronicle")
                         .executes(ctx -> showChronicle(ctx.getSource(), 1))
                         .then(argument("page", IntegerArgumentType.integer(1))
@@ -146,6 +156,28 @@ final class VillageNetworkCommands {
     private static int showTown(CommandSourceStack source) {
         ServerPlayer player = source.getPlayer();
         return player == null ? 0 : GuildTownService.showStatus(source.getServer().overworld(), player);
+    }
+
+    private static int delegate(CommandSourceStack source, NameAndId target, boolean grant) {
+        var actor = source.getPlayer();
+        if (actor == null) return 0;
+        var result = de.quest.kingdom.KingdomBuildingService.manageDelegate(actor, target.id(), grant);
+        if (result != de.quest.kingdom.LivingKingdomsState.Mutation.APPLIED
+                && result != de.quest.kingdom.LivingKingdomsState.Mutation.UNCHANGED) {
+            source.sendFailure(Component.translatable("message.village-quest.kingdom.delegate.denied"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(grant ? "message.village-quest.kingdom.delegate.granted"
+                : "message.village-quest.kingdom.delegate.revoked", target.name()), false);
+        return 1;
+    }
+
+    private static int place(CommandSourceStack source, String choice) {
+        var actor = source.getPlayer();
+        if (actor == null) return 0;
+        if (!de.quest.kingdom.KingdomBuildingService.configureLivingWorldPlace(actor, choice)) return 0;
+        source.sendSuccess(() -> Component.translatable("message.village-quest.kingdom.place.saved"), false);
+        return 1;
     }
 
     private static int showChronicle(CommandSourceStack source, int page) {

@@ -13,7 +13,7 @@ public final class GameplayStatsMetrics {
         quests("weekly", "harvest_for_village bakehouse_stock smith_week stall_and_pasture market_week night_watch road_warden", true);
         quests("pilgrim", "roadmarks_for_the_compass quench_for_the_hall wool_before_rain tracks_in_the_dark fangs_by_the_hedgerow ash_on_the_pass smoke_over_blackstone stillness_beyond_the_gate", false);
         quests("encounter", "provisions company greetings zombies iron light", false);
-        for (String pair : "failing_harvest:4 silent_forge:4 market_road_troubles:4 restless_pens:4 shadows_on_the_trade_road:6 the_empty_caravan:6 shrines_between_roads:6 night_bells:4 living_kingdoms:5 artifact_journey:5".split(" ")) {
+        for (String pair : "failing_harvest:4 silent_forge:4 market_road_troubles:4 restless_pens:4 shadows_on_the_trade_road:6 the_empty_caravan:6 shrines_between_roads:6 night_bells:4 living_kingdoms:5 artifact_journey:5 crowns_and_compacts:4".split(" ")) {
             String[] arc = pair.split(":");
             for (int chapter = 1; chapter <= Integer.parseInt(arc[1]); chapter++) {
                 ALLOWED.add("story.started." + arc[0] + "_" + chapter);
@@ -21,7 +21,7 @@ public final class GameplayStatsMetrics {
             }
         }
 
-        quests("special", "relic merchant_seal shepherd_flute apiarist_smoker surveyor_compass friend_simon_1 friend_simon_2 friend_simon_3 friend_lutte_1 friend_lutte_2 friend_lutte_3 friend_marius_1 friend_marius_2 friend_marius_3 simon_herbs", false);
+        quests("special", "relic merchant_seal shepherd_flute apiarist_smoker surveyor_compass friend_simon_1 friend_simon_2 friend_simon_3 friend_lutte_1 friend_lutte_2 friend_lutte_3 friend_marius_1 friend_marius_2 friend_marius_3 simon_herbs raphael", false);
         quests("afterstory", "granary forge pasture apiary archive", false);
         quests("town", "shared_table sparks_for_the_road long_drive lanterns_in_bloom ink_between_villages", false);
         quests("commission", "reinforced_ploughs winter_feed pollinated_orchards seed_register horseshoes_and_tack smoker_and_lantern_fittings tool_register flowering_pastures herd_register wax_sealed_road_books", true);
@@ -30,6 +30,13 @@ public final class GameplayStatsMetrics {
         for (String key : "village_ledger apiary_charter forge_charter market_charter pasture_charter watch_bell caravan_yard wayshrine_network".split(" ")) ALLOWED.add("project.unlocked."+key);
         for (String action : "aid town freight friends acceptance turnin".split(" "))
             for (String reason : "anchor stale materials prerequisite cooldown capacity unavailable".split(" ")) ALLOWED.add("reject."+action+"."+reason);
+        ALLOWED.add("reject.turnin.progress");
+        for (String content : new String[]{"daily_wheat_harvest", "bonus_wheat_harvest"}) {
+            for (String step : new String[]{"harvest", "bake", "turnin_progress", "turnin_materials"})
+                ALLOWED.add("funnel." + content + "." + step);
+        }
+        ALLOWED.add("funnel.living_kingdoms_1.target");
+        ALLOWED.add("funnel.living_kingdoms_1.council");
         Set<String> base = Set.copyOf(ALLOWED);
         for (String metric : base) {
             String[] parts=metric.split("\\.",3);

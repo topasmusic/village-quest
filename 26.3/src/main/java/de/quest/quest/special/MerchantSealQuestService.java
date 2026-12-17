@@ -1,7 +1,5 @@
 package de.quest.quest.special;
 
-import net.minecraft.util.Prediction;
-import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import de.quest.data.PlayerQuestData;
 import de.quest.data.QuestState;
@@ -391,8 +389,8 @@ public final class MerchantSealQuestService {
     }
 
     private static void completeQuest(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
-        giveOrDrop(player, GuildArchiveService.issueInitial(world, player, ArchiveItem.MERCHANT_SEAL,
-                new ItemStack(ModItems.MERCHANT_SEAL)));
+        var goods=RelicQuestCompletion.queue(world,player,ArchiveItem.MERCHANT_SEAL,new ItemStack(ModItems.MERCHANT_SEAL),ItemStack.EMPTY);
+        if (goods.isEmpty()) return;
         data.setPendingSpecialOfferKind(null);
         data.setMerchantSealQuestStage(RelicQuestStage.COMPLETED);
         de.quest.network.GameplayStatsEvent.send(player, "quest", "completed", "special_merchant_seal");
@@ -402,31 +400,8 @@ public final class MerchantSealQuestService {
         data.setMerchantSealPilgrimPurchaseProgress(PILGRIM_PURCHASE_TARGET);
         markDirty(world);
 
-        Component divider = Component.literal("------------------------------").withStyle(ChatFormatting.GRAY);
-        MutableComponent body = Component.empty()
-                .append(divider.copy()).append(Component.literal("\n"))
-                .append(Texts.completedTitle(title(), ChatFormatting.GOLD)).append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.merchant.completed.1")).append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.merchant.completed.2")).append(Component.literal("\n"))
-                .append(divider.copy());
-        player.sendSystemMessage(body, false);
-        world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.05f);
+        RelicQuestCompletion.finish(world,player,title(),"merchant",goods.orElseThrow());
         refreshQuestUi(world, player);
-    }
-
-    private static void giveOrDrop(ServerPlayer player, ItemStack stack) {
-        ItemStack remainder = stack.copy();
-        boolean inserted = player.getInventory().add(remainder);
-        if (!inserted || !remainder.isEmpty()) {
-            if (!remainder.isEmpty()) {
-                player.drop(remainder, false, Prediction.SERVER_ONLY);
-            }
-            player.sendSystemMessage(Component.translatable("message.village-quest.daily.inventory_full.prefix").withStyle(ChatFormatting.GRAY)
-                    .append(stack.getDisplayName())
-                    .append(Component.translatable("message.village-quest.daily.inventory_full.suffix").withStyle(ChatFormatting.GRAY)), false);
-        } else {
-            player.inventoryMenu.broadcastChanges();
-        }
     }
 
     private static Component title() {

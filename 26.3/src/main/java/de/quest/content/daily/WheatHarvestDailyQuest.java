@@ -38,7 +38,8 @@ public final class WheatHarvestDailyQuest implements DailyQuestDefinition {
 
     @Override
     public Component offerParagraph2() {
-        return de.quest.quest.QuestRuleText.translate("quest.village-quest.daily.wheat.offer.2").withStyle(ChatFormatting.GRAY);
+        return Component.translatable("quest.village-quest.daily.wheat.offer.2", DailyQuestService.wheatHarvestTarget(),
+                DailyQuestService.breadTarget(), DailyQuestService.wheatTarget()).withStyle(ChatFormatting.GRAY);
     }
 
     @Override
@@ -119,13 +120,16 @@ public final class WheatHarvestDailyQuest implements DailyQuestDefinition {
             return null;
         }
         UUID playerId = player.getUUID();
-        int wheatTarget = DailyQuestService.wheatTarget();
+        int harvested = DailyQuestService.getQuestInt(world, playerId, DailyQuestKeys.WHEAT_PROGRESS);
+        int harvestTarget = DailyQuestService.wheatHarvestTarget();
+        if (harvested < harvestTarget)
+            return Component.translatable("quest.village-quest.daily.wheat.stage.1", harvested, harvestTarget);
+        int baked = DailyQuestService.getQuestInt(world, playerId, DailyQuestKeys.BREAD_PROGRESS);
         int breadTarget = DailyQuestService.breadTarget();
-        if (DailyQuestService.getQuestInt(world, playerId, DailyQuestKeys.WHEAT_PROGRESS) < DailyQuestService.wheatHarvestTarget()
-                || DailyQuestService.getQuestInt(world, playerId, DailyQuestKeys.BREAD_PROGRESS) < breadTarget
-                || hasTurnInItems(player)) {
-            return null;
-        }
+        if (baked < breadTarget)
+            return Component.translatable("quest.village-quest.daily.wheat.stage.2", baked, breadTarget);
+        if (hasTurnInItems(player)) return null;
+        int wheatTarget = DailyQuestService.wheatTarget();
         return Texts.turnInMissing(allRequirements,
                 Items.WHEAT.getDefaultInstance().getDisplayName(),
                 DailyQuestService.countCompletionItem(world, player, Items.WHEAT),
@@ -165,6 +169,8 @@ public final class WheatHarvestDailyQuest implements DailyQuestDefinition {
             int credit = Math.min(delta, DailyQuestService.breadTarget() - current);
             if (credit > 0) {
                 DailyQuestService.addQuestInt(world, playerId, DailyQuestKeys.BREAD_PROGRESS, credit);
+                if (current + credit >= DailyQuestService.breadTarget())
+                    DailyQuestService.recordWheatFunnel(world, player, "bake");
                 DailyQuestService.completeIfEligible(world, player);
                 DailyQuestService.sendCurrentProgressActionbar(world, player);
             }
@@ -187,6 +193,11 @@ public final class WheatHarvestDailyQuest implements DailyQuestDefinition {
         }
         DailyQuestService.setQuestInt(world, playerId, DailyQuestKeys.WHEAT_PROGRESS,
                 Math.min(DailyQuestService.wheatHarvestTarget(), current + amount));
+        if (current + amount >= DailyQuestService.wheatHarvestTarget()) {
+            DailyQuestService.setQuestInt(world, playerId, DailyQuestKeys.LAST_BREAD_CRAFTED,
+                    DailyQuestService.getCraftedStat(player, Items.BREAD) + 1);
+            DailyQuestService.recordWheatFunnel(world, player, "harvest");
+        }
         DailyQuestService.completeIfEligible(world, player);
         DailyQuestService.sendCurrentProgressActionbar(world, player);
     }

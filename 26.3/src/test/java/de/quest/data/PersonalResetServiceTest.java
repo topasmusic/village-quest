@@ -63,6 +63,7 @@ final class PersonalResetServiceTest {
     }
     @Test void nativeServiceCommitsWithOwnerOnlySharedCleanupAndPreservesProjectEntitlements() throws Exception {
         try(var fixture=new Fixture();var disk=mockStatic(PersonalResetSaveBarrier.class);var intro=mockStatic(de.quest.shrine.VillageIntroRequestService.class);
+            var delivery=mockStatic(de.quest.shrine.OrdinaryDeliveryInventory.class);
             var guilds=mockStatic(VillageGuildState.class,CALLS_REAL_METHODS);var shareds=mockStatic(GuildTownSharedState.class,CALLS_REAL_METHODS);
             var networks=mockStatic(LivingVillageNetworkState.class,CALLS_REAL_METHODS);var kingdoms=mockStatic(LivingKingdomsState.class,CALLS_REAL_METHODS);
             var party=mockStatic(QuestPartyService.class);var routes=mockStatic(de.quest.caravan.TradeRouteService.class);
@@ -88,6 +89,11 @@ final class PersonalResetServiceTest {
             intro.when(()->de.quest.shrine.VillageIntroRequestService.recoverBeforeActions(f.storage.player)).thenReturn(true);
             disk.when(()->PersonalResetSaveBarrier.persist(f.storage.player,false)).thenReturn(true);
             disk.when(()->PersonalResetSaveBarrier.persist(f.storage.player,true)).thenReturn(true);
+            delivery.when(()->de.quest.shrine.OrdinaryDeliveryInventory.recover(f.storage.player)).thenReturn(false);
+            assertFalse(PersonalResetService.restart(f.storage.player));
+            assertEquals(1,f.state.getPlayerData(f.actor).progressGeneration());
+            assertTrue(guild.guildFor(f.actor).isPresent());assertFalse(detached.get());
+            delivery.when(()->de.quest.shrine.OrdinaryDeliveryInventory.recover(f.storage.player)).thenReturn(true);
             assertTrue(PersonalResetService.restart(f.storage.player));assertFalse(PersonalResetService.blocksActions(world,f.actor));
             assertEquals(2,f.state.getPlayerData(f.actor).progressGeneration());assertEquals(99,f.state.getPlayerData(f.other).getCurrencyBalance());
             assertTrue(guild.guildFor(f.actor).isEmpty());assertEquals(de.quest.guild.VillageGuildRole.LEADER,guild.guildFor(f.other).orElseThrow().role(f.other));

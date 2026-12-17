@@ -2,7 +2,7 @@
 
 Personal adventures with rare inn guests. See [Markets](kingdom-market.md) for visit conditions.
 
-Simon Windbraid, Lutte Farshore and Marius offer personal optional quests during their ordinary inn visits. Right-click the actual guest to open the shared wood-and-ivy conversation window. Read the story, objectives, live progress and illustrated reward cards, then accept or hand in with the buttons. All Friends windows, including Raphael, keep the same size; long content scrolls above a separate hint and action row. Hover over quest items and rewards to inspect native item details, including potion effects and enchantments. Currency uses Crowns and remaining Silvermarks (1 Crown = 10 Silvermarks); experience is shown separately. Lutte’s two masterpiece tools can both be inspected, but you receive exactly one through the existing choice window. Scroll long content with the mouse wheel, arrow keys or Page Up / Page Down; Escape or See you later closes the window. Replacement charts, new coastal surveys, raid readiness and later herb deliveries appear when available. Fixed rewards are delivered directly; Lutte’s masterpiece keeps the existing tool-choice window. Completed quest series and Raphael show conversation lore. Journal entries show progress and rewards; the quest master does not replace the guest. Progress remains when the guest leaves, when you disconnect, and after a restart. Party members keep independent progress. Raphael remains a visitor without his own quest line. His information window shows a medieval harp and his existing lore about composing new tunes, with no objectives or rewards.
+Simon Windbraid, Lutte Farshore and Marius offer personal optional quests during their ordinary inn visits. Right-click the actual guest to open the shared wood-and-ivy conversation window. Read the story, objectives, live progress and illustrated reward cards, then accept or hand in with the buttons. All Friends windows, including Raphael, keep the same size; long content scrolls above a separate hint and action row. Hover over quest items and rewards to inspect native item details, including potion effects and enchantments. Currency uses Crowns and remaining Silvermarks (1 Crown = 10 Silvermarks); experience is shown separately. Lutte’s two masterpiece tools can both be inspected, but you receive exactly one through the existing choice window. Scroll long content with the mouse wheel, arrow keys or Page Up / Page Down; Escape or See you later closes the window. Replacement charts, new coastal surveys, raid readiness and later herb deliveries appear when available. Fixed rewards are delivered directly; Lutte’s masterpiece keeps the existing tool-choice window. Completed quest series and Raphael show conversation lore. Journal entries show progress and rewards; the quest master does not replace the guest. Progress remains when the guest leaves, when you disconnect, and after a restart. Party members keep independent progress. Raphael also offers The Lost Melody while visiting an inn. Start it by speaking to him about his unfinished tune.
 
 ## Simon
 
@@ -58,3 +58,56 @@ Related players learn the village name and X/Z without the visitor identity thro
 White or native vanilla colors remain on ordinary rewards, enchanted books and potions. Green names mark smaller special quest rewards (Wayfarer’s Token, Village Watch Seal and Weather Tonic); gold remains reserved for major story artifacts. Color does not indicate ownership. The Watch Seal retains its personal owner restriction.
 
 Right-click the reusable Wayfarer’s Token for 30 seconds of Speed II. It recharges for five minutes of advancing server game time; attempting to use it early shows the remaining minutes and seconds in chat. All tokens share the user’s saved cooldown, including after relogging or switching feathers. The token can be given or lent to another player, who uses their own cooldown without needing Simon’s quest. Existing Simon reward feathers upgrade automatically in player inventories or on use; ordinary renamed feathers do not. Simon’s Weather Tonics and ordinary Swiftness II potions can also be given to other players. Weather Tonics still share the world’s active weather effect.
+
+## Raphael and The Lost Melody in the 2.7 test build
+
+When Raphael visits an inn, speak to him to get his notebook. In
+**Journal → Quests**, open it from **The Lost Melody**. Look at a village
+bell or an active Council Seat, look at flowing water, and stand in a
+low stone room. Choose **Listen here** at each place. Replay the sounds
+as you find them or read the descriptions in the notebook. With all
+three collected, arrange rhythm, melody and echo in that order. Replay
+the combination from the notebook and finish with Raphael if he is
+nearby. If he has left, finish in the notebook.
+
+The reward plays **Topas Music - A Wanderer's Tale** in a vanilla jukebox.
+Copyright © 2026 Topas Music (Raphael Topas). All rights reserved.
+[topasmusic.com](https://topasmusic.com)
+
+The notebook plays its three short motifs with Minecraft's note block instruments.
+
+If you lose the record, request a replacement in the notebook after the
+five-minute wait. The retired copy will no longer play.
+
+## Odran and the innkeeper’s quest choices
+
+Right-click the innkeeper. When several quest options are available, choose
+one in the quest window. A single option appears in the conversation.
+Bring a Magic Shard to ask about Odran. Hold it in your main hand and
+look for two small blue sparks that occasionally point in his direction.
+Speak to Odran and use the shard on the marked
+stone. The sign stays visible for 20 seconds. Speak to Odran again and
+choose **Show the mark again** to take another look. If he has moved on
+after you reload your world, ask the innkeeper to find him again.
+# Ein bekanntes Gesicht am Markttag
+
+Ein naher Wirt kann die Ankunft und Herkunft eines angereisten Händlers am
+gültigen Marktstand erwähnen. Der Lagerist kann später unabhängig auf eine
+Ware aufmerksam machen, die dort noch zum Verkauf steht. Jeder nahe Zuhörer
+kann beide Bemerkungen hören. Persönliche Gespräche haben Vorrang.
+
+Schleiche beim Ansprechen des Händlers, um nach seiner Heimat und den heutigen
+Waren zu fragen. Auch der Link in seiner Begrüßung führt zu dieser Nachfrage.
+Sie funktioniert nur beim weiterhin anwesenden Händler am gültigen Stand.
+Die gewöhnliche Interaktion öffnet weiterhin den Markt für Kauf und Verkauf.
+Ein späterer Wirtbericht kann einen tatsächlich beobachteten, inzwischen
+beendeten Besuch erwähnen. Daraus folgt keine behauptete Lieferung oder Zahlung.
+# Market conversations — 2.7 development
+
+At a visiting trader's assigned stand, a nearby innkeeper can mention where
+the trader came from. A nearby storekeeper can separately point out an item
+still on sale. Sneak and speak to the trader to ask about
+their home and current stock; ordinary interaction opens the normal market.
+The trader recognises a previous personal conversation. A resident may later
+mention a witnessed visit as past history. An unloaded trader is not treated
+as having departed. Private conversations take precedence over these remarks.

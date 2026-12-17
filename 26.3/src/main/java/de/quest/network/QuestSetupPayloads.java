@@ -29,6 +29,7 @@ public final class QuestSetupPayloads {
     }
     public record View(UUID session, boolean firstRun, boolean editable, WorldQuestSettings settings,
                        boolean tracker, boolean minimap, int status) implements CustomPacketPayload {
+        public static final int SAVED = 4;
         public static final Type<View> ID = id("setup_view");
         public static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.of((buf, value) -> {
             buf.writeUUID(value.session); buf.writeBoolean(value.firstRun); buf.writeBoolean(value.editable);

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "village-quest:block/kingdom_chronicle",
+      "y": 180
+    },
+    "facing=south": {
+      "model": "village-quest:block/kingdom_chronicle"
+    },
+    "facing=west": {
+      "model": "village-quest:block/kingdom_chronicle",
+      "y": 90
+    },
+    "facing=east": {
+      "model": "village-quest:block/kingdom_chronicle",
+      "y": 270
+    }
+  }
+}

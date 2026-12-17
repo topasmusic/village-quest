@@ -110,6 +110,19 @@ public final class PlayerRewardState {
         if (!writable || items == null || items.size() > MAX_PENDING) throw new IllegalStateException("Reward queue unavailable");
         root.put("pending", items.copy());
     }
+    CompoundTag delivery() { return root.getCompoundOrEmpty("delivery").copy(); }
+    String lastDelivery() { return root.getStringOr("lastDelivery", ""); }
+    void startDelivery(java.util.UUID id, int entries) {
+        var attempt = new CompoundTag();
+        attempt.putString("id", id.toString());
+        attempt.putInt("entries", entries);
+        root.put("delivery", attempt);
+    }
+    void finishDelivery(String id, ListTag remaining) {
+        pending(remaining);
+        root.remove("delivery");
+        root.putString("lastDelivery", id);
+    }
     public CompoundTag toNbt() { return root.copy(); }
     /** Unfinished quest offers may be abandoned; earned choices and pending item deliveries must be collected first. */
     public CompoundTag personalRestart() {
@@ -117,6 +130,7 @@ public final class PlayerRewardState {
         if (!pending().isEmpty() || !earned().isEmpty()) throw new IllegalStateException("Collect earned rewards before restarting");
         var tag = fresh();
         tag.put("first", root.getCompoundOrEmpty("first").copy());
+        if (!lastDelivery().isEmpty()) tag.putString("lastDelivery", lastDelivery());
         return tag;
     }
     public static PlayerRewardState fromNbt(CompoundTag tag) {
@@ -130,6 +144,12 @@ public final class PlayerRewardState {
             if (!(tag.getCompoundOrEmpty("slots").get(slot) instanceof CompoundTag snapshot)
                     || (snapshot.contains("version") && snapshot.getIntOr("version",-1) != 1) || !validChoices(snapshot)) { state.writable = false; break; }
         }
+        if (state.writable && tag.contains("delivery")) {
+            int entries = state.delivery().getIntOr("entries", -1);
+            state.writable = deliveryId(state.delivery().getStringOr("id", "")) && entries > 0
+                    && entries <= state.pending().size();
+        }
+        if (state.writable && tag.contains("lastDelivery")) state.writable = deliveryId(state.lastDelivery());
         if (state.writable && tag.contains("earned")) {
             if (!(tag.get("earned") instanceof ListTag earned) || earned.size() > 32) state.writable = false;
             else for (var entry : earned) {
@@ -138,5 +158,13 @@ public final class PlayerRewardState {
             }
         }
         return state;
+    }
+
+    private static boolean deliveryId(String id) {
+        try {
+            return java.util.UUID.fromString(id).toString().equals(id);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 }

@@ -10,6 +10,7 @@ from pathlib import Path
 DAY = 86400
 REPORT_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 ALLOWED = frozenset(json.loads(Path(__file__).with_name("metrics.json").read_text(encoding="utf-8")))
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-unreleased\.[0-9]+)?(?:\+testing)?"
 
 
 def matches(pattern, value):
@@ -21,7 +22,7 @@ def validate(report, today):
         raise ValueError("Unexpected report fields")
     if (not matches(REPORT_ID, report["id"])
             or type(report["day"]) is not int or not today - 6 <= report["day"] <= today
-            or not matches(r"[0-9]+\.[0-9]+\.[0-9]+(?:-unreleased\.[0-9]+)?", report["version"])
+            or not matches(VERSION, report["version"])
             or report["mode"] not in ("single", "multi")):
         raise ValueError("Invalid report metadata")
     counts = report["counts"]
@@ -120,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/feedback":
                 today=int(time.time()//DAY)
                 if not isinstance(data,dict) or set(data)!={"id","day","line","version","target","message"}: raise ValueError("fields")
-                if not matches(REPORT_ID,data["id"]) or type(data["day"]) is not int or not today-1<=data["day"]<=today or data["line"] not in ("1.21.11","26.2","26.3") or not matches(r"2\.6\.[56](?:-unreleased\.[0-9]+)?",data["version"]) or data["target"] not in "general daily weekly story special town commission freight shared afterstory".split(): raise ValueError("metadata")
+                if not matches(REPORT_ID,data["id"]) or type(data["day"]) is not int or not today-1<=data["day"]<=today or data["line"] not in ("1.21.11","26.2","26.3") or not matches(VERSION,data["version"]) or data["target"] not in "general daily weekly story special town commission freight shared afterstory".split(): raise ValueError("metadata")
                 text=data["message"]
                 if not isinstance(text,str) or not text.strip() or len(text.encode("utf-16-le"))//2>500 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]",text): raise ValueError("text")
                 with closing(sqlite3.connect(self.server.store.path)) as db,db:

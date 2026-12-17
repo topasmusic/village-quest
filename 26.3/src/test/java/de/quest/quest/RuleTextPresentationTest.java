@@ -16,7 +16,7 @@ final class RuleTextPresentationTest {
     }
     @Test void explicitRulesKeepOriginalArgumentsAndAreNotDuplicatedOnRepeatedPresentation() {
         var amount=7;
-        String key="quest.village-quest.daily.wheat.offer.2";
+        String key="quest.village-quest.daily.river.offer.2";
         var original=Component.translatable(key,amount);
         var extended=QuestRuleText.extend(original);
         assertEquals(amount,((TranslatableContents)extended.getContents()).getArgs()[0]);

@@ -30,6 +30,10 @@ public final class ModCreativeTabs {
                             for (Entry entry : Entry.values()) {
                                 output.accept(entry.item());
                             }
+                            for (var reward : de.quest.reward.StoryReward.values()) {
+                                var item = ModItems.storyReward(reward);
+                                if (item != null) output.accept(item);
+                            }
                         })
                         .build());
 
@@ -53,6 +57,7 @@ public final class ModCreativeTabs {
         STARREACH_RING(() -> ModItems.STARREACH_RING),
         MERCHANT_SEAL(() -> ModItems.MERCHANT_SEAL),
         SHEPHERD_FLUTE(() -> ModItems.SHEPHERD_FLUTE),
+        RAPHAEL_MUSIC_DISC(() -> ModItems.RAPHAEL_MUSIC_DISC),
         APIARISTS_SMOKER(() -> ModItems.APIARISTS_SMOKER),
         ROADWARDEN_HORN(() -> ModItems.ROADWARDEN_HORN),
         VILLAGE_CHECK(() -> ModItems.VILLAGE_CHECK),

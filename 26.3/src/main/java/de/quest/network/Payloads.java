@@ -23,6 +23,9 @@ public final class Payloads {
         }
         PayloadTypeRegistry.clientboundPlay().register(ExactVersionPayload.ID,ExactVersionPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ExactVersionPayload.ID,ExactVersionPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(UiNavigationPayload.Open.ID, UiNavigationPayload.Open.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(UiNavigationPayload.Reply.ID, UiNavigationPayload.Reply.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(JournalChroniclePayload.ID, JournalChroniclePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(QuestSetupPayloads.View.ID, QuestSetupPayloads.View.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(QuestSetupPayloads.Open.ID, QuestSetupPayloads.Open.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(QuestSetupPayloads.Save.ID, QuestSetupPayloads.Save.CODEC);
@@ -31,15 +34,48 @@ public final class Payloads {
         PayloadTypeRegistry.clientboundPlay().register(BuildingPayloads.View.ID, BuildingPayloads.View.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(VillageCheckPayload.ID,VillageCheckPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(MarketPayloads.View.ID, MarketPayloads.View.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(CaravanTradePayload.ID, CaravanTradePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CaravanTradePayload.Buy.ID, CaravanTradePayload.Buy.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(NpcSpeechPayload.ID,NpcSpeechPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FerryReadingPayload.ID, FerryReadingPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FerryReadingPayload.Hint.ID, FerryReadingPayload.Hint.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(RuneSightPayload.ID, RuneSightPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(StoryRewardOverviewPayload.ID, StoryRewardOverviewPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PhaseBNotebookPayload.ID, PhaseBNotebookPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Site.ID, HallPayload.Site.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Projects.ID, HallPayload.Projects.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Collection.ID, HallPayload.Collection.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Construction.ID, HallPayload.Construction.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Restoration.ID, HallPayload.Restoration.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.RepairStatus.ID, HallPayload.RepairStatus.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Planner.ID, HallPayload.Planner.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(HallPayload.ExpansionAction.ID, HallPayload.ExpansionAction.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(HallPayload.RepairAction.ID, HallPayload.RepairAction.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Preview.ID, HallPayload.Preview.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(HallPayload.PlacementAction.ID, HallPayload.PlacementAction.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.Figures.ID, HallPayload.Figures.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(HallPayload.MemoryStones.ID, HallPayload.MemoryStones.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(PhaseBNotebookPayload.Action.ID, PhaseBNotebookPayload.Action.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(RuneSightPayload.Lesson.ID, RuneSightPayload.Lesson.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(OdranDialogPayload.ID, OdranDialogPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(OdranDialogPayload.Action.ID, OdranDialogPayload.Action.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(InnQuestChoicesPayload.ID, InnQuestChoicesPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(InnQuestChoicesPayload.Select.ID, InnQuestChoicesPayload.Select.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(RuneSightPayload.Journal.ID, RuneSightPayload.Journal.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(RuneSightPayload.Answer.ID, RuneSightPayload.Answer.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FriendsQuestPayloads.View.ID,FriendsQuestPayloads.View.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(EncounterQuestPayloads.View.ID,EncounterQuestPayloads.View.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(EncounterQuestPayloads.Action.ID,EncounterQuestPayloads.Action.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(FriendsQuestPayloads.Action.ID,FriendsQuestPayloads.Action.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(MarketPayloads.Action.ID, MarketPayloads.Action.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(BuildingPayloads.Action.ID, BuildingPayloads.Action.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(BuildingPayloads.CompactAction.ID, BuildingPayloads.CompactAction.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(BuildingPayloads.CompactResult.ID, BuildingPayloads.CompactResult.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RewardPayloads.Action.ID, RewardPayloads.Action.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(JournalPayload.ID, JournalPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(JourneyPayload.ID, JourneyPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(JournalArchivePayload.ID, JournalArchivePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ActiveQuestOverflowPayload.ID, ActiveQuestOverflowPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(AdminJournalPayload.ID, AdminJournalPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(QuestTrackerPayload.ID, QuestTrackerPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(QuestTrackerPositionPayload.ID, QuestTrackerPositionPayload.CODEC);
@@ -62,6 +98,8 @@ public final class Payloads {
         PayloadTypeRegistry.serverboundPlay().register(GameplayStatsEvent.ID, GameplayStatsEvent.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(QuestFeedbackPayload.ID, QuestFeedbackPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(JournalActionPayload.ID, JournalActionPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(AbandonQuestPayload.ID, AbandonQuestPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(StoryPausePayload.ID, StoryPausePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PilgrimTradeActionPayload.ID, PilgrimTradeActionPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PilgrimTradeSessionPayload.ID, PilgrimTradeSessionPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(EconomyActionPayload.ID, EconomyActionPayload.CODEC);
@@ -97,25 +135,23 @@ public final class Payloads {
 
     public record ClientPreferencesPayload(
             boolean questTrackerEnabledByDefault,
-            boolean questAvailableChatNotifications,
-            boolean caravanEventNotifications,
+            int chatNoticeMask,
             boolean questProgressSounds,
             float questProgressSoundVolume
     ) implements CustomPacketPayload {
         public static final CustomPacketPayload.Type<ClientPreferencesPayload> ID =
-                new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "client_preferences"));
+                new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "client_preferences_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ClientPreferencesPayload> CODEC =
                 StreamCodec.of(ClientPreferencesPayload::write, ClientPreferencesPayload::read);
 
         private static ClientPreferencesPayload read(RegistryFriendlyByteBuf buf) {
             return new ClientPreferencesPayload(
-                    buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readFloat());
+                    buf.readBoolean(), buf.readUnsignedByte(), buf.readBoolean(), buf.readFloat());
         }
 
         private static void write(RegistryFriendlyByteBuf buf, ClientPreferencesPayload payload) {
             buf.writeBoolean(payload.questTrackerEnabledByDefault());
-            buf.writeBoolean(payload.questAvailableChatNotifications());
-            buf.writeBoolean(payload.caravanEventNotifications());
+            buf.writeByte(payload.chatNoticeMask() & de.quest.config.ChatNotice.ALL);
             buf.writeBoolean(payload.questProgressSounds());
             buf.writeFloat(payload.questProgressSoundVolume());
         }
@@ -205,7 +241,9 @@ public final class Payloads {
             NetworkSummaryData networkSummary,
             List<NetworkVillageData> networkVillages,
             List<Component> networkGuildLines,
-            List<de.quest.quest.JournalActiveQuest> activeQuests
+            List<de.quest.quest.JournalActiveQuest> activeQuests,
+            List<JournalRealm> realms,
+            JournalDistinction distinction
     ) implements CustomPacketPayload {
 
         public JournalPayload(int action,
@@ -253,12 +291,18 @@ public final class Payloads {
             NetworkSummaryData networkSummary,
             List<NetworkVillageData> networkVillages,
             List<Component> networkGuildLines) {
-            this(action, total, discovered, completed, active, currencyBalance, farmingReputation, craftingReputation, animalReputation, tradeReputation, monsterReputation, hasStarreachRing, hasMerchantSeal, hasShepherdFlute, hasApiaristSmoker, hasSurveyorCompass, hasCaravanLedger, dailyActive, dailyTitle, dailyProgress, weeklyActive, weeklyTitle, weeklyProgress, storyActive, storyTitle, storyProgress, pilgrimActive, pilgrimTitle, pilgrimProgress, specialActive, specialTitle, specialProgress, hasVillageLedgerProject, hasApiaryCharterProject, hasForgeCharterProject, hasMarketCharterProject, hasPastureCharterProject, hasWatchBellProject, hasCaravanYardProject, hasWayshrineNetworkProject, guildPathNodes, networkNextAction, networkSummary, networkVillages, networkGuildLines, List.of());
+            this(action, total, discovered, completed, active, currencyBalance, farmingReputation, craftingReputation, animalReputation, tradeReputation, monsterReputation, hasStarreachRing, hasMerchantSeal, hasShepherdFlute, hasApiaristSmoker, hasSurveyorCompass, hasCaravanLedger, dailyActive, dailyTitle, dailyProgress, weeklyActive, weeklyTitle, weeklyProgress, storyActive, storyTitle, storyProgress, pilgrimActive, pilgrimTitle, pilgrimProgress, specialActive, specialTitle, specialProgress, hasVillageLedgerProject, hasApiaryCharterProject, hasForgeCharterProject, hasMarketCharterProject, hasPastureCharterProject, hasWatchBellProject, hasCaravanYardProject, hasWayshrineNetworkProject, guildPathNodes, networkNextAction, networkSummary, networkVillages, networkGuildLines, List.of(), List.of(), JournalDistinction.LOCKED);
         }
-        public JournalPayload { activeQuests=de.quest.quest.JournalActiveQuest.checked(activeQuests); }
+        public JournalPayload {
+            activeQuests = de.quest.quest.JournalActiveQuest.checked(activeQuests);
+            realms = List.copyOf(realms);
+            if (realms.size() > 8) throw new IllegalArgumentException("Too many journal kingdoms");
+            java.util.Objects.requireNonNull(distinction);
+        }
         public static final int ACTION_OPEN = 0;
         public static final int ACTION_UPDATE = 1;
         public static final int ACTION_CLOSE = 2;
+        public static final int ACTION_OPEN_QUESTS = 3;
 
         public static final CustomPacketPayload.Type<JournalPayload> ID = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "journal_overhaul_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf, JournalPayload> CODEC = StreamCodec.of(JournalPayload::write, JournalPayload::read);
@@ -367,7 +411,9 @@ public final class Payloads {
                     networkSummary,
                     List.copyOf(networkVillages),
                     List.copyOf(networkGuildLines),
-                    de.quest.quest.JournalActiveQuest.readList(buf)
+                    de.quest.quest.JournalActiveQuest.readList(buf),
+                    JournalRealm.readList(buf),
+                    buf.readEnum(JournalDistinction.class)
             );
         }
 
@@ -437,11 +483,57 @@ public final class Payloads {
                 ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, networkGuildLines.get(i));
             }
             de.quest.quest.JournalActiveQuest.writeList(buf,payload.activeQuests());
+            buf.writeVarInt(payload.realms().size());
+            for (var realm : payload.realms()) realm.write(buf);
+            buf.writeEnum(payload.distinction());
         }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
             return ID;
+        }
+    }
+
+    public enum JournalDistinction { LOCKED, HIDDEN, VISIBLE }
+
+    public record JournalRealm(java.util.UUID id, Component name, List<Component> overview, List<Component> chronicle) {
+        public JournalRealm {
+            java.util.Objects.requireNonNull(id);
+            java.util.Objects.requireNonNull(name);
+            overview = List.copyOf(overview);
+            chronicle = List.copyOf(chronicle);
+            if (overview.size() > 24 || chronicle.size() > 64) throw new IllegalArgumentException("Too many kingdom details");
+        }
+
+        private static List<JournalRealm> readList(RegistryFriendlyByteBuf buf) {
+            int count = buf.readVarInt();
+            if (count < 0 || count > 8) throw new IllegalArgumentException("Too many journal kingdoms");
+            var realms = new ArrayList<JournalRealm>(count);
+            for (int i = 0; i < count; i++) {
+                realms.add(new JournalRealm(buf.readUUID(), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
+                        readLines(buf, 24), readLines(buf, 64)));
+            }
+            return List.copyOf(realms);
+        }
+
+        private static List<Component> readLines(RegistryFriendlyByteBuf buf, int max) {
+            int count = buf.readVarInt();
+            if (count < 0 || count > max) throw new IllegalArgumentException("Too many kingdom details");
+            var lines = new ArrayList<Component>(count);
+            for (int i = 0; i < count; i++) lines.add(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf));
+            return lines;
+        }
+
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(id);
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, name);
+            writeLines(buf, overview);
+            writeLines(buf, chronicle);
+        }
+
+        private static void writeLines(RegistryFriendlyByteBuf buf, List<Component> lines) {
+            buf.writeVarInt(lines.size());
+            for (var line : lines) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, line);
         }
     }
 
@@ -543,9 +635,31 @@ public final class Payloads {
         }
     }
 
+    public record AbandonQuestPayload(String quest, java.util.UUID token) implements CustomPacketPayload {
+        public static final Type<AbandonQuestPayload> ID =
+                new Type<>(Identifier.parse("village-quest:journal_abandon"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AbandonQuestPayload> CODEC = StreamCodec.of(
+                (out, payload) -> { out.writeUtf(payload.quest(), 160); out.writeUUID(payload.token()); },
+                in -> new AbandonQuestPayload(in.readUtf(160), in.readUUID()));
+
+        @Override public Type<AbandonQuestPayload> type() { return ID; }
+    }
+
     public record JournalActionPayload(int action) implements CustomPacketPayload {
+        public static final int ACTION_ABANDON_SPECIALIST = 80;
         public static final int ACTION_CANCEL_DAILY = 0;
         public static final int ACTION_CANCEL_WEEKLY = 1;
+        public static final int ACTION_RAPHAEL_NOTEBOOK = 3;
+        public static final int ACTION_SHOW_COMPACT_TITLE = 4;
+        public static final int ACTION_HIDE_COMPACT_TITLE = 5;
+        public static final int ACTION_FERRY_JOURNAL = 6;
+        public static final int ACTION_STORY_REWARDS = 7;
+        public static final int ACTION_DISCOVERIES = 8;
+        public static final int ACTION_HALL = 9;
+        public static final int ACTION_EXPEDITION_FIRST = 10;
+        public static boolean isExpeditionAction(int action) {
+            return action>=ACTION_EXPEDITION_FIRST && action<ACTION_EXPEDITION_FIRST+4;
+        }
 
         public static final CustomPacketPayload.Type<JournalActionPayload> ID =
                 new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "journal_action_overhaul_v1"));
@@ -1307,6 +1421,42 @@ public final class Payloads {
         }
     }
 
+    public record TradeRouteEndpointData(int x, Integer y, int z) {
+        private static TradeRouteEndpointData read(RegistryFriendlyByteBuf buf) {
+            int x = buf.readInt();
+            int z = buf.readInt();
+            Integer y = buf.readBoolean() ? buf.readInt() : null;
+            return new TradeRouteEndpointData(x, y, z);
+        }
+
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeInt(x);
+            buf.writeInt(z);
+            buf.writeBoolean(y != null);
+            if (y != null) buf.writeInt(y);
+        }
+    }
+
+    public enum SurveyNext { TRAVEL, MARK, INSTALL, CHECKING }
+
+    public record TradeRouteSurveyEndpoints(TradeRouteEndpointData home, TradeRouteEndpointData destination,
+                                            boolean checking, SurveyNext next) {
+        public TradeRouteSurveyEndpoints(TradeRouteEndpointData home,TradeRouteEndpointData destination,boolean checking) {
+            this(home,destination,checking,checking?SurveyNext.CHECKING:SurveyNext.TRAVEL);
+        }
+        private static TradeRouteSurveyEndpoints read(RegistryFriendlyByteBuf buf) {
+            return new TradeRouteSurveyEndpoints(TradeRouteEndpointData.read(buf), TradeRouteEndpointData.read(buf),
+                    buf.readBoolean(),buf.readEnum(SurveyNext.class));
+        }
+
+        private void write(RegistryFriendlyByteBuf buf) {
+            home.write(buf);
+            destination.write(buf);
+            buf.writeBoolean(checking);
+            buf.writeEnum(next);
+        }
+    }
+
     public record TradeRouteLineData(
             int routeIndex,
             int liveryIndex,
@@ -1336,8 +1486,23 @@ public final class Payloads {
             long estimatedBlocks,
             long estimatedMinutes,
             int expectedLegs,
-            boolean unusuallyLong
+            boolean unusuallyLong,
+            TradeRouteSurveyEndpoints surveyEndpoints
     ) {
+        public TradeRouteLineData(int routeIndex, int liveryIndex, Component name, int status,
+                                  Component statusLabel, Component availabilityLabel, int roadQuality, int progress,
+                                  boolean returning, boolean paused, boolean settlementSuspended, boolean surveying,
+                                  Component eventLabel, Component eventHelp, long lifetimeEarnings,
+                                  Component specializationLabel, Component incidentApproachLabel, Component upgradeSummary,
+                                  String masterName, String traderName, String guardName, String courierName,
+                                  List<TradeRoutePointData> waypoints, long straightBlocks, long surveyedBlocks,
+                                  long estimatedBlocks, long estimatedMinutes, int expectedLegs, boolean unusuallyLong) {
+            this(routeIndex, liveryIndex, name, status, statusLabel, availabilityLabel, roadQuality, progress, returning,
+                    paused, settlementSuspended, surveying, eventLabel, eventHelp, lifetimeEarnings, specializationLabel,
+                    incidentApproachLabel, upgradeSummary, masterName, traderName, guardName, courierName, waypoints,
+                    straightBlocks, surveyedBlocks, estimatedBlocks, estimatedMinutes, expectedLegs, unusuallyLong, null);
+        }
+
         private static TradeRouteLineData read(RegistryFriendlyByteBuf buf) {
             int routeIndex = buf.readVarInt();
             int liveryIndex = buf.readVarInt();
@@ -1372,13 +1537,14 @@ public final class Payloads {
             long estimatedMinutes = buf.readVarLong();
             int expectedLegs = buf.readVarInt();
             boolean unusuallyLong = buf.readBoolean();
+            TradeRouteSurveyEndpoints endpoints = buf.readBoolean() ? TradeRouteSurveyEndpoints.read(buf) : null;
             return new TradeRouteLineData(routeIndex, liveryIndex, name, status, statusLabel, availabilityLabel,
                     roadQuality, progress,
                     returning, paused, settlementSuspended, surveying, eventLabel, eventHelp, lifetimeEarnings,
                     specializationLabel, incidentApproachLabel, upgradeSummary,
                     masterName, traderName, guardName, courierName, List.copyOf(waypoints),
                     straightBlocks, surveyedBlocks, estimatedBlocks, estimatedMinutes,
-                    expectedLegs, unusuallyLong);
+                    expectedLegs, unusuallyLong, endpoints);
         }
 
         private static void write(RegistryFriendlyByteBuf buf, TradeRouteLineData route) {
@@ -1414,6 +1580,8 @@ public final class Payloads {
             buf.writeVarLong(route.estimatedMinutes());
             buf.writeVarInt(route.expectedLegs());
             buf.writeBoolean(route.unusuallyLong());
+            buf.writeBoolean(route.surveyEndpoints() != null);
+            if (route.surveyEndpoints() != null) route.surveyEndpoints().write(buf);
         }
     }
 
@@ -1445,12 +1613,20 @@ public final class Payloads {
     public record TradeRouteBondData(int index, int worldX, int worldZ, Component type,
                                      Component level, Component request, int completions,
                                      Component condition, Component need, int support, int energyProgress,
-                                     int lifeStatus, boolean connected, Component identityOrigin, List<Component> details) {
+                                     int lifeStatus, boolean connected, Component identityOrigin, List<Component> details, int emblem) {
         public TradeRouteBondData(int index,int worldX,int worldZ,Component type,Component level,Component request,int completions,
                                   Component condition,Component need,int support,int energyProgress,int lifeStatus,boolean connected,Component identityOrigin) {
-            this(index,worldX,worldZ,type,level,request,completions,condition,need,support,energyProgress,lifeStatus,connected,identityOrigin,List.of());
+            this(index,worldX,worldZ,type,level,request,completions,condition,need,support,energyProgress,lifeStatus,connected,identityOrigin,List.of(),-1);
         }
-        public TradeRouteBondData { details=List.copyOf(details); if(details.size()>64) throw new IllegalArgumentException("Too many village details"); }
+        public TradeRouteBondData(int index,int worldX,int worldZ,Component type,Component level,Component request,int completions,
+                                  Component condition,Component need,int support,int energyProgress,int lifeStatus,boolean connected,Component identityOrigin,List<Component> details) {
+            this(index,worldX,worldZ,type,level,request,completions,condition,need,support,energyProgress,lifeStatus,connected,identityOrigin,details,-1);
+        }
+        public TradeRouteBondData {
+            details=List.copyOf(details);
+            if(details.size()>64 || emblem < -1 || emblem >= de.quest.kingdom.CrownCompacts.Emblem.values().length)
+                throw new IllegalArgumentException("Invalid village details");
+        }
         private static TradeRouteBondData read(RegistryFriendlyByteBuf buf) {
             return new TradeRouteBondData(buf.readVarInt(), buf.readInt(), buf.readInt(),
                     ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
@@ -1459,7 +1635,7 @@ public final class Payloads {
                     ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
                     ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
                     buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
-                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), readDetails(buf));
+                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), readDetails(buf), buf.readVarInt());
         }
 
         private static List<Component> readDetails(RegistryFriendlyByteBuf buf) {
@@ -1486,6 +1662,7 @@ public final class Payloads {
             ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, value.identityOrigin());
             buf.writeVarInt(value.details().size());
             for(var detail:value.details()) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf,detail);
+            buf.writeVarInt(value.emblem());
         }
     }
 
@@ -1522,6 +1699,70 @@ public final class Payloads {
         }
     }
 
+    public record FreightOffer(int type,Component title,net.minecraft.world.item.ItemStack cargo,boolean recommended,
+                               List<Component> quotes) {
+        public FreightOffer { quotes=List.copyOf(quotes); }
+    }
+
+    public record FreightView(Component objective,int recommendedRoute,int activeRoute,boolean canLoad,
+                              boolean canRegister,List<FreightOffer> offers,Component activeDetails,boolean loaded,
+                              boolean registerRecommended, String guidanceQuest, Component guidanceTitle) {
+        public FreightView(Component objective,int recommendedRoute,int activeRoute,boolean canLoad,
+                           boolean canRegister,List<FreightOffer> offers,Component activeDetails,boolean loaded,
+                           boolean registerRecommended) {
+            this(objective,recommendedRoute,activeRoute,canLoad,canRegister,offers,activeDetails,loaded,registerRecommended,
+                    "",Component.empty());
+        }
+        public FreightView {
+            if (!guidanceQuest.isEmpty() && !de.quest.quest.TrackerEntry.validId(guidanceQuest))
+                throw new IllegalArgumentException("Invalid freight quest identity");
+        }
+        public FreightView(Component objective,int recommendedRoute,int activeRoute,boolean canLoad,
+                           boolean canRegister,List<FreightOffer> offers,Component activeDetails,boolean loaded) {
+            this(objective,recommendedRoute,activeRoute,canLoad,canRegister,offers,activeDetails,loaded,false);
+        }
+        public static final FreightView EMPTY=new FreightView(Component.empty(),-1,-1,false,false,List.of(),Component.empty(),false);
+        private static FreightView read(RegistryFriendlyByteBuf in) {
+            var objective=ComponentSerialization.TRUSTED_STREAM_CODEC.decode(in);
+            int route=in.readVarInt(),active=in.readVarInt();
+            boolean load=in.readBoolean(),register=in.readBoolean();
+            int size=in.readUnsignedByte();
+            if (size>3) throw new IllegalArgumentException("Too many freight offers");
+            var offers=new ArrayList<FreightOffer>(size);
+            for (int i=0;i<size;i++) offers.add(new FreightOffer(in.readVarInt(),
+                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(in),
+                    net.minecraft.world.item.ItemStack.STREAM_CODEC.decode(in),in.readBoolean(), readQuotes(in)));
+            return new FreightView(objective,route,active,load,register,List.copyOf(offers),
+                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(in),in.readBoolean(),in.readBoolean(),
+                    in.readUtf(160),ComponentSerialization.TRUSTED_STREAM_CODEC.decode(in));
+        }
+        private static List<Component> readQuotes(RegistryFriendlyByteBuf in) {
+            int count=in.readUnsignedByte();
+            if (count>5) throw new IllegalArgumentException("Too many freight quotes");
+            var quotes=new ArrayList<Component>(count);
+            for (int i=0;i<count;i++) quotes.add(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(in));
+            return quotes;
+        }
+        private void write(RegistryFriendlyByteBuf out) {
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(out,objective);
+            out.writeVarInt(recommendedRoute); out.writeVarInt(activeRoute);
+            out.writeBoolean(canLoad); out.writeBoolean(canRegister); out.writeByte(offers.size());
+            for (var offer:offers) {
+                out.writeVarInt(offer.type());
+                ComponentSerialization.TRUSTED_STREAM_CODEC.encode(out,offer.title());
+                net.minecraft.world.item.ItemStack.STREAM_CODEC.encode(out,offer.cargo());
+                out.writeBoolean(offer.recommended());
+                out.writeByte(offer.quotes().size());
+                for (var quote:offer.quotes()) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(out,quote);
+            }
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(out,activeDetails);
+            out.writeBoolean(loaded);
+            out.writeBoolean(registerRecommended);
+            out.writeUtf(guidanceQuest,160);
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(out,guidanceTitle);
+        }
+    }
+
     public record TradeRouteMapPayload(
             int action,
             Component title,
@@ -1532,11 +1773,24 @@ public final class Payloads {
             List<TradeRouteBondData> bonds,
             List<TradeRouteShrineData> shrines,
             List<TradeRouteDecorationData> decorations,
-            boolean manageable
+            boolean manageable,
+            int focusRoute,FreightView freight
     ) implements CustomPacketPayload {
         public TradeRouteMapPayload(int action,Component title,Component summary,List<TradeRouteNodeData> nodes,List<TradeRouteLineData> routes,
                                     List<TradeRouteCaravanData> caravans,List<TradeRouteBondData> bonds,List<TradeRouteShrineData> shrines,List<TradeRouteDecorationData> decorations) {
             this(action,title,summary,nodes,routes,caravans,bonds,shrines,decorations,true);
+        }
+        public TradeRouteMapPayload(int action, Component title, Component summary, List<TradeRouteNodeData> nodes,
+                                    List<TradeRouteLineData> routes, List<TradeRouteCaravanData> caravans,
+                                    List<TradeRouteBondData> bonds, List<TradeRouteShrineData> shrines,
+                                    List<TradeRouteDecorationData> decorations, boolean manageable) {
+            this(action,title,summary,nodes,routes,caravans,bonds,shrines,decorations,manageable,-1);
+        }
+        public TradeRouteMapPayload(int action, Component title, Component summary, List<TradeRouteNodeData> nodes,
+                                    List<TradeRouteLineData> routes, List<TradeRouteCaravanData> caravans,
+                                    List<TradeRouteBondData> bonds, List<TradeRouteShrineData> shrines,
+                                    List<TradeRouteDecorationData> decorations, boolean manageable,int focusRoute) {
+            this(action,title,summary,nodes,routes,caravans,bonds,shrines,decorations,manageable,focusRoute,FreightView.EMPTY);
         }
         public static final int ACTION_OPEN = 0;
         public static final int ACTION_UPDATE = 1;
@@ -1544,9 +1798,10 @@ public final class Payloads {
         public static final int ACTION_MINIMAP_ENABLE = 3;
         public static final int ACTION_MINIMAP_UPDATE = 4;
         public static final int ACTION_MINIMAP_DISABLE = 5;
+        public static final int ACTION_OPEN_CONTRACTS = 6;
 
         public static final CustomPacketPayload.Type<TradeRouteMapPayload> ID =
-                new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "trade_route_map"));
+                new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "trade_route_map_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf, TradeRouteMapPayload> CODEC =
                 StreamCodec.of(TradeRouteMapPayload::write, TradeRouteMapPayload::read);
 
@@ -1578,7 +1833,8 @@ public final class Payloads {
             int decorationCount = buf.readVarInt();
             List<TradeRouteDecorationData> decorations = new ArrayList<>(decorationCount);
             for (int i = 0; i < decorationCount; i++) decorations.add(TradeRouteDecorationData.read(buf));
-            return new TradeRouteMapPayload(action, title, summary, nodes, routes, caravans, bonds, shrines, decorations,buf.readBoolean());
+            return new TradeRouteMapPayload(action, title, summary, nodes, routes, caravans, bonds, shrines, decorations,
+                    buf.readBoolean(), buf.readVarInt(),FreightView.read(buf));
         }
 
         private static void write(RegistryFriendlyByteBuf buf, TradeRouteMapPayload payload) {
@@ -1604,6 +1860,8 @@ public final class Payloads {
             buf.writeVarInt(payload.decorations().size());
             for (TradeRouteDecorationData decoration : payload.decorations()) TradeRouteDecorationData.write(buf, decoration);
             buf.writeBoolean(payload.manageable());
+            buf.writeVarInt(payload.focusRoute());
+            payload.freight().write(buf);
         }
 
         @Override
@@ -1622,6 +1880,10 @@ public final class Payloads {
         public static final int ACTION_MINIMAP_TOGGLE = 6;
         public static final int ACTION_MAP_HEARTBEAT = 7;
         public static final int ACTION_MINIMAP_RESTORE = 8;
+        public static final int ACTION_REGISTER_VILLAGE = 9;
+        public static final int ACTION_LOAD_CONTRACT = 10;
+        public static final int ACTION_SURVEY_MARK = 11;
+        public static final int ACTION_ACCEPT_CONTRACT_BASE = 32;
 
         public static final CustomPacketPayload.Type<TradeRouteActionPayload> ID =
                 new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "trade_route_action"));

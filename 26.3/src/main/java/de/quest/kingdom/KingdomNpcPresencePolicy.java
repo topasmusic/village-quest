@@ -10,7 +10,7 @@ final class KingdomNpcPresencePolicy {
         return switch(role) {
             case INNKEEPER,STOREKEEPER -> true;
             case LEADER -> life==VillageLifeState.Status.ACTIVE;
-            case MARKET_TRADER -> life!=VillageLifeState.Status.ABANDONED && Math.floorMod(clock,24000)<12000;
+            case MARKET_TRADER, NELA, TARIN, BERA -> life!=VillageLifeState.Status.ABANDONED && Math.floorMod(clock,24000)<12000;
         };
     }
 }

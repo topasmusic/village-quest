@@ -16,6 +16,22 @@ final class AmbientSkinAssetTest {
             assertNotNull(in,profile.id()); var image=ImageIO.read(in); assertNotNull(image);return image;
         }
     }
+    @Test void odranHasAnOpaqueWideBaseAndASeparateHoodAndCloak() throws Exception {
+        var skin = image(NpcNames.RUNE_WIZARD);
+        assertEquals(64, skin.getWidth());
+        assertEquals(64, skin.getHeight());
+        for (var cube : CUBES) {
+            int u = cube[0], v = cube[1], w = cube[2], h = cube[3], d = cube[4];
+            for (var face : new int[][]{{u+d,v,w,d},{u+d+w,v,w,d},{u,v+d,d,h},{u+d,v+d,w,h},{u+d+w,v+d,d,h},{u+2*d+w,v+d,w,h}}) {
+                for (int y = face[1]; y < face[1] + face[3]; y++)
+                    for (int x = face[0]; x < face[0] + face[2]; x++) assertEquals(255, skin.getRGB(x, y) >>> 24);
+            }
+        }
+        assertEquals(255, skin.getRGB(43, 8) >>> 24, "raised hood");
+        assertEquals(0, skin.getRGB(42, 12) >>> 24, "eye opening");
+        assertEquals(255, skin.getRGB(32, 40) >>> 24, "raised cloak");
+        assertEquals(0, skin.getRGB(35, 44) >>> 24, "transparent cloak around the stitched mark");
+    }
     @Test void sixSkinsHaveOpaqueWideBaseFacesBinaryAlphaAndOnlyHeadOverlays() throws Exception {
         assertEquals(6,NpcNames.ambientProfiles().size());
         var heads=new HashSet<String>();

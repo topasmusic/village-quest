@@ -22,8 +22,8 @@ import net.minecraft.sounds.SoundEvents;
 
 /** Modular Prosperity, commission, services, collection and statistics board. */
 public final class ProsperityScreen extends CompatScreen {
-    private static final int WINDOW_WIDTH = 560;
-    private static final int WINDOW_HEIGHT = 315;
+    private static final int WINDOW_WIDTH = JournalScreen.WINDOW_WIDTH;
+    private static final int WINDOW_HEIGHT = JournalScreen.WINDOW_HEIGHT;
     private static final int TAB_X = 22;
     private static final int TAB_Y = 59;
     private static final int TAB_WIDTH = 92;
@@ -32,15 +32,17 @@ public final class ProsperityScreen extends CompatScreen {
     private static final int LIST_X = 124;
     private static final int LIST_Y = 77;
     private static final int LIST_WIDTH = 180;
-    private static final int LIST_HEIGHT = 174;
+    private static final int LIST_HEIGHT = 168;
     private static final int ENTRY_HEIGHT = 42;
     private static final int DETAIL_X = 314;
     private static final int DETAIL_Y = 59;
-    private static final int DETAIL_WIDTH = 214;
-    private static final int DETAIL_HEIGHT = 192;
-    private static final int ACTION_Y = 225;
+    private static final int DETAIL_WIDTH = WINDOW_WIDTH - DETAIL_X - 32;
+    private static final int DETAIL_HEIGHT = 185;
+    private static final int DESCRIPTION_Y = DETAIL_Y + 96;
+    private static final int ACTION_Y = 218;
     private static final int ACTION_HEIGHT = 18;
-    private static final int FOOTER_Y = 257;
+    private static final int FOOTER_Y = 248;
+    private static final int DONE_HEIGHT = 16;
     private static final int ROUTE_SELECTOR_Y = FOOTER_Y;
     private static final int HEADER_WALLET_RIGHT_INSET = 40;
     private static final int HEADER_WALLET_TOP = 10;
@@ -122,7 +124,7 @@ public final class ProsperityScreen extends CompatScreen {
             drawTabs(graphics, left, top, uiMouseX, uiMouseY);
             drawEntryList(graphics, left, top, uiMouseX, uiMouseY);
             drawDetail(graphics, left, top, uiMouseX, uiMouseY);
-            if(needsRouteSelector())VillageUiTheme.drawPaper(graphics,left+124,top + 253,180,22);
+            if(needsRouteSelector())VillageUiTheme.drawPaper(graphics,left+124,top+FOOTER_Y-2,180,22);
             drawFooter(graphics, left, top, uiMouseX, uiMouseY);
             KingdomUiAssets.closeButton(graphics,left,top,WINDOW_WIDTH,WINDOW_HEIGHT,KingdomUiAssets.closeBounds(left,top,WINDOW_WIDTH,WINDOW_HEIGHT).contains(uiMouseX,uiMouseY));
             super.render(graphics, uiMouseX, uiMouseY, delta);
@@ -133,7 +135,7 @@ public final class ProsperityScreen extends CompatScreen {
 
     private void drawHeader(GuiGraphics graphics, int left, int top) {
         String titleText = title.getString();
-        VillageUiTheme.drawTitle(graphics, font, titleText, "resettlement", left + 158, top + 6, 244);
+        VillageUiTheme.drawTitle(graphics, font, titleText, "resettlement", left + 138, top + 6, 244);
         Payloads.EconomySectionData section = selectedSection();
         if (section != null) {
             VillageUiTheme.drawStringScaled(graphics, font, section.label().getString(),
@@ -220,16 +222,11 @@ public final class ProsperityScreen extends CompatScreen {
             case "statistics" -> QuestArtwork.Motif.ARCHIVE;
             default -> QuestArtwork.Motif.COUNCIL;
         });
-        if(motif.isPresent()) JournalV3Visuals.illustration(graphics,motif.get().largeTexture(),x+10,y+43,DETAIL_WIDTH-20,48);
-        int descriptionTop = y + 99;
+        if(motif.isPresent()) JournalV3Visuals.illustration(graphics,motif.get().largeTexture(),x+10,y+43,DETAIL_WIDTH-20,45);
+        int descriptionTop = top + DESCRIPTION_Y;
         boolean hasAction = !entry.actionLabel().getString().isBlank();
-        boolean showInvestmentCost = selectedSection() != null
-                && !selectedSection().sectionId().equals("statistics")
-                && entry.price() > 0L
-                && !entry.owned();
-        int descriptionBottom = hasAction
-                ? top + actionY() - (showInvestmentCost ? 14 : 5)
-                : y + detailHeight() - 7;
+        boolean showInvestmentCost = showsInvestmentCost(entry);
+        int descriptionBottom = top + descriptionBottom(entry);
         boolean compactLedger = selectedSection() != null
                 && selectedSection().sectionId().equals("statistics");
         float descriptionScale = compactLedger ? 0.62f : BODY_SCALE;
@@ -245,8 +242,10 @@ public final class ProsperityScreen extends CompatScreen {
         int lineY = descriptionTop - detailScroll;
         for (DetailParagraph detail : paragraphs) {
             for (String line : wrap(detail.text().getString(), DETAIL_WIDTH - 24, descriptionScale)) {
-                if(detail.heading()) JournalV3Visuals.heading(graphics,font,line,x+10,lineY,DETAIL_WIDTH-24,descriptionScale,INK);
-                else VillageUiTheme.drawStringScaled(graphics, font, line, x + 12, lineY, BODY, descriptionScale);
+                if (lineY>=descriptionTop && lineY+font.lineHeight*descriptionScale<=descriptionBottom) {
+                    if(detail.heading()) JournalV3Visuals.heading(graphics,font,line,x+10,lineY,DETAIL_WIDTH-24,descriptionScale,INK);
+                    else VillageUiTheme.drawStringScaled(graphics,font,line,x+12,lineY,BODY,descriptionScale);
+                }
                 lineY += lineStep;
             }
             lineY += paragraphGap;
@@ -286,6 +285,16 @@ public final class ProsperityScreen extends CompatScreen {
         return DETAIL_HEIGHT-(selectedSection()!=null && selectedSection().sectionId().equals("collection")?22:0);
     }
 
+    private boolean showsInvestmentCost(Payloads.EconomyEntryData entry) {
+        return !selectedSection().sectionId().equals("statistics") && entry.price()>0 && !entry.owned();
+    }
+
+    private int descriptionBottom(Payloads.EconomyEntryData entry) {
+        if (showsInvestmentCost(entry)) return actionY()-16;
+        if (!entry.actionLabel().getString().isBlank()) return actionY()-5;
+        return DETAIL_Y+detailHeight()-7;
+    }
+
     private record DetailParagraph(Component text, boolean heading) {}
     private List<DetailParagraph> detailParagraphs(Payloads.EconomyEntryData entry) {
         var result=new java.util.ArrayList<DetailParagraph>();
@@ -319,8 +328,9 @@ public final class ProsperityScreen extends CompatScreen {
                     within(mouseX, mouseY, nextX, selectorY, 18, 18), false);
         }
         int doneX = left + WINDOW_WIDTH - DONE_RIGHT_INSET - DONE_WIDTH;
-        boolean hovered = within(mouseX, mouseY, doneX, top + FOOTER_Y, DONE_WIDTH, 18);
-        JournalV3Visuals.secondary(graphics,font,Component.translatable("screen.village-quest.journal.done").getString(),doneX,top+FOOTER_Y,DONE_WIDTH,18,hovered);
+        boolean hovered = within(mouseX, mouseY, doneX, top + FOOTER_Y, DONE_WIDTH, DONE_HEIGHT);
+        VillageUiTheme.drawButton(graphics,font,doneX,top+FOOTER_Y,DONE_WIDTH,DONE_HEIGHT,
+                Component.translatable("screen.village-quest.journal.done").getString(),true,hovered,false);
     }
 
     @Override
@@ -381,7 +391,7 @@ public final class ProsperityScreen extends CompatScreen {
             return true;
         }
         int doneX = left + WINDOW_WIDTH - DONE_RIGHT_INSET - DONE_WIDTH;
-        if (within(mouseX, mouseY, doneX, top + FOOTER_Y, DONE_WIDTH, 18)) {
+        if (within(mouseX, mouseY, doneX, top + FOOTER_Y, DONE_WIDTH, DONE_HEIGHT)) {
             returnToJournal();
             return true;
         }
@@ -389,11 +399,7 @@ public final class ProsperityScreen extends CompatScreen {
     }
 
     private void returnToJournal() {
-        if (minecraft == null || minecraft.player == null || minecraft.player.connection == null) {
-            onClose();
-            return;
-        }
-        UiTestTour.command("vq journal open");
+        onClose();
     }
 
     @Override
@@ -404,11 +410,8 @@ public final class ProsperityScreen extends CompatScreen {
         int uiMouseX = responsiveMouseX(mouseX, WINDOW_WIDTH, WINDOW_HEIGHT);
         int uiMouseY = responsiveMouseY(mouseY, WINDOW_WIDTH, WINDOW_HEIGHT);
         var entry=selectedEntry();
-        boolean hasAction=entry!=null && !entry.actionLabel().getString().isBlank();
-        boolean priced=section!=null && section.sectionId().equals("prosperity") && entry!=null && entry.price()>0 && !entry.owned();
-        int bodyBottom=hasAction?actionY()-(priced?14:5):DETAIL_Y+detailHeight()-7;
-        if (within(uiMouseX, uiMouseY, left + DETAIL_X, top + DETAIL_Y + 99,
-                DETAIL_WIDTH, bodyBottom-DETAIL_Y-99)) {
+        if (entry!=null && within(uiMouseX,uiMouseY,left+DETAIL_X,top+DESCRIPTION_Y,
+                DETAIL_WIDTH,descriptionBottom(entry)-DESCRIPTION_Y)) {
             detailScroll = Math.max(0, detailScroll - (int)Math.signum(verticalAmount) * 16);
             return true;
         }

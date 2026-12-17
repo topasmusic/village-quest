@@ -1,0 +1,6 @@
+{
+  "parent": "village-quest:block/concord_waystone",
+  "textures": {
+    "face": "village-quest:block/waystone_crest_5"
+  }
+}

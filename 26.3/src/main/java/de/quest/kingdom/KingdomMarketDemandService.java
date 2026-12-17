@@ -23,13 +23,30 @@ public final class KingdomMarketDemandService {
     }
     static boolean observe(LivingKingdomsState state,QuestState quests,LivingVillageNetworkState network,UUID observer,UUID home) {
         var ledger=state.markets(); ledger.invalidateHomeNeed(home);
+        var source = source(state, quests, network, observer, home);
+        return source != null && ledger.observeHomeNeed(home, source.owner(), source.snapshot());
+    }
+    private record VerifiedSource(UUID owner, LivingVillageNetworkState.VillageSnapshot snapshot) {}
+    static LivingVillageNetworkState.VillageSnapshot snapshot(LivingKingdomsState state, QuestState quests,
+            LivingVillageNetworkState network, UUID observer, UUID home) {
+        var source = source(state, quests, network, observer, home);
+        return source == null ? null : source.snapshot();
+    }
+    static LivingVillageNetworkState.VillageSnapshot personalSnapshot(LivingKingdomsState state, QuestState quests,
+            LivingVillageNetworkState network, UUID actor, UUID home) {
+        var source = source(state, quests, network, actor, home);
+        return source != null && source.owner().equals(actor) ? source.snapshot() : null;
+    }
+    private static VerifiedSource source(LivingKingdomsState state, QuestState quests, LivingVillageNetworkState network,
+                                         UUID observer, UUID home) {
+        var ledger = state.markets();
         var village=state.village(home).orElse(null);
-        if(village==null || state.marketHomes().readOnly() || network.schemaVersion()!=2 || !village.legacyKey().dimension().equals("minecraft:overworld")) return false;
+        if(village==null || state.marketHomes().readOnly() || network.schemaVersion()!=2 || !village.legacyKey().dimension().equals("minecraft:overworld")) return null;
         var pinned=ledger.homeNeedSource(home);
         var shared=state.marketHomes().profile(home);
         UUID owner=pinned.map(KingdomMarketLedger.HomeNeedSource::owner).orElse(
                 shared.map(KingdomMarketHomes.Profile::owner).orElse(village.origin()==LivingKingdomsState.Origin.CUSTOM?village.founder():observer));
-        var data=quests.getPlayersView().get(owner); if(data==null) return false;
+        var data=quests.getPlayersView().get(owner); if(data==null) return null;
         int index=pinned.map(KingdomMarketLedger.HomeNeedSource::index).orElse(shared.map(KingdomMarketHomes.Profile::index).orElse(-1));
         if(index<0) {
             for(int i=0;i<VillageBondService.historicalVillageCount(data);i++) {
@@ -40,8 +57,9 @@ public final class KingdomMarketDemandService {
         if(contact==null || !home.toString().equals(data.getTradeRouteString(VillageBondService.villageKey(index,"canonical_id")))
                 || shared.filter(profile -> !profile.owner().equals(owner) || profile.index()!=contact.villageIndex() || profile.type()!=contact.type()).isPresent()
                 || !"minecraft:overworld".equals(data.getTradeRouteString(VillageBondService.villageKey(index,"dimension")))
-                || contact.x()!=village.legacyKey().anchorX() || contact.z()!=village.legacyKey().anchorZ()) return false;
+                || contact.x()!=village.legacyKey().anchorX() || contact.z()!=village.legacyKey().anchorZ()) return null;
         var actual=network.marketSnapshot(owner,index);
-        return actual.filter(snapshot -> snapshot.type()==contact.type()).map(snapshot -> ledger.observeHomeNeed(home,owner,snapshot)).orElse(false);
+        return actual.filter(snapshot -> snapshot.type()==contact.type() && snapshot.x()==contact.x() && snapshot.z()==contact.z())
+                .map(snapshot -> new VerifiedSource(owner, snapshot)).orElse(null);
     }
 }

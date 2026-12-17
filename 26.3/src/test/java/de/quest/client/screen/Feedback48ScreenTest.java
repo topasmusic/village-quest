@@ -44,6 +44,7 @@ final class Feedback48ScreenTest {
                         BuildingScanner.Status.VALID,UUID.randomUUID(),0,UUID.randomUUID(),0,true,false,3,3,true,"Home",List.of(),List.of(),"",
                         BuildingPayloads.MarketLayout.EMPTY,BuildingPayloads.Recognition.EMPTY,new BuildingPayloads.Diplomacy(0,1,List.of(partner),false));
                 var screen=new BuildingScreen(data);if(mode==1)set(screen,BuildingScreen.class,"dealTerms",1);
+                set(screen,net.minecraft.client.gui.screens.Screen.class,"font",mock(net.minecraft.client.gui.Font.class));
                 if(mode==3)set(screen,BuildingScreen.class,"offerPendingRevision",1L);
                 var render=BuildingScreen.class.getDeclaredMethod("renderDiplomacy",GuiGraphics.class,int.class,int.class,int.class,int.class);
                 render.setAccessible(true);render.invoke(screen,mock(GuiGraphics.class),0,0,-1,-1);
@@ -71,6 +72,7 @@ final class Feedback48ScreenTest {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
             art.when(() -> KingdomUiAssets.closeBounds(anyInt(),anyInt(),anyInt(),anyInt())).thenCallRealMethod();
             var screen=new BuildingScreen(offerView(1));set(screen,BuildingScreen.class,"offerPendingRevision",1L);
+            set(screen,net.minecraft.client.gui.screens.Screen.class,"font",mock(net.minecraft.client.gui.Font.class));
             for(int i=0;i<220;i++) screen.tick();
             var render=BuildingScreen.class.getDeclaredMethod("renderDiplomacy",GuiGraphics.class,int.class,int.class,int.class,int.class);
             render.setAccessible(true);render.invoke(screen,mock(GuiGraphics.class),0,0,-1,-1);

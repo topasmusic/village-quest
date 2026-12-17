@@ -96,6 +96,10 @@ Recommended workflow:
 
 Points must be at least `4` blocks apart. Marking every block is unnecessary: use enough anchors to describe the actual shape of the road. While a draft is open, its caravan is paused and the previous installed path remains safe. `Cancel` or `/vq routes survey cancel` discards the draft and restores the previous pause state.
 
+The Routes tab and selected map markers show the physical start and destination in XYZ. Council arrivals can differ from the village center shown in the Journal. Follow the road from start to destination and place intermediate marks at meaningful bends and landings. An open doorway, sound floor and enough headroom let the crew follow an approach. Use a road with gentle steps or stairs where the height changes.
+
+Install checks the ordered route in batches. The terrain observations gathered while you move can cover chunks that have since unloaded. If the Ledger gives a missing coordinate, revisit that section and install again. If it reports an obstruction, repair the floor or clearance, or survey a detour. The existing route stays paused while the draft is open. Terrain observations last for the current Overworld session. After reconnecting or restarting, your draft and waypoints are still there. Revisit any portions the Ledger identifies as missing.
+
 ### Surveying an Ocean Ferry
 
 Ferries are deliberately limited to biomes in Minecraft's `#minecraft:is_ocean` tag, including ocean variants such as deep and frozen oceans. A normal lake or river never becomes a ferry route. Walk around inland water or build a usable bridge and survey over that solid surface.

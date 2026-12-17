@@ -34,7 +34,7 @@ public final class GuildCornerPlacementPolicy {
                     ? Decision.RESERVE_AND_PLACE_MANUALLY
                     : Decision.REQUIRE_MANUAL_PLACEMENT;
         }
-        if (context.existingOrEditedVillage() || !context.safeCandidate()) {
+        if (!context.safeCandidate()) {
             return Decision.REQUIRE_MANUAL_PLACEMENT;
         }
         return Decision.RESERVE_AND_PLACE_AUTOMATICALLY;

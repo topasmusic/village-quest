@@ -5,6 +5,22 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class FriendsQuestPersistenceTest {
+ @Test void raphaelProgressAndIssuedReceiptRoundTripIndependently() {
+  var state=QuestState.fromNbt(new CompoundTag());
+  var owner=UUID.randomUUID();
+  var data=state.getPlayerData(owner);
+  data.setTradeRouteInt("raphael.state",2);
+  data.setTradeRouteInt("raphael.fragments",7);
+  data.setTradeRouteInt("raphael.sequence",3);
+  PersonalResetReceipts.record(data,"raphael.melody");
+  String receipt=PersonalResetReceipts.PREFIX+"keepsake.raphael.melody";
+  data.setTradeRouteString(receipt,"4000");
+  var restored=QuestState.fromNbt(QuestState.toNbt(state)).getPlayerData(owner);
+  assertEquals(7,restored.getTradeRouteInt("raphael.fragments"));
+  assertEquals(3,restored.getTradeRouteInt("raphael.sequence"));
+  assertTrue(PersonalResetReceipts.has(restored,"raphael.melody"));
+  assertEquals("4000",restored.personalRestart().getTradeRouteString(receipt));
+ }
  @Test void personalStagesStatsAndContactsSurviveReloadWithoutReplay() {
   var state=QuestState.fromNbt(new CompoundTag()); var id=UUID.randomUUID(); var p=new FriendsQuestProgress(state.getPlayerData(id));
   assertTrue(p.accept("simon",0,0,0)); assertFalse(p.accept("simon",0,0,0)); assertTrue(p.complete("simon"));

@@ -79,7 +79,8 @@ final class QuestDialogInteractionTest {
                 var screen=new NoticeJourneyScreen(data); screen.width=size[0];screen.height=size[1];var font=font(screen);
                 var graphics=mock(GuiGraphics.class);when(graphics.pose()).thenReturn(new Matrix3x2fStack(32));
                 when(graphics.unwrap()).thenReturn(mock(GuiGraphicsExtractor.class));
-                theme.when(() -> VillageUiTheme.ellipsize(eq(font),anyString(),anyInt())).thenAnswer(c -> c.getArgument(1));
+                theme.when(() -> VillageUiTheme.ellipsize(eq(font),anyString(),anyInt())).thenCallRealMethod();
+                theme.when(() -> VillageUiTheme.wrapScaledLines(eq(font),anyString(),anyInt(),anyFloat())).thenCallRealMethod();
                 screen.render(graphics,0,0,0);
                 var p=pointer(screen,165,151,560,315);
                 int max=(int)field(screen,"descriptionScrollMax");assertTrue(max>0);

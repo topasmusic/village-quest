@@ -29,20 +29,38 @@ public final class MarketScreen extends CompatScreen {
     private static final Set<UUID> CLOSED=new LinkedHashSet<>();
     private final List<Control> controls=new ArrayList<>();
     private MarketPayloads.View data;
+    private final DepartureClock departure;
     private boolean waiting,closed;
     private int detail=-1,detailPage,goodsPage;
-    public MarketScreen(MarketPayloads.View data) { super(Component.translatable(TEXT+"title")); this.data=data; }
+    public MarketScreen(MarketPayloads.View data) {
+        super(Component.translatable(TEXT+"title"));
+        this.data=data;
+        departure=new DepartureClock(data.departureTicks());
+    }
     public UUID session() { return data.session(); }
     void selectTourDetails() { detail=0;detailPage=1; }
     public static boolean wasClosed(UUID session) { return CLOSED.contains(session); }
     public static void disconnected() { CLOSED.clear(); }
     public boolean updateData(MarketPayloads.View view) {
         if(!view.session().equals(session()) || view.revision()<data.revision()) return false;
+        departure.sync(view.departureTicks());
         data=view; goodsPage=Math.clamp(goodsPage,0,Math.max(0,(view.rows().size()-1)/PAGE_SIZE)); waiting=false;
         if(!view.active()) { closed=true; remember(); }
         return true;
     }
     @Override public boolean isPauseScreen() { return false; }
+    @Override public void tick() {
+        super.tick();
+        if (data.active() && !UiTestTour.active()) departure.tick();
+    }
+
+    static final class DepartureClock {
+        private long ticks;
+        DepartureClock(long ticks) { sync(ticks); }
+        void sync(long receivedTicks) { ticks=receivedTicks; }
+        void tick() { if(ticks>0) ticks--; }
+        long seconds() { return (ticks+19)/20; }
+    }
     private static String text(String key,Object... args) { return Component.translatable(TEXT+key,args).getString(); }
     private void line(GuiGraphics g,String value,int x,int y,int width,int color) {
         VillageUiTheme.drawStringScaled(g,font,VillageUiTheme.ellipsize(font,value,(int)(width/.95f)),x,y,color,.95f);
@@ -75,9 +93,12 @@ public final class MarketScreen extends CompatScreen {
             VillageUiTheme.drawFrame(g,l,t,W,H);
             JournalV3Visuals.title(g,font,text("title"),l+188,t+3,184,"market");
             button(g,l+W-25,t+3,20,20,"×",true,mx,my,()->{detail=-1;onClose();});
-            JournalV3Visuals.heading(g,font,text("trader",data.trader()),l+36,t+44,278,1.05f,INK);
-            line(g,text("origin",data.home(),data.market()),l+36,t+60,278,INK);
-            line(g,text("departure",String.format(Locale.ROOT,"%d:%02d",data.departureTicks()/1200,(data.departureTicks()/20)%60)),l+36,t+73,278,MUTED);
+            de.quest.client.ui.NpcPortraitView.draw(g,data.portrait(),l+37,t+46,32);
+            int headingX=de.quest.kingdom.NpcPortrait.NONE.equals(data.portrait())?36:79;
+            JournalV3Visuals.heading(g,font,text("trader",data.trader()),l+headingX,t+44,314-headingX,1.05f,INK);
+            line(g,text("origin",data.home(),data.market()),l+headingX,t+60,314-headingX,INK);
+            long seconds=departure.seconds();
+            line(g,text("departure",String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60)),l+headingX,t+73,314-headingX,MUTED);
             if(within(mx,my,l+32,t+40,285,42))hints.setTooltipForNextFrame(font,List.of(Component.literal(text("origin",data.home(),data.market())),Component.literal(text("prices",data.factor(),data.discount()))),mx,my);
             wallet(g,text("wallet_you"),data.balance(),l+324,t+43,100,mx,my);
             wallet(g,text("wallet_trader"),data.budget(),l+430,t+43,100,mx,my);
@@ -88,6 +109,8 @@ public final class MarketScreen extends CompatScreen {
             centered(g,text("owned_column"),l+195,t+119,41,INK);
             centered(g,text("buy"),l+240,t+119,56,INK);
             centered(g,text("sell"),l+300,t+119,56,INK);
+            if (data.rows().isEmpty())
+                VillageUiTheme.drawWrappedScaled(g,font,text("no_offers"),l+39,t+142,310,INK,1f,3);
             for(int index=goodsPage*PAGE_SIZE;index<Math.min(data.rows().size(),(goodsPage+1)*PAGE_SIZE);index++) {
                 var row=data.rows().get(index);int y=t+133+(index%PAGE_SIZE)*31;
                 var stack=new ItemStack(BuiltInRegistries.ITEM.getValue(row.item()));int owned=owned(stack);
@@ -121,7 +144,9 @@ public final class MarketScreen extends CompatScreen {
                 button(g,l+224,t+260,24,13,"›",(goodsPage+1)*PAGE_SIZE<data.rows().size(),mx,my,()->goodsPage=Math.min(goodsPage+1,(data.rows().size()-1)/PAGE_SIZE));
             }
             drawPriceDetails(g,l,t,mx,my);
-            JournalV3Visuals.paper(g,l+90,t+280,442,19);
+            JournalV3Visuals.paper(g,l+27,t+280,505,19);
+            button(g,l+29,t+281,103,17,text("dialogue"),!waiting,false,mx,my,
+                    ()->action(MarketPayloads.Kind.DIALOG,MarketPayloads.NONE,1));
             String feedback=text(waiting?"waiting":"feedback."+data.feedback().name().toLowerCase(Locale.ROOT));
             if(!waiting && data.feedback()==MarketPayloads.Feedback.UPDATED && detail>=0 && detail<data.rows().size()) {
                 var selected=data.rows().get(detail);
@@ -129,8 +154,8 @@ public final class MarketScreen extends CompatScreen {
                 else if(!selected.sellQuote().equals(MarketPayloads.NONE) && owned(new ItemStack(BuiltInRegistries.ITEM.getValue(selected.item())))<selected.lot()) feedback=text("goods_missing");
                 else if(selected.buyQuote().equals(MarketPayloads.NONE) && selected.sellQuote().equals(MarketPayloads.NONE)) feedback=text("trade_unavailable");
             }
-            VillageUiTheme.drawStringScaled(g,font,VillageUiTheme.ellipsize(font,feedback,400),l+98,t+286,MUTED,.8f);
-            if(within(mx,my,l+93,t+281,330,17))hints.setTooltipForNextFrame(font,Component.literal(feedback),mx,my);
+            VillageUiTheme.drawWrappedScaled(g,font,feedback,l+139,t+283,279,MUTED,.73f,2);
+            if(within(mx,my,l+134,t+281,290,17))hints.setTooltipForNextFrame(font,Component.literal(feedback),mx,my);
             button(g,l+428,t+281,100,17,text("refresh"),!waiting,true,mx,my,()->action(MarketPayloads.Kind.REFRESH,MarketPayloads.NONE,1));
             JournalV3Visuals.ornaments(g,l,t,W,H);super.render(g,mx,my,delta);hints.draw(g,font,l,t,W,H);
         }finally{endResponsivePanel(g,scale);}

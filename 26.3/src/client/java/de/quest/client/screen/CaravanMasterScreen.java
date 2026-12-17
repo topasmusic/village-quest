@@ -96,7 +96,8 @@ public final class CaravanMasterScreen extends CompatScreen {
         int l=(width-WIDTH)/2,t=(height-HEIGHT)/2,x=responsiveMouseX(click.x(),WIDTH,HEIGHT),y=responsiveMouseY(click.y(),WIDTH,HEIGHT);
         if(de.quest.client.ui.KingdomUiAssets.closeBounds(l,t,WIDTH,HEIGHT).contains(x,y)||within(x,y,l+464,t+FOOTER_Y,60,16)){onClose();return true;}
         if(data.canViewRoute()&&within(x,y,l+330,t+FOOTER_Y,126,16)){
-            if(!isPreview())UiTestTour.send(new VillageNetworkPayloads.CaravanMasterActionPayload(data.entityId(),VillageNetworkPayloads.CaravanMasterActionPayload.VIEW_ROUTE));
+            if (!isPreview()) de.quest.client.network.UiNavigation.open(
+                    de.quest.network.UiNavigationPayload.Target.CARAVAN_ROUTE,data.entityId().toString());
             return true;
         }
         return super.handleMouseClicked(click,doubled);

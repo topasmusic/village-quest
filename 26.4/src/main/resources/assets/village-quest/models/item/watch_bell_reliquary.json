@@ -1,0 +1,7 @@
+{
+  "parent": "village-quest:block/watch_bell_reliquary",
+  "gui_light": "front",
+  "display": {
+    "gui": { "rotation": [0, 0, 0], "scale": [1, 1, 1] }
+  }
+}

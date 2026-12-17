@@ -128,7 +128,7 @@ final class LocalizedScreenLayoutTest {
             Class<?> landmarkType=Class.forName(JournalScreen.class.getName()+"$Landmark");
             var ctor=nodeType.getDeclaredConstructor(String.class,ItemStack.class,Component.class,Component.class,Component.class,int.class,landmarkType);
             ctor.setAccessible(true);
-            for (String locale:List.of("en_us","de_de","es_es")) {
+            for (String locale:List.of("en_us","de_de","es_es","fr_fr")) {
                 try (var stream=getClass().getResourceAsStream("/assets/village-quest/lang/"+locale+".json")) {
                     assertNotNull(stream);
                     var catalog=JsonParser.parseReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).getAsJsonObject();
@@ -170,7 +170,7 @@ final class LocalizedScreenLayoutTest {
     @Test void everyLocalizedPilgrimContractReachesItsFinalLineAtNarrowAndWideFontMetrics() throws Exception {
         try (var client=mockStatic(Minecraft.class); var theme=mockStatic(VillageUiTheme.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
-            for (String locale:List.of("en_us","de_de","es_es")) {
+            for (String locale:List.of("en_us","de_de","es_es","fr_fr")) {
                 try (var stream=getClass().getResourceAsStream("/assets/village-quest/lang/"+locale+".json")) {
                     assertNotNull(stream);
                     var catalog=JsonParser.parseReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).getAsJsonObject();

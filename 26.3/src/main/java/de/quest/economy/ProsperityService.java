@@ -1,6 +1,5 @@
 package de.quest.economy;
 
-import net.minecraft.util.Prediction;
 import de.quest.caravan.TradeGuildService;
 import de.quest.caravan.TradeRouteService;
 import de.quest.data.PlayerQuestData;
@@ -271,19 +270,31 @@ public final class ProsperityService {
         long price = safeAdd(shopPrice(world, player.getUUID(), offer), commissionFee(world, player.getUUID()));
         var fixedPackage = de.quest.reward.RewardShopCatalog.get(offerId);
         if (fixedPackage != null && !playerData.vanillaRewards().canAccept()) return false;
-        if (!CurrencyService.removeBalance(world, player.getUUID(), price)) {
+        if (!CurrencyService.canAfford(world, player.getUUID(), price)) {
             notEnough(player, world, price);
             return false;
         }
         if (fixedPackage != null) {
-            var snapshot = new net.minecraft.nbt.CompoundTag(); snapshot.putInt("version",1); snapshot.putString("key","shop:" + offerId);
-            snapshot.put("items", de.quest.reward.RewardItems.encode(world,de.quest.reward.RewardItems.create(world,fixedPackage.goods())));
-            snapshot.put("summaryComponent", net.minecraft.network.chat.ComponentSerialization.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, de.quest.reward.VanillaRewardService.summary(new de.quest.reward.VanillaRewardRegistry.Option("",0,fixedPackage.goods(),false))).getOrThrow());
-            if (!playerData.vanillaRewards().accept("shop",playerData.vanillaRewards().nextIdentity("shop",offerId),snapshot)) {
-                CurrencyService.addBalance(world,player.getUUID(),price); return false;
+            var snapshot = new net.minecraft.nbt.CompoundTag();
+            snapshot.putInt("version", 1);
+            snapshot.putString("key", "shop:" + offerId);
+            try {
+                snapshot.put("items", de.quest.reward.RewardItems.encode(world, de.quest.reward.RewardItems.create(world, fixedPackage.goods())));
+                var summary = de.quest.reward.VanillaRewardService.summary(
+                        new de.quest.reward.VanillaRewardRegistry.Option("", 0, fixedPackage.goods(), false));
+                snapshot.put("summaryComponent", net.minecraft.network.chat.ComponentSerialization.CODEC
+                        .encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, summary).getOrThrow());
+            } catch (RuntimeException unavailable) {
+                de.quest.VillageQuest.LOGGER.warn("Cannot freeze paid commission {}", offerId, unavailable);
+                return false;
             }
-            playerData.setMilestoneFlag("reward.shop_snapshot",true);
+            if (!playerData.vanillaRewards().accept("shop", playerData.vanillaRewards().nextIdentity("shop", offerId), snapshot))
+                return false;
+            playerData.setMilestoneFlag("reward.shop_snapshot", true);
         }
+        // The quote was checked on this thread. The debit and both claims share QuestState.
+        if (!CurrencyService.removeBalance(world, player.getUUID(), price))
+            throw new IllegalStateException("Commission balance changed during purchase");
         playerData.setTradeRouteString(PENDING_COMMISSION, offerId);
         playerData.setPilgrimInt(PENDING_COMMISSION_DAY, (int) TimeUtil.currentDay());
         increment(world, player.getUUID(), STAT_COMMISSIONS, 1);
@@ -303,6 +314,7 @@ public final class ProsperityService {
         playerData.setTradeRouteString(PENDING_COMMISSION, "");
         playerData.setPilgrimInt(PENDING_COMMISSION_DAY, 0);
         dirty(world);
+        de.quest.reward.VanillaRewardService.deliverItems(world, player);
         ShopOffer offer = ShopService.offer(offerId);
         player.sendSystemMessage(Component.translatable("message.village-quest.prosperity.commission_delivered",
                 offer == null ? Component.literal(offerId) : offer.title()).withStyle(ChatFormatting.GOLD), false);
@@ -391,15 +403,25 @@ public final class ProsperityService {
                         .withStyle(ChatFormatting.GRAY), false);
                 return false;
             }
-            if (!CurrencyService.removeBalance(world, player.getUUID(), reward.cost())) {
+            if (!CurrencyService.canAfford(world, player.getUUID(), reward.cost())) {
                 notEnough(player, world, reward.cost());
                 return false;
+            }
+            if (reward.isLivery()) {
+                if (!CurrencyService.removeBalance(world, player.getUUID(), reward.cost())) return false;
+            } else {
+                var item = new ItemStack(reward.rewardItem);
+                item.set(DataComponents.CUSTOM_NAME, reward.title().copy().withStyle(ChatFormatting.GOLD));
+                if (!de.quest.reward.VanillaRewardService.queueItems(world, player, java.util.List.of(item))) return false;
+                // The queue, debit and unique collection flag are in this same server-thread QuestState change.
+                if (!CurrencyService.removeBalance(world, player.getUUID(), reward.cost()))
+                    throw new IllegalStateException("Collection balance changed during purchase");
             }
             playerData.setPilgrimFlag(flag, true);
             purchasedNow = true;
             increment(world, player.getUUID(), STAT_COLLECTIONS, 1);
-            if (!reward.isLivery()) givePrestigeItem(player, reward);
             dirty(world);
+            if (!reward.isLivery()) de.quest.reward.VanillaRewardService.deliverItems(world, player);
             player.sendSystemMessage(Component.translatable("message.village-quest.prosperity.collection_bought",
                     reward.title()).withStyle(ChatFormatting.GOLD), false);
         }
@@ -420,13 +442,6 @@ public final class ProsperityService {
             case GUILD_HALL_TROPHY -> totalRanks(world, playerId) >= 15;
             default -> false;
         };
-    }
-
-    private static void givePrestigeItem(ServerPlayer player, PrestigeReward reward) {
-        ItemStack stack = new ItemStack(reward.rewardItem);
-        stack.set(DataComponents.CUSTOM_NAME, reward.title().copy().withStyle(ChatFormatting.GOLD));
-        if (!player.getInventory().add(stack)) player.drop(stack, false, Prediction.SERVER_ONLY);
-        player.inventoryMenu.broadcastChanges();
     }
 
     public static void recordCurrencyDelta(ServerLevel world, UUID playerId, long delta) {

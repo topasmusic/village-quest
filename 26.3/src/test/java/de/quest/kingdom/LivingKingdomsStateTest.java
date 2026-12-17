@@ -26,6 +26,17 @@ final class LivingKingdomsStateTest {
     }
 
     @Test
+    void oldWorldRoundTripsWithEmptyVersionedCompactState() {
+        var oldWorld = LivingKingdomsState.toNbt(new LivingKingdomsState());
+        oldWorld.remove("crownsAndCompacts");
+        var migrated = LivingKingdomsState.toNbt(LivingKingdomsState.fromNbt(oldWorld));
+        var compacts = migrated.getCompoundOrEmpty("crownsAndCompacts");
+        assertEquals(1, compacts.getIntOr("schemaVersion", -1));
+        assertTrue(compacts.getListOrEmpty("kingdoms").isEmpty());
+        assertEquals(migrated, LivingKingdomsState.toNbt(LivingKingdomsState.fromNbt(migrated)));
+    }
+
+    @Test
     void generatedLegacyContactIsIdempotentAndDeterministicWithoutPlayerOwnership() {
         LivingKingdomsState state = new LivingKingdomsState();
         var first = state.registerGenerated(KEY, new BlockPos(100, 64, 100), "Stoneford").orElseThrow();

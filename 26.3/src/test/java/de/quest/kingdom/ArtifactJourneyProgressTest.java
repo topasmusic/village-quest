@@ -112,4 +112,33 @@ final class ArtifactJourneyProgressTest {
         assertEquals("roads",data.vanillaRewards().preference(),"VanillaRewardService.complete opens the screen before chapter.onClaimed");
         assertTrue(ArtifactJourneyProgress.choose(data,1)); assertEquals("supplies",data.vanillaRewards().preference());
     }
+
+    @Test void abandonAndReacceptAfterReloadRetainTheDeedFromTheCompletedChapter() {
+        var quests = QuestState.TYPE.codec().parse(NbtOps.INSTANCE, new CompoundTag()).getOrThrow();
+        var owner = UUID.randomUUID();
+        var data = quests.getPlayerData(owner);
+        data.setActiveStoryArc(StoryArcType.ARTIFACT_JOURNEY);
+        assertTrue(ArtifactJourneyProgress.begin(data, TOWN));
+        var earlier = ArtifactJourneyProgress.Deed.NAVIGATE;
+        assertTrue(ArtifactJourneyProgress.record(data, TOWN, ArtifactJourneyProgress.epoch(data), earlier, "completed navigation"));
+        data.setStoryChapterProgress(ArtifactJourneyProgress.ARC, 2);
+        assertTrue(ArtifactJourneyProgress.begin(data, TOWN));
+        var epoch = ArtifactJourneyProgress.epoch(data);
+        var check = ArtifactJourneyProgress.Deed.CHECK;
+        assertTrue(ArtifactJourneyProgress.record(data, TOWN, epoch, check, "current check"));
+
+        ArtifactJourneyProgress.abandonCurrentChapter(data);
+        data.setActiveStoryArc(null);
+        quests = QuestState.TYPE.codec().parse(NbtOps.INSTANCE,
+                QuestState.TYPE.codec().encodeStart(NbtOps.INSTANCE, quests).getOrThrow()).getOrThrow();
+        data = quests.getPlayerData(owner);
+        data.setActiveStoryArc(StoryArcType.ARTIFACT_JOURNEY);
+        assertTrue(ArtifactJourneyProgress.begin(data, TOWN));
+
+        assertTrue(ArtifactJourneyProgress.has(data, earlier));
+        assertFalse(ArtifactJourneyProgress.has(data, check));
+        assertFalse(ArtifactJourneyProgress.record(data, TOWN, epoch, check, "stale check"));
+        assertTrue(ArtifactJourneyProgress.record(data, TOWN, ArtifactJourneyProgress.epoch(data), check, "new check"));
+    }
+
 }

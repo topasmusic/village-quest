@@ -20,4 +20,21 @@ final class JournalPreferencesPersistenceTest {
         assertEquals(512, reloaded.mapCacheMaxSizeMb());
         assertTrue(Files.readString(path).contains("future_option=keep"));
     }
+
+    @Test void profileTogglesMigrateTheLegacySettingsAndPersistIndependently() throws Exception {
+        var path = directory.resolve("chat.properties");
+        Files.writeString(path,"quest_tracker_style_version=1\nquest_available_chat_notifications=false\ncaravan_event_notifications=false\n");
+        var first = java.util.UUID.randomUUID();
+        var second = java.util.UUID.randomUUID();
+        int migration = de.quest.config.ChatNotice.legacy(false,false);
+        assertEquals(migration,VillageQuestClientConfig.load(path).chatNoticeMask(first));
+        int mask=migration;
+        for (var category : de.quest.config.ChatNotice.values()) {
+            mask^=category.bit();
+            var updated=VillageQuestClientConfig.saveChatNotices(path,first,mask);
+            assertEquals(mask,updated.chatNoticeMask(first),category.name());
+            assertEquals(migration,updated.chatNoticeMask(second),category.name());
+        }
+        assertEquals(mask,VillageQuestClientConfig.load(path).chatNoticeMask(first));
+    }
 }

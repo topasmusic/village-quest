@@ -8,6 +8,8 @@ import de.quest.client.ui.QuestArtwork;
 import de.quest.client.ui.KingdomUiAssets;
 import de.quest.economy.CurrencyService;
 import de.quest.network.VillageNetworkPayloads;
+import de.quest.client.network.UiNavigation;
+import de.quest.network.UiNavigationPayload.Target;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import de.quest.client.compat.GuiGraphics;
@@ -67,6 +69,7 @@ public final class GuildNoticeBoardScreen extends CompatScreen {
     private int selectedOfferId;
     private int refreshTicks;
     private final de.quest.client.ui.InstructionScroll instructionScroll = new de.quest.client.ui.InstructionScroll();
+    private boolean actionPressed;
 
     public GuildNoticeBoardScreen(VillageNetworkPayloads.NoticeBoardPayload data) {
         this(data, null);
@@ -86,6 +89,10 @@ public final class GuildNoticeBoardScreen extends CompatScreen {
         if (data.offers() == null || data.offers().stream().noneMatch(offer -> offer.id() == selectedOfferId)) {
             selectedOfferId = firstOffer().id();
         }
+    }
+
+    public boolean matches(int x, int y, int z) {
+        return data.worldX() == x && data.worldY() == y && data.worldZ() == z;
     }
 
     @Override
@@ -268,7 +275,7 @@ public final class GuildNoticeBoardScreen extends CompatScreen {
                 Component.translatable(data.intro()!=null ? introActionLabel() : data.requestAvailable()
                         ? "screen.village-quest.notice_board.deliver"
                         : "screen.village-quest.notice_board.return_tomorrow").getString(),
-                actionEnabled(), deliverHover, true, VillageUiTheme.ButtonTone.OAK);
+                actionEnabled(), deliverHover, actionPressed);
         if (data.intro()!=null && data.intro().activeId()>=0 && !data.intro().replacement())
             VillageUiTheme.drawButton(graphics,font,left+224,top+281,204,18,
                     Component.translatable("screen.village-quest.intro.cancel").getString(),true,
@@ -294,19 +301,18 @@ public final class GuildNoticeBoardScreen extends CompatScreen {
             sendIntro(VillageNetworkPayloads.NoticeBoardActionPayload.INTRO_CANCEL,data.intro().activeId()); return true;
         }
         if (journey == null && within(mouseX, mouseY, left + 28, top + BUTTON_Y, 186, BUTTON_HEIGHT)) {
-            UiTestTour.send(new de.quest.network.ReputationPayloads.OpenPayload(0,
-                    new net.minecraft.core.BlockPos(data.worldX(), data.worldY(), data.worldZ()), 0)); return true;
+            UiNavigation.open(Target.BOARD_TRUST, new net.minecraft.core.BlockPos(data.worldX(), data.worldY(), data.worldZ()));
+            return true;
         }
         if (journey != null && within(mouseX, mouseY, left + 28, top + BUTTON_Y, 186, BUTTON_HEIGHT)) {
-            UiTestTour.navigate(new NoticeJourneyScreen(journey));
-            if (!journey.preview()) UiTestTour.send(new VillageNetworkPayloads.NoticeJourneyActionPayload(
-                    journey.worldX(), journey.worldY(), journey.worldZ(),
-                    VillageNetworkPayloads.NoticeJourneyActionPayload.REFRESH));
+            if (navigationParent() instanceof NoticeJourneyScreen) onClose();
+            else UiTestTour.navigate(new NoticeJourneyScreen(journey));
             return true;
         }
         if (within(mouseX, mouseY,
                 left + DELIVER_X, top + BUTTON_Y, DELIVER_WIDTH, BUTTON_HEIGHT)
                 && actionEnabled()) {
+            actionPressed=true;
             if (data.intro()!=null) {
                 sendIntro(data.intro().replacement() ? VillageNetworkPayloads.NoticeBoardActionPayload.INTRO_REPLACE
                         : data.intro().activeId()<0 ? VillageNetworkPayloads.NoticeBoardActionPayload.INTRO_ACCEPT
@@ -332,6 +338,11 @@ public final class GuildNoticeBoardScreen extends CompatScreen {
             return true;
         }
         return super.handleMouseClicked(click, doubled);
+    }
+
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button()==InputConstants.MOUSE_BUTTON_LEFT) actionPressed=false;
+        return super.mouseReleased(event);
     }
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent key) {
         if (data.intro()!=null && instructionScroll.key(key)) return true;

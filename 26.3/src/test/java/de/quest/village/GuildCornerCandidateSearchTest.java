@@ -117,7 +117,7 @@ final class GuildCornerCandidateSearchTest {
         for (int x = -200; x <= 200; x += 20) for (int z = -200; z <= 200; z += 20)
             pieces.add(new GuildCornerCandidateSearch.StructureFootprint(x, x + 6, z, z + 8));
         var candidates = GuildCornerCandidateSearch.nearStructures(-220, 220, -220, 220, 7, 6, pieces);
-        assertTrue(candidates.size() <= 96);
+        assertTrue(candidates.size() <= GuildCornerCandidateSearch.MAX_NEAR_STRUCTURE_CANDIDATES);
         assertEquals(candidates.size(), new java.util.HashSet<>(candidates).size());
         assertEquals(candidates, GuildCornerCandidateSearch.nearStructures(-220, 220, -220, 220, 7, 6, pieces));
         long previous = -1;
@@ -126,6 +126,34 @@ final class GuildCornerCandidateSearchTest {
             assertTrue(nearest >= previous);
             previous = nearest;
         }
+    }
+
+    @Test
+    void villageSearchChecksOneBlockOffsetsAndRejectsBuildingFootprintsBeforeTheBudget() {
+        var house = new GuildCornerCandidateSearch.StructureFootprint(0, 12, 0, 12);
+        var candidates = GuildCornerCandidateSearch.nearStructures(0, 12, 0, 12, 7, 6, List.of(house));
+
+        assertTrue(candidates.contains(new GuildCornerCandidateSearch.Candidate(7, -5,
+                GuildCornerLandmarkState.CornerFacing.NORTH)));
+        for (var candidate : candidates) {
+            boolean rotated = candidate.facing().id() % 2 == 1;
+            int width = rotated ? 6 : 7;
+            int depth = rotated ? 7 : 6;
+            int minX = candidate.centerX() - width / 2;
+            int minZ = candidate.centerZ() - depth / 2;
+            assertTrue(minX > 12 || minX + width <= 0 || minZ > 12 || minZ + depth <= 0);
+        }
+    }
+
+    @Test
+    void snowyVillageStreetGetsItsOwnSearchBudgetAndAnInwardEntrance() {
+        var street = new GuildCornerCandidateSearch.StructureFootprint(10, 22, 250, 260);
+        var house = new GuildCornerCandidateSearch.StructureFootprint(33, 38, 250, 257);
+        var candidates = GuildCornerCandidateSearch.besideRoads(21, 259, 7, 6, List.of(street), List.of(house));
+
+        assertTrue(candidates.contains(new GuildCornerCandidateSearch.Candidate(27, 253,
+                GuildCornerLandmarkState.CornerFacing.EAST)));
+        assertTrue(candidates.size() <= GuildCornerCandidateSearch.MAX_NEAR_STRUCTURE_CANDIDATES);
     }
 
     @Test

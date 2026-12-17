@@ -17,7 +17,7 @@ import net.minecraft.resources.Identifier;
 public final class BuildingPayloads {
     public static final UUID NONE = new UUID(0, 0);
     private BuildingPayloads() {}
-    public enum Kind { RECHECK, EXTEND, SELECT, CONFIRM, FOUND, RENAME, RELEASE, MANDATE, CLOSE, REBIND, PLACE_ASSIGN, PLACE_REMOVE, PROJECT, DIPLOMACY_PAGE, DIPLOMACY_OFFER, DIPLOMACY_ACCEPT, DIPLOMACY_MEETING, CRISIS_CHOICE, WORKSITE_CHECK }
+    public enum Kind { RECHECK, EXTEND, SELECT, CONFIRM, FOUND, RENAME, RELEASE, MANDATE, CLOSE, REBIND, PLACE_ASSIGN, PLACE_REMOVE, PROJECT, DIPLOMACY_PAGE, DIPLOMACY_OFFER, DIPLOMACY_ACCEPT, DIPLOMACY_MEETING, CRISIS_CHOICE, WORKSITE_CHECK, COMPACT_ACTION, COMPACT_CONTACT_PAGE, KEEP_OPEN }
     public enum Binding { UNREGISTERED, REGISTERED, CHANGED, ELSEWHERE }
     public record Deal(long revision,int status,int terms,boolean incoming,String reaction,int preferred,int personality,String need) {
         public Deal(long revision,int status,int terms,boolean incoming) { this(revision,status,terms,incoming,"none",0,0,"none"); }
@@ -98,11 +98,15 @@ public final class BuildingPayloads {
             bounded(remaining,4400);
         }
     }
-    public record MarketLayout(long revision,List<Stand> assigned,List<Stand> candidates,List<Travel> travel) {
+    public record MarketLayout(long revision,List<Stand> assigned,List<Stand> candidates,List<Travel> travel,int capacity) {
         public MarketLayout(long revision,List<Stand> assigned,List<Stand> candidates) { this(revision,assigned,candidates,List.of()); }
+        public MarketLayout(long revision,List<Stand> assigned,List<Stand> candidates,List<Travel> travel) {
+            this(revision,assigned,candidates,travel,1);
+        }
         public static final MarketLayout EMPTY=new MarketLayout(0,List.of(),List.of());
         public MarketLayout {
             if(revision<0) throw new IllegalArgumentException("Invalid market place revision");
+            bounded(capacity,5);
             bounded(assigned.size(),5); bounded(candidates.size(),32); assigned=List.copyOf(assigned); candidates=List.copyOf(candidates);
             bounded(travel.size(),5); travel=List.copyOf(travel);
             if(travel.stream().map(Travel::person).distinct().count()!=travel.size()) throw new IllegalArgumentException("Duplicate traveler");
@@ -118,12 +122,100 @@ public final class BuildingPayloads {
     public record Choice(UUID id, String name) {
         public Choice { Objects.requireNonNull(id); text(name, 96); }
     }
+    public enum CompactSection { STORY, PROJECT, AGENDA, MANAGEMENT }
+    public record CompactButton(UUID token, Component label, boolean name, int emblem, CompactSection section,
+                                boolean guided) {
+        public CompactButton(UUID token, Component label, boolean name, int emblem, CompactSection section) {
+            this(token, label, name, emblem, section, false);
+        }
+        public CompactButton(UUID token, Component label, boolean name, int emblem) {
+            this(token,label,name,emblem,CompactSection.STORY);
+        }
+        public CompactButton(UUID token, Component label, boolean name) { this(token,label,name,-1); }
+        public CompactButton { Objects.requireNonNull(token); Objects.requireNonNull(label); Objects.requireNonNull(section); }
+    }
+    public record CompactPanel(List<Component> lines, List<CompactButton> buttons, boolean crowned,
+                               int contactPage, int contactPages, List<Component> chronicle,
+                               String draftName, int draftEmblem, String realmName, int realmEmblem) {
+        public CompactPanel(List<Component> lines, List<CompactButton> buttons, boolean crowned,
+                            int contactPage, int contactPages, List<Component> chronicle, String draftName, int draftEmblem) {
+            this(lines,buttons,crowned,contactPage,contactPages,chronicle,draftName,draftEmblem,"",-1);
+        }
+        public static final CompactPanel EMPTY = new CompactPanel(List.of(), List.of());
+        public CompactPanel(List<Component> lines, List<CompactButton> buttons) { this(lines, buttons, false, 0, 1, List.of()); }
+        public CompactPanel(List<Component> lines, List<CompactButton> buttons, boolean crowned,
+                            int contactPage, int contactPages, List<Component> chronicle) {
+            this(lines,buttons,crowned,contactPage,contactPages,chronicle,"",-1);
+        }
+        public CompactPanel {
+            if (contactPage < 0 || contactPages < 1 || contactPages > 64 || contactPage >= contactPages)
+                throw new IllegalArgumentException("Invalid compact contact page");
+            text(realmName,96);
+            if (realmEmblem < -1 || realmEmblem >= de.quest.kingdom.CrownCompacts.Emblem.values().length)
+                throw new IllegalArgumentException("Invalid realm emblem");
+            bounded(lines.size(), 24);
+            bounded(buttons.size(), 64);
+            bounded(chronicle.size(), 64);
+            lines = List.copyOf(lines);
+            buttons = List.copyOf(buttons);
+            chronicle = List.copyOf(chronicle);
+        }
+        public boolean visible() { return !lines.isEmpty() || !buttons.isEmpty(); }
+        private void encode(RegistryFriendlyByteBuf buf) {
+            buf.writeBoolean(crowned);
+            buf.writeVarInt(contactPage);
+            buf.writeVarInt(contactPages);
+            buf.writeVarInt(lines.size());
+            for (Component line : lines) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, line);
+            buf.writeVarInt(buttons.size());
+            for (var button : buttons) {
+                buf.writeUUID(button.token());
+                ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, button.label());
+                buf.writeBoolean(button.name());
+                buf.writeVarInt(button.emblem());
+                buf.writeEnum(button.section());
+                buf.writeBoolean(button.guided());
+            }
+            buf.writeVarInt(chronicle.size());
+            for (Component entry : chronicle) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, entry);
+            buf.writeUtf(draftName, 96);
+            buf.writeVarInt(draftEmblem);
+            buf.writeUtf(realmName,96);
+            buf.writeVarInt(realmEmblem);
+        }
+        private static CompactPanel decode(RegistryFriendlyByteBuf buf) {
+            boolean crowned = buf.readBoolean();
+            int contactPage = buf.readVarInt(), contactPages = buf.readVarInt();
+            int count = bounded(buf.readVarInt(), 24);
+            List<Component> lines = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) lines.add(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf));
+            count = bounded(buf.readVarInt(), 64);
+            List<CompactButton> buttons = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                buttons.add(new CompactButton(buf.readUUID(), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
+                        buf.readBoolean(), buf.readVarInt(), buf.readEnum(CompactSection.class), buf.readBoolean()));
+            }
+            count = bounded(buf.readVarInt(), 64);
+            List<Component> chronicle = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) chronicle.add(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf));
+            return new CompactPanel(lines, buttons, crowned, contactPage, contactPages, chronicle, buf.readUtf(96),buf.readVarInt(),buf.readUtf(96),buf.readVarInt());
+        }
+    }
     public record View(UUID session, long revision, boolean open, BlockPos position, BuildingScanner.Role role,
                        BuildingScanner.Range range, BuildingScanner.Status status, UUID selectedVillage,
                        long villageRevision, UUID official, long anchorRevision, boolean manageable, boolean canFound,
                        int adults, int beds, boolean job, String name, List<Row> rows, List<Choice> villages,
                        String feedback,MarketLayout marketLayout,Recognition recognition,Diplomacy diplomacy,boolean foundingObserved,Binding binding,
-                       Component innOpening) implements CustomPacketPayload {
+                       Component innOpening, CompactPanel compact) implements CustomPacketPayload {
+        public View(UUID session,long revision,boolean open,BlockPos position,BuildingScanner.Role role,BuildingScanner.Range range,
+                    BuildingScanner.Status status,UUID selectedVillage,long villageRevision,UUID official,long anchorRevision,
+                    boolean manageable,boolean canFound,int adults,int beds,boolean job,String name,List<Row> rows,List<Choice> villages,
+                    String feedback,MarketLayout marketLayout,Recognition recognition,Diplomacy diplomacy,boolean foundingObserved,Binding binding,
+                    Component innOpening) {
+            this(session,revision,open,position,role,range,status,selectedVillage,villageRevision,official,anchorRevision,
+                    manageable,canFound,adults,beds,job,name,rows,villages,feedback,marketLayout,recognition,diplomacy,foundingObserved,
+                    binding,innOpening,CompactPanel.EMPTY);
+        }
         public View(UUID session,long revision,boolean open,BlockPos position,BuildingScanner.Role role,BuildingScanner.Range range,
                     BuildingScanner.Status status,UUID selectedVillage,long villageRevision,UUID official,long anchorRevision,
                     boolean manageable,boolean canFound,int adults,int beds,boolean job,String name,List<Row> rows,List<Choice> villages,
@@ -168,6 +260,7 @@ public final class BuildingPayloads {
         }
         public View {
             Objects.requireNonNull(innOpening);
+            Objects.requireNonNull(compact);
             Objects.requireNonNull(binding);
             Objects.requireNonNull(diplomacy);
             Objects.requireNonNull(recognition);
@@ -180,7 +273,7 @@ public final class BuildingPayloads {
             bounded(rows.size(), 13); bounded(villages.size(), 8); rows = List.copyOf(rows); villages = List.copyOf(villages);
             position = position.immutable();
         }
-        public static final Type<View> ID = new Type<>(Identifier.fromNamespaceAndPath("village-quest", "building_view"));
+        public static final Type<View> ID = new Type<>(Identifier.fromNamespaceAndPath("village-quest", "building_view_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.of((buf, view) -> {
             buf.writeUUID(view.session); buf.writeVarLong(view.revision); buf.writeBoolean(view.open); buf.writeBlockPos(view.position);
             buf.writeEnum(view.role); buf.writeEnum(view.range); buf.writeEnum(view.status); buf.writeUUID(view.selectedVillage);
@@ -194,6 +287,7 @@ public final class BuildingPayloads {
             buf.writeVarInt(view.villages.size()); for (Choice choice : view.villages) { buf.writeUUID(choice.id); buf.writeUtf(choice.name, 96); }
             buf.writeUtf(view.feedback, 128);
             buf.writeVarLong(view.marketLayout.revision()); writeStands(buf,view.marketLayout.assigned()); writeStands(buf,view.marketLayout.candidates());
+            buf.writeVarInt(view.marketLayout.capacity());
             buf.writeVarInt(view.marketLayout.travel().size()); for(var trip:view.marketLayout.travel()) {
                 buf.writeUUID(trip.person()); buf.writeUtf(trip.name(),48); buf.writeUtf(trip.home(),96); buf.writeUtf(trip.host(),96);
                 buf.writeUtf(trip.phase(),12); buf.writeVarInt(trip.remaining()); buf.writeBoolean(trip.paused()); buf.writeBoolean(trip.late());
@@ -218,6 +312,7 @@ public final class BuildingPayloads {
             buf.writeBoolean(view.foundingObserved());
             buf.writeEnum(view.binding());
             ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf,view.innOpening());
+            view.compact().encode(buf);
         }, buf -> {
             UUID session = buf.readUUID(); long revision = buf.readVarLong(); boolean open = buf.readBoolean(); BlockPos position = buf.readBlockPos();
             var role = buf.readEnum(BuildingScanner.Role.class); var range = buf.readEnum(BuildingScanner.Range.class);
@@ -234,9 +329,10 @@ public final class BuildingPayloads {
             int count = bounded(buf.readVarInt(), 8); List<Choice> choices = new ArrayList<>(count);
             for (int i = 0; i < count; i++) choices.add(new Choice(buf.readUUID(), buf.readUtf(96)));
             String feedback=buf.readUtf(128); long placeRevision=buf.readVarLong();
-            var stands=readStands(buf,5); var candidates=readStands(buf,32); int trips=bounded(buf.readVarInt(),5); var travel=new ArrayList<Travel>();
+            var stands=readStands(buf,5); var candidates=readStands(buf,32); int capacity=bounded(buf.readVarInt(),5);
+            int trips=bounded(buf.readVarInt(),5); var travel=new ArrayList<Travel>();
             for(int i=0;i<trips;i++) travel.add(new Travel(buf.readUUID(),buf.readUtf(48),buf.readUtf(96),buf.readUtf(96),buf.readUtf(12),buf.readVarInt(),buf.readBoolean(),buf.readBoolean()));
-            var layout=new MarketLayout(placeRevision,stands,candidates,travel);
+            var layout=new MarketLayout(placeRevision,stands,candidates,travel,capacity);
             long recognitionRevision=buf.readVarLong(); int level=bounded(buf.readVarInt(),5); boolean readOnly=buf.readBoolean();
             int missingCount=bounded(buf.readVarInt(),17); List<String> missing=new ArrayList<>();
             for(int i=0;i<missingCount;i++) missing.add(buf.readUtf(24));
@@ -256,7 +352,7 @@ public final class BuildingPayloads {
                     anchorRevision, manageable, canFound, adults, beds, job, name, rows, choices, feedback,layout,new Recognition(recognitionRevision,level,missing,readOnly,voices),
                     new Diplomacy(page,pages,partners,diplomacyReadOnly,new Crisis(buf.readUUID(),buf.readVarLong(),buf.readUtf(96),buf.readUtf(96),
                             buf.readUtf(16),buf.readUtf(32),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readBoolean(),buf.readUtf(16))),buf.readBoolean(),buf.readEnum(Binding.class),
-                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf));
+                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), CompactPanel.decode(buf));
         });
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
@@ -271,6 +367,31 @@ public final class BuildingPayloads {
             buf.writeUUID(action.target); buf.writeUtf(action.name, 96); buf.writeVarInt(action.index);
         }, buf -> new Action(buf.readUUID(), buf.readVarLong(), buf.readEnum(Kind.class), buf.readUUID(), buf.readUtf(96), bounded(buf.readVarInt(), 64)));
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+    public record CompactAction(UUID session, UUID request, UUID option, String name) implements CustomPacketPayload {
+        public static final Type<CompactAction> ID = new Type<>(Identifier.parse("village-quest:compact_action"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CompactAction> CODEC = StreamCodec.of((buf, action) -> {
+            buf.writeUUID(action.session());
+            buf.writeUUID(action.request());
+            buf.writeUUID(action.option());
+            buf.writeUtf(action.name(), 96);
+        }, buf -> new CompactAction(buf.readUUID(), buf.readUUID(), buf.readUUID(), buf.readUtf(96)));
+
+        public CompactAction { text(name, 96); }
+        @Override public Type<CompactAction> type() { return ID; }
+    }
+
+    public record CompactResult(UUID session, UUID request, boolean success, String feedback, Component detail) implements CustomPacketPayload {
+        public static final Type<CompactResult> ID = new Type<>(Identifier.parse("village-quest:compact_result"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CompactResult> CODEC = StreamCodec.of((buf, result) -> {
+            buf.writeUUID(result.session());
+            buf.writeUUID(result.request());
+            buf.writeBoolean(result.success());
+            buf.writeUtf(result.feedback(), 128);
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf,result.detail());
+        }, buf -> new CompactResult(buf.readUUID(), buf.readUUID(), buf.readBoolean(), buf.readUtf(128), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf)));
+
+        @Override public Type<CompactResult> type() { return ID; }
     }
     private static int bounded(int count, int maximum) {
         if (count < 0 || count > maximum) throw new IllegalArgumentException("Invalid building packet length"); return count;

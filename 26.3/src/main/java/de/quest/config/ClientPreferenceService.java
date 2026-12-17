@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Runtime copy of preferences a connected client explicitly shared with the server. */
 public final class ClientPreferenceService {
-    private static final Preferences DEFAULTS = new Preferences(true, true, true, true, 1.0f);
+    private static final Preferences DEFAULTS = new Preferences(true, ChatNotice.ALL, true, 1.0f);
     private static final Map<UUID, Preferences> PREFERENCES = new ConcurrentHashMap<>();
 
     private ClientPreferenceService() {}
@@ -19,8 +19,7 @@ public final class ClientPreferenceService {
         }
         PREFERENCES.put(player.getUUID(), new Preferences(
                 payload.questTrackerEnabledByDefault(),
-                payload.questAvailableChatNotifications(),
-                payload.caravanEventNotifications(),
+                payload.chatNoticeMask() & ChatNotice.ALL,
                 payload.questProgressSounds(),
                 Math.max(0.0f, Math.min(1.0f, payload.questProgressSoundVolume()))
         ));
@@ -31,11 +30,15 @@ public final class ClientPreferenceService {
     }
 
     public static boolean questAvailableChatNotifications(ServerPlayer player) {
-        return preferences(player).questAvailableChatNotifications();
+        return allows(player, ChatNotice.AVAILABLE);
     }
 
     public static boolean caravanEventNotifications(ServerPlayer player) {
-        return preferences(player).caravanEventNotifications();
+        return allows(player, ChatNotice.TRADE);
+    }
+
+    public static boolean allows(ServerPlayer player, ChatNotice notice) {
+        return notice.enabled(preferences(player).chatNoticeMask());
     }
 
     public static boolean questProgressSounds(ServerPlayer player) {
@@ -59,8 +62,7 @@ public final class ClientPreferenceService {
     }
 
     private record Preferences(boolean questTrackerEnabledByDefault,
-                               boolean questAvailableChatNotifications,
-                               boolean caravanEventNotifications,
+                               int chatNoticeMask,
                                boolean questProgressSounds,
                                float questProgressSoundVolume) {}
 }

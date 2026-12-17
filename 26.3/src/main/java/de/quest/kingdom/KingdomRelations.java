@@ -112,6 +112,15 @@ public final class KingdomRelations {
                 tag.getBooleanOr("aid",false),tag.contains("loyaltyCase"),tag.contains("loyaltyCase")
                     && tag.getStringOr("loyaltyCase","").equals(tag.getStringOr("reconciliationCase","")),tag.contains("reconciliationCase")));
     }
+    Optional<UUID> loyaltyCase(UUID a, UUID b, boolean reconciled) {
+        if (readOnly() || a == null || b == null || a.equals(b)) return Optional.empty();
+        var tag = pairs.get(key(a, b));
+        if (tag == null) return Optional.empty();
+        String resolution = tag.getStringOr("reconciliationCase", "");
+        String dispute = tag.getStringOr("loyaltyCase", "");
+        String selected = reconciled ? resolution : dispute.equals(resolution) ? "" : dispute;
+        return selected.isEmpty() ? Optional.empty() : Optional.of(UUID.fromString(selected));
+    }
     boolean delivered(UUID a,UUID b,UUID owner,UUID connection,int sequence) {
         if(readOnly() || a==null || b==null || a.equals(b) || owner==null || owner.equals(BuildingSessionPolicy.NONE)
                 || connection==null || connection.equals(BuildingSessionPolicy.NONE) || sequence<=0

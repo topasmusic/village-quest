@@ -32,7 +32,8 @@ public final class KingdomMarketPlaces {
         if(readOnly() || view==null || view.role()!=BuildingScanner.Role.MARKET || !state.anchors().maySpawn(anchor,now)) return List.of();
         var report=state.anchors().report(anchor).orElse(null); if(report==null) return List.of();
         var counters=report.stations().getOrDefault(BuildingScanner.Feature.STALL,Set.of());
-        var boxes=report.stations().getOrDefault(BuildingScanner.Feature.CONTAINER,Set.of()); var result=new ArrayList<Place>();
+        var boxes=report.stations().getOrDefault(BuildingScanner.Feature.CONTAINER,Set.of());
+        var byCounter=new LinkedHashMap<BlockPos,List<Place>>();
         var floor=report.walkable().stream().sorted(Comparator.<BlockPos>comparingDouble(p -> p.distSqr(view.position())).thenComparingLong(BlockPos::asLong)).toList();
         for(var position:floor) {
             var localCounters=new ArrayList<BlockPos>(); var localBoxes=new ArrayList<BlockPos>();
@@ -44,10 +45,44 @@ public final class KingdomMarketPlaces {
             }
             for(var counter:localCounters) for(var box:localBoxes) {
                 var place=new Place(0,view.revision(),position,counter,box);
-                if(evidenced(anchor,place,report)) { result.add(place); if(result.size()==32) return List.copyOf(result); }
+                if(evidenced(anchor,place,report)) {
+                    var positions=byCounter.computeIfAbsent(counter,ignored -> new ArrayList<>());
+                    if(positions.size()<32) positions.add(place);
+                }
             }
         }
+        var occupied=otherMarketBlocks(anchor);
+        for(var positions:byCounter.values()) positions.sort(Comparator
+                .comparing((Place p) -> touches(p,occupied))
+                .thenComparingDouble(p -> p.position.distSqr(p.counter))
+                .thenComparingDouble(p -> p.position.distSqr(p.container)));
+        var result=new ArrayList<Place>();
+        for(int index=0;index<32 && result.size()<32;index++) {
+            int previous=result.size();
+            for(var positions:byCounter.values()) {
+                if(index<positions.size()) result.add(positions.get(index));
+                if(result.size()==32) break;
+            }
+            if(previous==result.size()) break;
+        }
         return List.copyOf(result);
+    }
+    Set<BlockPos> otherMarketBlocks(UUID anchor) {
+        var view=state.anchors().anchor(anchor).orElse(null);
+        if(view==null) return Set.of();
+        var occupied=new HashSet<BlockPos>();
+        for(var entry:markets.entrySet()) {
+            if(entry.getKey().equals(anchor)) continue;
+            var other=state.anchors().anchor(entry.getKey()).orElse(null);
+            if(other==null || !other.dimension().equals(view.dimension())) continue;
+            for(var place:entry.getValue().places.values()) {
+                occupied.add(place.position); occupied.add(place.counter); occupied.add(place.container);
+            }
+        }
+        return occupied;
+    }
+    static boolean touches(Place place,Set<BlockPos> occupied) {
+        return occupied.contains(place.position) || occupied.contains(place.counter) || occupied.contains(place.container);
     }
     public Result assign(UUID actor,UUID town,long townRevision,UUID anchor,long anchorRevision,long revision,
                          int slot,BlockPos position,BlockPos counter,BlockPos container,long now) {
@@ -70,8 +105,13 @@ public final class KingdomMarketPlaces {
             }
         }
         var market=markets.computeIfAbsent(anchor,ignored -> new Market());
-        if(place.equals(market.places.get(slot))) return Result.UNCHANGED;
-        market.places.put(slot,place); market.revision++; state.setDirty(); return Result.APPLIED;
+        if(place.equals(market.places.get(slot))) {
+            state.marketStory().completeMarket(town,now);
+            return Result.UNCHANGED;
+        }
+        market.places.put(slot,place); market.revision++; state.setDirty();
+        state.marketStory().completeMarket(town,now);
+        return Result.APPLIED;
     }
     public Result remove(UUID actor,UUID town,long townRevision,UUID anchor,long anchorRevision,long revision,int slot) {
         Result access=access(actor,town,townRevision,anchor,anchorRevision,revision); if(access!=null) return access;

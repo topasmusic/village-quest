@@ -63,7 +63,8 @@ final class QuestPartySessions {
     static SharedQuestRuntime sharedStorySession(ServerLevel world, UUID playerId,
                                                   StoryArcType arcType, int chapterIndex) {
         PartyRuntime party = QuestPartyService.partyFor(playerId);
-        if (world == null || party == null || arcType == null || !matchesStorySession(party, arcType, chapterIndex)) {
+        if (world == null || party == null || !QuestShareProfiles.isStoryShareable(arcType)
+                || !matchesStorySession(party, arcType, chapterIndex)) {
             return null;
         }
         if (arcType==StoryArcType.LIVING_KINGDOMS && !QuestPartyService.matchesKingdomVillageBinding(
@@ -74,7 +75,8 @@ final class QuestPartySessions {
     static SharedQuestRuntime sharedStorySessionForType(ServerLevel world, UUID playerId,
                                                          StoryArcType arcType, int chapterIndex) {
         PartyRuntime party = QuestPartyService.partyFor(playerId);
-        if (world == null || party == null || arcType == null || !matchesStorySession(party, arcType, chapterIndex)) {
+        if (world == null || party == null || !QuestShareProfiles.isStoryShareable(arcType)
+                || !matchesStorySession(party, arcType, chapterIndex)) {
             return null;
         }
         return sessionFor(party,arcType);

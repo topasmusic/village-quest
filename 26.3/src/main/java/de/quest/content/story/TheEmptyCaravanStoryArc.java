@@ -57,8 +57,8 @@ public final class TheEmptyCaravanStoryArc implements StoryArcDefinition {
     }
 
     @Override
-    public boolean isUnlocked(ServerLevel world, UUID playerId) {
-        return StoryQuestService.isCompleted(world, playerId, StoryArcType.SHADOWS_ON_THE_TRADE_ROAD);
+    public List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        return List.of(StoryQuestService.storyCompletionRequirement(world, playerId, StoryArcType.SHADOWS_ON_THE_TRADE_ROAD));
     }
 
     @Override

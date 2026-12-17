@@ -1,7 +1,5 @@
 package de.quest.quest.special;
 
-import net.minecraft.util.Prediction;
-import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import com.mojang.datafixers.util.Pair;
 import de.quest.caravan.TradeRouteService;
@@ -486,6 +484,12 @@ public final class SurveyorCompassQuestService {
         return RelicQuestProgressionService.hasStoryRequirement(world, playerId, SpecialQuestKind.SURVEYOR_COMPASS)
                 || data.getPendingSpecialOfferKind() == SpecialQuestKind.SURVEYOR_COMPASS
                 || data.getSurveyorCompassQuestStage() != RelicQuestStage.NONE;
+    }
+
+    static void abandon(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
+        clearHomeConfirmation(world, data);
+        LAST_HINTS.remove(player.getUUID());
+        data.resetSurveyorCompassQuest();
     }
 
     public static SpecialQuestStatus openStatus(ServerLevel world, UUID playerId) {
@@ -1364,12 +1368,11 @@ public final class SurveyorCompassQuestService {
     }
 
     private static void completeQuest(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
-        giveOrDrop(player, GuildArchiveService.issueInitial(world, player, ArchiveItem.SURVEYORS_COMPASS,
-                new ItemStack(ModItems.SURVEYORS_COMPASS)));
-        if (!de.quest.data.PersonalResetReceipts.has(data, "relic.surveyor")) {
-            de.quest.data.PersonalResetReceipts.record(data, "relic.surveyor");
-            giveOrDrop(player, new ItemStack(Items.NETHERITE_INGOT, BONUS_INGOT_COUNT));
-        }
+        boolean bonus=!de.quest.data.PersonalResetReceipts.has(data,"relic.surveyor");
+        var goods=RelicQuestCompletion.queue(world,player,ArchiveItem.SURVEYORS_COMPASS,new ItemStack(ModItems.SURVEYORS_COMPASS),
+                bonus?new ItemStack(Items.NETHERITE_INGOT,BONUS_INGOT_COUNT):ItemStack.EMPTY);
+        if (goods.isEmpty()) return;
+        if (bonus) de.quest.data.PersonalResetReceipts.record(data,"relic.surveyor");
         data.setPendingSpecialOfferKind(null);
         data.setSurveyorCompassQuestStage(RelicQuestStage.COMPLETED);
         de.quest.network.GameplayStatsEvent.send(player, "quest", "completed", "special_surveyor_compass");
@@ -1379,15 +1382,7 @@ public final class SurveyorCompassQuestService {
         data.setSurveyorCompassPickaxeReadyProgress(PICKAXE_READY_TARGET);
         markDirty(world);
 
-        Component divider = Component.literal("------------------------------").withStyle(ChatFormatting.GRAY);
-        MutableComponent body = Component.empty()
-                .append(divider.copy()).append(Component.literal("\n"))
-                .append(Texts.completedTitle(title(), ChatFormatting.GOLD)).append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.surveyor_compass.completed.1")).append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.surveyor_compass.completed.2")).append(Component.literal("\n"))
-                .append(divider.copy());
-        player.sendSystemMessage(body, false);
-        world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.05f);
+        RelicQuestCompletion.finish(world,player,title(),"surveyor_compass",goods.orElseThrow());
         maybeNotifyBiomeCalibrationAvailable(world, player);
         refreshQuestUi(world, player);
     }
@@ -1435,21 +1430,6 @@ public final class SurveyorCompassQuestService {
         player.sendSystemMessage(Component.translatable("message.village-quest.special.surveyor_compass.structures_unlocked").withStyle(ChatFormatting.GOLD), false);
         world.playSound(null, player.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.8f, 1.0f);
         return true;
-    }
-
-    private static void giveOrDrop(ServerPlayer player, ItemStack stack) {
-        ItemStack remainder = stack.copy();
-        boolean inserted = player.getInventory().add(remainder);
-        if (!inserted || !remainder.isEmpty()) {
-            if (!remainder.isEmpty()) {
-                player.drop(remainder, false, Prediction.SERVER_ONLY);
-            }
-            player.sendSystemMessage(Component.translatable("message.village-quest.daily.inventory_full.prefix").withStyle(ChatFormatting.GRAY)
-                    .append(stack.getDisplayName())
-                    .append(Component.translatable("message.village-quest.daily.inventory_full.suffix").withStyle(ChatFormatting.GRAY)), false);
-        } else {
-            player.inventoryMenu.broadcastChanges();
-        }
     }
 
     private static int biomeImprintCount(PlayerQuestData data) {

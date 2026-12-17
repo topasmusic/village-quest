@@ -5,7 +5,8 @@ import static org.mockito.Mockito.*;
 import de.quest.caravan.TradeContractRefundLedger;
 import de.quest.caravan.TradeContractType;
 import de.quest.caravan.TradeGuildService;
-import java.util.Arrays;
+import de.quest.reward.RewardDeliveryTestBridge;
+import de.quest.reward.VanillaRewardService;
 import java.util.UUID;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -14,7 +15,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,27 +30,49 @@ final class CaravanFreightDeliveryTest {
         Items.STONE.builtInRegistryHolder().bindComponents(components);
         for (var type : TradeContractType.values()) type.item().builtInRegistryHolder().bindComponents(components);
     }
-    @Test void aFullInventoryRetainsFreightAndLaterFreeSpaceClaimsOnlyWhatFits() throws Exception {
-        MinecraftServer server = mock(MinecraftServer.class); ServerLevel world = mock(ServerLevel.class); ServerPlayer player = mock(ServerPlayer.class);
-        Inventory inventory = mock(Inventory.class); UUID id = UUID.randomUUID();
-        when(world.getServer()).thenReturn(server); when(player.getUUID()).thenReturn(id); when(player.getInventory()).thenReturn(inventory);
-        var menuField = net.minecraft.world.entity.player.Player.class.getField("inventoryMenu");
-        menuField.setAccessible(true); menuField.set(player, mock(InventoryMenu.class));
-        ItemStack[] slots = new ItemStack[41]; Arrays.setAll(slots, i -> i < 36 ? new ItemStack(Items.STONE, 64) : ItemStack.EMPTY);
-        when(inventory.getContainerSize()).thenReturn(41); when(inventory.getItem(anyInt())).thenAnswer(call -> slots[call.getArgument(0, Integer.class)]);
-        doAnswer(call -> { slots[call.getArgument(0, Integer.class)] = call.getArgument(1); return null; }).when(inventory).setItem(anyInt(), any(ItemStack.class));
-        QuestState state = QuestState.fromNbt(new CompoundTag()); var data = state.getPlayerData(id);
+    @Test void aLegacyRefundBecomesOneClaimAndPartialDeliveryKeepsTheRemainder() {
+        var server = mock(MinecraftServer.class);
+        var world = mock(ServerLevel.class);
+        var player = mock(ServerPlayer.class);
+        var inventory = mock(Inventory.class);
+        var actor = UUID.randomUUID();
+        when(world.getServer()).thenReturn(server);
+        when(world.registryAccess()).thenReturn(RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY));
+        when(player.getUUID()).thenReturn(actor);
+        when(player.getInventory()).thenReturn(inventory);
+        when(player.isAlive()).thenReturn(true);
+        var slots = new SimpleContainer(36);
+        for (int slot = 0; slot < slots.getContainerSize(); slot++) slots.setItem(slot, new ItemStack(Items.STONE, 64));
+        when(inventory.getContainerSize()).thenReturn(slots.getContainerSize());
+        when(inventory.getItem(anyInt())).thenAnswer(call -> slots.getItem(call.getArgument(0)));
+        when(inventory.add(any(ItemStack.class))).thenAnswer(call -> {
+            var stack = call.getArgument(0, ItemStack.class);
+            stack.setCount(slots.addItem(stack).getCount());
+            return stack.isEmpty();
+        });
+        var quests = QuestState.fromNbt(new CompoundTag());
+        var data = quests.getPlayerData(actor);
+        var cargo = TradeContractType.values()[0].item();
         assertTrue(TradeContractRefundLedger.queue(data, 1, 32));
-        try (var lookup = mockStatic(QuestState.class)) {
-            lookup.when(() -> QuestState.get(server)).thenReturn(state);
+        try (var lookup = mockStatic(QuestState.class);
+             var delivery = new RewardDeliveryTestBridge(world, player, quests)) {
+            lookup.when(() -> QuestState.get(server)).thenReturn(quests);
             TradeGuildService.deliverPendingRefund(world, player);
-            assertEquals(32, TradeContractRefundLedger.peek(data).getFirst().amount()); verify(inventory, never()).setItem(anyInt(), any());
-            var cargo = TradeContractType.values()[0].item(); slots[0] = new ItemStack(cargo, new ItemStack(cargo).getMaxStackSize() - 1);
+            assertTrue(TradeContractRefundLedger.peek(data).isEmpty());
+            assertEquals(32, VanillaRewardService.queuedItems(world, player).getFirst().getCount());
+            assertEquals(0, VanillaRewardService.claim(world, player));
+
+            slots.setItem(0, new ItemStack(cargo, 63));
+            assertEquals(1, VanillaRewardService.claim(world, player));
+            assertEquals(64, slots.getItem(0).getCount());
+            assertEquals(31, VanillaRewardService.queuedItems(world, player).getFirst().getCount());
+
+            slots.setItem(1, ItemStack.EMPTY);
+            assertEquals(31, VanillaRewardService.claim(world, player));
+            assertEquals(31, slots.getItem(1).getCount());
             TradeGuildService.deliverPendingRefund(world, player);
-            assertEquals(31, TradeContractRefundLedger.peek(data).getFirst().amount());
-            slots[1] = ItemStack.EMPTY; TradeGuildService.deliverPendingRefund(world, player);
-            assertTrue(TradeContractRefundLedger.peek(data).isEmpty()); assertEquals(31, slots[1].getCount());
-            TradeGuildService.deliverPendingRefund(world, player); assertEquals(31, slots[1].getCount());
+            assertEquals(0, VanillaRewardService.claim(world, player));
+            assertTrue(VanillaRewardService.queuedItems(world, player).isEmpty());
         }
     }
 }

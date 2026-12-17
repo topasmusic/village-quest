@@ -43,7 +43,7 @@ public final class QuestBookHelper {
 
     private QuestBookHelper() {}
 
-    private static JournalPayload buildPayload(ServerLevel world, ServerPlayer player, int action) {
+    private static JournalPayload buildPayload(ServerLevel world, ServerPlayer player, int action,List<JournalActiveQuest> quests) {
         UUID pid = player.getUUID();
 
         DailyQuestService.QuestStatus daily = DailyQuestService.openQuestStatus(world, pid);
@@ -163,6 +163,7 @@ public final class QuestBookHelper {
                 .toList();
         List<Component> networkGuildLines = new java.util.ArrayList<>(VillageGuildService.statusLines(world, pid));
         networkGuildLines.add(Component.translatable("message.village-quest.kingdom.attack_warning.rules"));
+        networkGuildLines.addAll(1, de.quest.kingdom.KingdomProjectKnowledge.journal(world, pid));
         networkGuildLines.addAll(de.quest.kingdom.KingdomVillageService.guestArrivals(world,pid));
         var artifactData=de.quest.data.QuestState.get(world.getServer()).getPlayerData(pid);
         if(artifactData.hasMilestoneFlag(de.quest.kingdom.ArtifactJourneyProgress.PREFIX+"finale")) {
@@ -232,15 +233,21 @@ public final class QuestBookHelper {
                 networkNextAction,
                 networkSummary,
                 networkVillageData,
-                networkGuildLines, QuestTrackerService.journalEntries(world,player)
+                networkGuildLines, quests,
+                de.quest.kingdom.CrownCompactsDesk.journal(world, pid),
+                de.quest.kingdom.CrownCompactsRewards.distinction(artifactData)
         );
     }
 
     public static boolean openJournal(ServerLevel world, ServerPlayer player) {
+        return openJournal(world, player, false);
+    }
+
+    public static boolean openJournal(ServerLevel world, ServerPlayer player, boolean questTab) {
         if (!de.quest.network.ProgressionProtocol.require(player)) return false;
         UUID pid = player.getUUID();
         JOURNAL_ENABLED.add(pid);
-        sendPayload(player, buildPayload(world, player, JournalPayload.ACTION_OPEN));
+        sendSnapshot(world,player,questTab ? JournalPayload.ACTION_OPEN_QUESTS : JournalPayload.ACTION_OPEN);
         return true;
     }
 
@@ -259,6 +266,7 @@ public final class QuestBookHelper {
             return;
         }
         UUID pid = player.getUUID();
+        QuestAbandonment.closed(pid);
         if (!JOURNAL_ENABLED.remove(pid)) {
             return;
         }
@@ -323,6 +331,7 @@ public final class QuestBookHelper {
             return;
         }
         JOURNAL_ENABLED.remove(playerId);
+        QuestAbandonment.closed(playerId);
         de.quest.reputation.ReputationInteractionService.remove(playerId);
         LAST_JOURNAL_REFRESH.remove(playerId);
     }
@@ -347,15 +356,62 @@ public final class QuestBookHelper {
         if (!JOURNAL_ENABLED.contains(player.getUUID())) {
             return;
         }
-        sendPayload(player, buildPayload(world, player, JournalPayload.ACTION_UPDATE));
+        sendSnapshot(world,player,JournalPayload.ACTION_UPDATE);
+    }
+
+    private static void sendSnapshot(ServerLevel world,ServerPlayer player,int action) {
+        if (!de.quest.network.ProgressionProtocol.require(player)) return;
+        var quests=QuestAbandonment.snapshot(world, player, QuestTrackerService.journalEntries(world,player));
+        var first=quests.subList(0,Math.min(quests.size(),TrackerEntry.MAX_ENTRIES));
+        var payload=buildPayload(world,player,action,first);
+        de.quest.network.ActiveQuestOverflowPayload.send(player,false,quests);
+        sendPayload(player,payload);
+        if (ServerPlayNetworking.canSend(player, de.quest.network.JourneyPayload.ID)) {
+            ServerPlayNetworking.send(player, JourneyView.build(world, player, quests));
+        }
     }
 
     private static void sendPayload(ServerPlayer player, JournalPayload payload) {
         if (!de.quest.network.ProgressionProtocol.require(player)) return;
         ServerPlayNetworking.send(player, payload);
-        if (payload.action() != JournalPayload.ACTION_CLOSE) de.quest.reputation.ReputationInteractionService.sendJournal(player);
+        if (payload.action() != JournalPayload.ACTION_CLOSE) {
+            de.quest.reputation.ReputationInteractionService.sendJournal(player);
+            sendArchive(player);
+        }
     }
 
+    private static void sendArchive(ServerPlayer player) {
+        if (!ServerPlayNetworking.canSend(player,de.quest.network.JournalArchivePayload.ID)) return;
+        var world=player.level().getServer().overworld();
+        var data=de.quest.data.QuestState.get(world.getServer()).getPlayerData(player.getUUID());
+        var records=new java.util.ArrayList<de.quest.network.JournalArchivePayload.Entry>();
+        for (var arc:de.quest.quest.story.StoryArcType.values()) {
+            if (!StoryQuestService.isCompleted(world,player.getUUID(),arc)) continue;
+            var title=arc==de.quest.quest.story.StoryArcType.FERRY_ROAD
+                    ? de.quest.ferry.FerryDiscovery.text("title") : Component.translatable("quest.village-quest.story."+arc.id()+".title");
+            records.add(new de.quest.network.JournalArchivePayload.Entry("story:"+arc.id(),title));
+        }
+        records.addAll(de.quest.ferry.FerryRuneAdventure.archive(data));
+        records.addAll(de.quest.ferry.PhaseBAdventure.archive(data));
+        if (de.quest.guildtown.GuildTownProgress.finaleClaimed(data))
+            records.add(new de.quest.network.JournalArchivePayload.Entry("guild:concord", JourneyView.text("concord")));
+        records.addAll(QuestCompletionHistory.entries(data));
+        records.addAll(SpecialQuestService.archive(world,player.getUUID()));
+        records.addAll(de.quest.guildtown.GuildTownAfterstoryService.archive(data));
+        records.addAll(de.quest.ambient.EncounterQuestService.archive(player));
+        records.addAll(de.quest.reward.StoryRewardService.archive(world,player,data));
+        records.addAll(de.quest.kingdom.LivingWorldStories.archive(world,data));
+        if (de.quest.data.PersonalResetReceipts.has(data,de.quest.hall.HallGallery.COMPLETION_RECEIPT))
+            records.add(new de.quest.network.JournalArchivePayload.Entry("special:hall_legacy",
+                    Component.translatable("quest.village-quest.hall.title")));
+        int freight=de.quest.caravan.TradeGuildService.completedContracts(data);
+        if (freight>0) records.add(new de.quest.network.JournalArchivePayload.Entry("special:freight:completed",
+                Component.translatable("screen.village-quest.journal.freight_completed"),freight));
+        int pageSize=de.quest.network.JournalArchivePayload.PAGE_SIZE;
+        for (int start=0;start<Math.max(1,records.size());start+=pageSize)
+            ServerPlayNetworking.send(player,new de.quest.network.JournalArchivePayload(start>0,
+                    records.subList(start,Math.min(records.size(),start+pageSize))));
+    }
     private static boolean hasInventoryItem(ServerPlayer player, Item item) {
         if (player == null || item == null) {
             return false;

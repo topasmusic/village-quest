@@ -25,6 +25,19 @@ public abstract class BlockItemMixin {
         }
     }
 
+    @Inject(method = "canPlace", at = @At("HEAD"), cancellable = true)
+    private void villageQuest$protectHallCrystal(BlockPlaceContext context,
+            net.minecraft.world.level.block.state.BlockState state, CallbackInfoReturnable<Boolean> cir) {
+        var level=context.getLevel();
+        var pos=context.getClickedPos();
+        boolean reserved=de.quest.hall.HallFixtureBlock.blocksCrystalPlacement(level,pos);
+        if (state.getBlock() instanceof net.minecraft.world.level.block.BedBlock) {
+            var head=pos.relative(state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING));
+            reserved |= de.quest.hall.HallFixtureBlock.blocksCrystalPlacement(level,head);
+        }
+        if (reserved) cir.setReturnValue(false);
+    }
+
     @Inject(method = "place", at = @At("RETURN"))
     private void villageQuest$trackSuccessfulPlacement(BlockPlaceContext context,
                                                        CallbackInfoReturnable<InteractionResult> cir) {
@@ -35,6 +48,8 @@ public abstract class BlockItemMixin {
         }
 
         BlockItem item = (BlockItem) (Object) this;
+        if (item.getBlock() == net.minecraft.world.level.block.Blocks.SNOW)
+            de.quest.hall.ConstructionSnow.recordPlacement(world,context.getClickedPos());
         QuestState.get(world.getServer()).markTerrainModified(world,context.getClickedPos());
         GuildTownService.onPlaceBlock(world, player, context.getClickedPos(), item.getDefaultInstance());
         de.quest.quest.special.LutteCoastalQuest.placed(world,player,context.getClickedPos());

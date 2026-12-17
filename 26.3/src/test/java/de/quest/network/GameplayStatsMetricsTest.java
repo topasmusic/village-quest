@@ -18,9 +18,16 @@ final class GameplayStatsMetricsTest {
             assertTrue(GameplayStatsMetrics.valid("quest."+action+".pilgrim_"+type.id()));
         for (var type : Kind.values()) for (String action : new String[]{"started", "completed"})
             assertTrue(GameplayStatsMetrics.valid("quest."+action+".encounter_"+type.key()));
-        for (var arc : StoryArcType.values()) for (int chapter=1;chapter<=arc.chapterCount();chapter++)
+        for (var arc : StoryArcType.values()) {
+            for (int chapter=1;chapter<=arc.chapterCount();chapter++)
             for (String action : new String[]{"started", "completed"})
-                assertTrue(GameplayStatsMetrics.valid("story."+action+"."+arc.id()+"_"+chapter));
+                assertEquals(arc != StoryArcType.FERRY_ROAD,
+                        GameplayStatsMetrics.valid("story."+action+"."+arc.id()+"_"+chapter),
+                        "The Phase A adventure is outside the existing telemetry catalog");
+        }
+        assertTrue(GameplayStatsMetrics.valid("quest.completed.special_raphael"));
+        assertTrue(GameplayStatsMetrics.valid("funnel.living_kingdoms_1.council"));
+        assertFalse(GameplayStatsMetrics.valid("funnel.living_kingdoms_1.player_alice"));
     }
     @Test void noFreeTextOrPlayerIdsCanBeEncodedAsMetrics() {
         for (String metric : new String[]{"quest.started.player_alice","quest.completed.123e4567-e89b-12d3-a456-426614174000","story.started.failing_harvest_99","story.abandoned.failing_harvest_1","quest.completed.daily_honey\nname",""})

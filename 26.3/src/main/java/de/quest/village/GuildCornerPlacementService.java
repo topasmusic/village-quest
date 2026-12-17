@@ -50,11 +50,12 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
  */
 public final class GuildCornerPlacementService {
     private static final long VISIT_CHECK_INTERVAL_TICKS = 40L;
-    private static final long EXISTING_VILLAGE_INHABITED_TICKS = 72_000L;
-    private static final int MAX_SURFACE_DELTA = 1;
+    private static final long COMPACT_FALLBACK_DELAY_TICKS = 1_200L;
+    private static final int MAX_SURFACE_DELTA = 3;
     private static final int NETWORK_SAFETY_RADIUS = 8;
     private static final ConcurrentMap<UUID, Long> NEXT_VISIT_CHECK = new ConcurrentHashMap<>();
     private static final Map<MinecraftServer, Map<GuildCornerLandmarkState.VillageKey, Long>> NEXT_SITE_CHECK = new java.util.WeakHashMap<>();
+    private static final Map<MinecraftServer, Map<GuildCornerLandmarkState.VillageKey, Long>> FIRST_SITE_CHECK = new java.util.WeakHashMap<>();
 
     private GuildCornerPlacementService() {}
 
@@ -95,11 +96,17 @@ public final class GuildCornerPlacementService {
         GuildCornerLandmarkState.VillageKey key = new GuildCornerLandmarkState.VillageKey(
                 GuildCornerLandmarkState.dimensionKey(world), marker.centerX(), marker.centerZ());
         GuildCornerLandmarkState.LandmarkSnapshot existing = observedLandmark(world, state, key);
-        if (existing != null && existing.status() != GuildCornerLandmarkState.LandmarkStatus.PENDING) return;
+        boolean upgrade = state.canUpgradeCompact(existing);
+        if (existing != null && existing.status() != GuildCornerLandmarkState.LandmarkStatus.PENDING && !upgrade) return;
         var next = NEXT_SITE_CHECK.computeIfAbsent(world.getServer(), ignored -> new HashMap<>());
         if (gameTime < next.getOrDefault(key, 0L)) return;
         if (next.size() >= GuildCornerLandmarkState.MAX_LANDMARKS && !next.containsKey(key)) next.clear();
-        next.put(key, gameTime + 600);
+        next.put(key, gameTime + (upgrade ? 1_200 : 600));
+
+        if (upgrade) {
+            upgradeCompact(world, state, existing, marker, true);
+            return;
+        }
 
         // Previously exhausted or incompatible reservations still get a compact recovery attempt.
         if (existing != null && !state.canAttemptAutomaticPlacement(key, gameTime)) {
@@ -108,30 +115,43 @@ public final class GuildCornerPlacementService {
 
         TemplateHandle template = loadTemplate(world, existing == null
                 ? classifyStyle(world, marker.centerX(), marker.centerZ()) : existing.style());
-        if (template == null) { placeCompact(world, state, key, marker, visitor, true); return; }
+        if (template == null) {
+            if (placeCompact(world, state, key, marker, visitor, true))
+                logCompactFallback(key, "the decorative template was unavailable or failed validation");
+            return;
+        }
 
         if (existing != null) {
             if (GuildCornerCandidateSearch.nearBuilding(existing.cornerPos().getX(), existing.cornerPos().getZ(), marker.buildings())
                     && playersClear(world, existing.footprint()))
-                retryReservedPlacement(world, state, existing, template, gameTime);
+                retryReservedPlacement(world, state, existing, template, marker, gameTime);
             if (state.snapshot(key).filter(s -> s.status() == GuildCornerLandmarkState.LandmarkStatus.PENDING).isPresent())
                 placeCompact(world, state, key, marker, visitor, true);
             return;
         }
-        boolean edited = isExistingOrEditedVillage(world, marker);
-        Site site = edited ? null : findSite(world, marker, template, true);
-        GuildCornerPlacementPolicy.VisitContext context = new GuildCornerPlacementPolicy.VisitContext(
-                true, site != null, edited, false, site != null, false, true);
-        if (GuildCornerPlacementPolicy.decide(null, context)
-                != GuildCornerPlacementPolicy.Decision.RESERVE_AND_PLACE_AUTOMATICALLY) {
-            placeCompact(world, state, key, marker, visitor, true);
+        Site site = findSite(world, marker, template, true);
+        var firstChecks = FIRST_SITE_CHECK.computeIfAbsent(world.getServer(), ignored -> new HashMap<>());
+        if (firstChecks.size() >= GuildCornerLandmarkState.MAX_LANDMARKS && !firstChecks.containsKey(key)) firstChecks.clear();
+        if (site == null) {
+            long firstCheck = firstChecks.computeIfAbsent(key, ignored -> gameTime);
+            if (gameTime - firstCheck >= COMPACT_FALLBACK_DELAY_TICKS
+                    && placeCompact(world, state, key, marker, visitor, true)) {
+                firstChecks.remove(key);
+                logCompactFallback(key, "no safe loaded site with a walkable approach passed the search");
+            }
             return;
         }
 
+        firstChecks.remove(key);
         GuildCornerLandmarkState.ReservationResult reservation = state.reserve(key, site.postPos(),
                 site.facing(), template.style(), site.footprint());
         if (!reservation.created()) return;
-        placeReserved(world, state, reservation.landmark(), template, site, gameTime);
+        placeReserved(world, state, reservation.landmark(), template, site);
+    }
+
+    private static void logCompactFallback(GuildCornerLandmarkState.VillageKey key, String reason) {
+        VillageQuest.LOGGER.info("Guild Corner at village {},{} used a compact Notice Post because {}",
+                key.anchorX(), key.anchorZ(), reason);
     }
 
     /**
@@ -155,6 +175,8 @@ public final class GuildCornerPlacementService {
                     ? ManualPlacementResult.PLACED : ManualPlacementResult.SITE_UNSAFE;
         }
         if (existing != null && existing.status() == GuildCornerLandmarkState.LandmarkStatus.GENERATED) {
+            if (state.canUpgradeCompact(existing) && upgradeCompact(world, state, existing, marker, false))
+                return ManualPlacementResult.PLACED;
             return ManualPlacementResult.ALREADY_GENERATED;
         }
         GuildCornerLandmarkState.CornerStyle style = existing == null
@@ -175,7 +197,7 @@ public final class GuildCornerPlacementService {
                     || !GuildCornerCandidateSearch.nearBuilding(existing.cornerPos().getX(), existing.cornerPos().getZ(), marker.buildings()))
                 return placeCompact(world, state, key, marker, player.blockPosition())
                         ? ManualPlacementResult.PLACED : ManualPlacementResult.SITE_UNSAFE;
-            retryReservedPlacement(world, state, existing, template, gameTime);
+            retryReservedPlacement(world, state, existing, template, marker, gameTime);
             GuildCornerLandmarkState.LandmarkSnapshot updated = state.snapshot(key).orElse(existing);
             return updated.status() == GuildCornerLandmarkState.LandmarkStatus.GENERATED
                     || placeCompact(world, state, key, marker, player.blockPosition())
@@ -191,7 +213,7 @@ public final class GuildCornerPlacementService {
         GuildCornerLandmarkState.ReservationResult reservation = state.reserve(key, site.postPos(),
                 site.facing(), template.style(), site.footprint());
         if (!reservation.created()) return ManualPlacementResult.SITE_UNSAFE;
-        placeReserved(world, state, reservation.landmark(), template, site, gameTime);
+        placeReserved(world, state, reservation.landmark(), template, site);
         return state.snapshot(key).map(snapshot -> snapshot.status() == GuildCornerLandmarkState.LandmarkStatus.GENERATED
                 || placeCompact(world, state, key, marker, player.blockPosition())
                 ? ManualPlacementResult.PLACED : ManualPlacementResult.SITE_UNSAFE)
@@ -205,6 +227,7 @@ public final class GuildCornerPlacementService {
     public static void resetRuntimeState() {
         NEXT_VISIT_CHECK.clear();
         NEXT_SITE_CHECK.clear();
+        FIRST_SITE_CHECK.clear();
     }
 
     /** All normal replacements, including explosions, are terminal so recovery cannot farm dropped boards. */
@@ -238,7 +261,12 @@ public final class GuildCornerPlacementService {
                 int y = compactSurfaceY(world, x, z, marker) + 1;
                 if (y <= world.getMinY() || y + 2 >= world.getMaxY()) continue;
                 BlockPos root = new BlockPos(x, y, z);
-                for (var facing : GuildCornerLandmarkState.CornerFacing.values()) {
+                var facings = java.util.Arrays.stream(GuildCornerLandmarkState.CornerFacing.values())
+                        .map(facing -> new Access(facing, routeDistance(world, marker, root, direction(facing), 1)))
+                        .filter(access -> access.distance() >= 0)
+                        .sorted(java.util.Comparator.comparingInt(Access::distance)).toList();
+                for (var access : facings) {
+                    var facing = access.facing();
                     Direction direction = direction(facing);
                     java.util.function.Function<BlockPos, BlockState> read = pos -> {
                         if (!world.hasChunkAt(pos) || !world.getWorldBorder().isWithinBounds(pos)
@@ -249,16 +277,16 @@ public final class GuildCornerPlacementService {
                     if (!GuildNoticePostSite.isSafe(root, direction, read)) continue;
                     // Never fill a standing player's or mob's space, including the board's overhang.
                     var footprint = GuildNoticePostSite.footprint(root, direction);
+                    if (overlapsBuilding(footprint, marker.buildings()) || automatic && modifiedFootprint(world, footprint)) continue;
+                    if (!clearOfAnchors(world, root)) continue;
+                    if (GuildNoticePostBlock.occupiedPositions(root, direction).stream()
+                            .anyMatch(pos -> world.getBlockState(pos.below()).is(Blocks.DIRT_PATH))) continue;
                     if (automatic && !playersClear(world, footprint)) continue;
                     var box = new net.minecraft.world.phys.AABB(footprint.minX(), footprint.minY(), footprint.minZ(),
                             footprint.maxX() + 1, footprint.maxY() + 1, footprint.maxZ() + 1);
                     if (!world.getEntities((net.minecraft.world.entity.Entity) null, box, entity -> entity.isAlive()).isEmpty()) continue;
                     var before = new HashMap<BlockPos, BlockState>();
                     for (BlockPos pos : GuildNoticePostBlock.occupiedPositions(root, direction)) before.put(pos, world.getBlockState(pos));
-                    for (int step = 1; step <= 2; step++) {
-                        var feet = root.relative(direction.getOpposite(), step);
-                        before.put(feet, world.getBlockState(feet)); before.put(feet.above(), world.getBlockState(feet.above()));
-                    }
                     // Recheck the same complete envelope before changing any block or reservation.
                     if (!GuildNoticePostSite.isSafe(root, direction, read)) continue;
                     boolean reserved = old == null
@@ -334,7 +362,8 @@ public final class GuildCornerPlacementService {
 
     private static void retryReservedPlacement(ServerLevel world, GuildCornerLandmarkState state,
                                                GuildCornerLandmarkState.LandmarkSnapshot existing,
-                                               TemplateHandle template, long gameTime) {
+                                               TemplateHandle template, ShadowsTradeRoadEncounterService.VillageMarker marker,
+                                               long gameTime) {
         Site site = siteFromReservation(template, existing);
         if (site == null || !existing.footprint().equals(site.footprint())) {
             state.requireManualPlacement(existing.key());
@@ -346,34 +375,63 @@ public final class GuildCornerPlacementService {
             state.scheduleRetry(existing.key(), gameTime);
             return;
         }
-        if (!validateSite(world, site)) {
+        if (overlapsBuilding(footprint,marker.buildings()) || routeDistance(world,marker,site.postPos(),
+                direction(site.facing()),outsideApproachStep(site))<0 || !validateSite(world, site)) {
             state.requireManualPlacement(existing.key());
             return;
         }
-        placeReserved(world, state, existing, template, site, gameTime);
+        placeReserved(world, state, existing, template, site);
     }
 
     private static void placeReserved(ServerLevel world, GuildCornerLandmarkState state,
                                       GuildCornerLandmarkState.LandmarkSnapshot landmark,
-                                      TemplateHandle template, Site site, long gameTime) {
-        if (!validateSite(world, site) || !validTemplate(template.template())) {
-            state.requireManualPlacement(landmark.key());
-            return;
-        }
-        Map<BlockPos, BlockState> before = snapshot(world, site.footprint());
-        boolean placed = template.template().placeInWorld(world, site.origin(), site.origin(),
-                site.settings(), world.getRandom(), 3);
-        BlockState post = world.getBlockState(site.postPos());
-        boolean validPost = post.is(ModBlocks.GUILD_NOTICE_POST)
-                && post.hasProperty(GuildNoticePostBlock.FACING)
-                && post.getValue(GuildNoticePostBlock.FACING) == direction(site.facing());
-        if (finalizePlacement(placed, validPost, () -> restore(world, before))) {
-            state.markGenerated(landmark.key());
-            return;
-        }
+                                      TemplateHandle template, Site site) {
+        if (placeTemplate(world, template, site, () -> state.markGenerated(landmark.key()))) return;
         state.requireManualPlacement(landmark.key());
         VillageQuest.LOGGER.warn("Guild Corner placement failed at {} for village {},{}; kept for manual recovery",
                 site.origin(), landmark.key().anchorX(), landmark.key().anchorZ());
+    }
+
+    private static boolean upgradeCompact(ServerLevel world, GuildCornerLandmarkState state,
+            GuildCornerLandmarkState.LandmarkSnapshot compact, ShadowsTradeRoadEncounterService.VillageMarker marker,
+            boolean automatic) {
+        BlockPos oldPost = compact.cornerPos();
+        if (!world.hasChunkAt(oldPost) || !world.getWorldBorder().isWithinBounds(oldPost)) return false;
+        BlockState oldBlock = world.getBlockState(oldPost);
+        if (!oldBlock.is(ModBlocks.GUILD_NOTICE_POST)
+                || oldBlock.getValue(GuildNoticePostBlock.FACING) != direction(compact.facing())) return false;
+        TemplateHandle template = loadTemplate(world, compact.style());
+        if (template == null) {
+            if (!automatic) logCompactFallback(compact.key(), "the decorative template was unavailable or failed validation");
+            return false;
+        }
+        Site site = findSite(world, marker, template, automatic);
+        if (site == null) {
+            if (!automatic) logCompactFallback(compact.key(), "no safe loaded site with a walkable approach passed the search");
+            return false;
+        }
+        return placeTemplate(world, template, site, () -> world.getBlockState(oldPost).equals(oldBlock)
+                && state.upgradeCompact(compact, site.postPos(), site.facing(), site.footprint(),
+                        () -> world.removeBlock(oldPost, false)));
+    }
+
+    private static boolean placeTemplate(ServerLevel world, TemplateHandle template, Site site,
+                                         java.util.function.BooleanSupplier commit) {
+        if (!validateSite(world, site) || !validTemplate(template.template())) return false;
+        Map<BlockPos, BlockState> before = snapshot(world, site.footprint());
+        boolean committed = false;
+        try {
+            boolean placed = template.template().placeInWorld(world, site.origin(), site.origin(),
+                    site.settings(), world.getRandom(), 3);
+            BlockState post = world.getBlockState(site.postPos());
+            committed = placed && post.is(ModBlocks.GUILD_NOTICE_POST)
+                    && post.hasProperty(GuildNoticePostBlock.FACING)
+                    && post.getValue(GuildNoticePostBlock.FACING) == direction(site.facing())
+                    && hasTemplateApproach(world, site) && commit.getAsBoolean();
+            return committed;
+        } finally {
+            if (!committed) restore(world, before);
+        }
     }
 
     private static Site findSite(ServerLevel world,
@@ -388,25 +446,108 @@ public final class GuildCornerPlacementService {
         int width = template.template().getSize().getX();
         int depth = template.template().getSize().getZ();
         if (marker.buildings().isEmpty()) return null;
-        return findBestSite(world, template,
+        Site roadSite = findBestSite(world, template, GuildCornerCandidateSearch.besideRoads(
+                marker.centerX(), marker.centerZ(), width, depth, marker.roads(), marker.buildings()), marker, automatic);
+        return roadSite != null ? roadSite : findBestSite(world, template,
                 GuildCornerCandidateSearch.nearStructures(marker.minX(), marker.maxX(),
-                        marker.minZ(), marker.maxZ(), width, depth, marker.buildings()), marker, automatic);
+                        marker.minZ(), marker.maxZ(), width, depth, marker.pieces(), marker.buildings()), marker, automatic);
     }
 
     private static Site findBestSite(ServerLevel world, TemplateHandle template,
                                      List<GuildCornerCandidateSearch.Candidate> candidates,
                                      ShadowsTradeRoadEncounterService.VillageMarker marker, boolean automatic) {
         Site best = null;
+        int bestDistance = Integer.MAX_VALUE;
         for (GuildCornerCandidateSearch.Candidate candidate : candidates) {
             Site site = createSite(world, template, candidate.centerX(), candidate.centerZ(), candidate.facing());
             if (site == null || !GuildCornerCandidateSearch.nearBuilding(site.postPos().getX(), site.postPos().getZ(), marker.buildings())
-                    || (automatic && !playersClear(world, site.footprint())) || !validateSite(world, site)) continue;
-            if (best == null || isBetterSurfaceFit(site.surfaceDelta(), best.surfaceDelta())) {
+                    || overlapsBuilding(site.footprint(), marker.buildings())
+                    || (automatic && !playersClear(world, site.footprint()))) continue;
+            int outside = outsideApproachStep(site);
+            int distance = routeDistance(world, marker, site.postPos(), direction(site.facing()), outside);
+            if (distance < 0 || distance > bestDistance || !validateSite(world, site)) continue;
+            if (best == null || distance < bestDistance || isBetterSurfaceFit(site.surfaceDelta(), best.surfaceDelta())) {
                 best = site;
-                if (site.surfaceDelta() == 0) return site;
+                bestDistance = distance;
+                if (distance == 0 && site.surfaceDelta() == 0) return site;
             }
         }
         return best;
+    }
+
+    private static int outsideApproachStep(Site site) {
+        Direction front = direction(site.facing()).getOpposite();
+        int step = 1;
+        while (site.footprint().contains(site.postPos().relative(front, step))) step++;
+        return step;
+    }
+
+    private static int routeDistance(ServerLevel world, ShadowsTradeRoadEncounterService.VillageMarker marker,
+                                     BlockPos post, Direction facing, int firstStep) {
+        Direction front = facing.getOpposite();
+        int height = post.getY();
+        int distance = Integer.MAX_VALUE;
+        for (int step = firstStep; step < firstStep + 6; step++) {
+            BlockPos column = post.relative(front, step);
+            if (!horizontalChunksLoaded(world,column.getX()-1,column.getZ()-1,column.getX()+1,column.getZ()+1)
+                    || !world.getWorldBorder().isWithinBounds(column)) return step <= firstStep + 1 ? -1 : distance;
+            int ground = supportingSurfaceY(world, column.getX(), column.getZ());
+            BlockPos feet = column.atY(ground + 1);
+            if (ground < world.getMinY() || Math.abs(feet.getY() - height) > 1 || !canStand(world, feet))
+                return step <= firstStep + 1 ? -1 : distance;
+            height = feet.getY();
+            if (world.getBlockState(feet.below()).is(Blocks.DIRT_PATH)
+                    || marker.roads().stream().anyMatch(road -> GuildCornerCandidateSearch.contains(road, feet.getX(), feet.getZ())))
+                distance = Math.min(distance, step - firstStep);
+        }
+        return distance;
+    }
+
+    private static boolean canStand(ServerLevel world, BlockPos feet) {
+        return horizontalChunksLoaded(world,feet.getX()-1,feet.getZ()-1,feet.getX()+1,feet.getZ()+1)
+                && GuildNoticePostSite.support(world.getBlockState(feet.below()), feet.below())
+                && world.getBlockEntity(feet) == null && world.getBlockEntity(feet.above()) == null
+                && world.getBlockState(feet.above()).getFluidState().isEmpty()
+                && walkableApproachFeet(world, feet)
+                && world.getBlockState(feet.above()).getCollisionShape(world, feet.above()).isEmpty()
+                && !GuildNoticePostBlock.blocksPlacementAt(world, feet);
+    }
+
+    private static boolean walkableApproachFeet(ServerLevel world, BlockPos feet) {
+        BlockState state = world.getBlockState(feet);
+        return state.getFluidState().isEmpty() && (state.getCollisionShape(world, feet).isEmpty()
+                || state.is(Blocks.SNOW) && state.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS) <= 3);
+    }
+
+    private static boolean hasTemplateApproach(ServerLevel world, Site site) {
+        Direction front = direction(site.facing()).getOpposite();
+        int outside = outsideApproachStep(site);
+        for (int step = 1; step < outside; step++)
+            if (!canStand(world, site.postPos().relative(front, step))) return false;
+        return true;
+    }
+
+    private record Access(GuildCornerLandmarkState.CornerFacing facing, int distance) {}
+
+    private static boolean overlapsBuilding(GuildCornerLandmarkState.Footprint site,
+            List<GuildCornerCandidateSearch.StructureFootprint> buildings) {
+        return buildings.stream().anyMatch(piece -> site.minX() <= piece.maxX() && site.maxX() >= piece.minX()
+                && site.minZ() <= piece.maxZ() && site.maxZ() >= piece.minZ());
+    }
+
+    private static boolean modifiedFootprint(ServerLevel world, GuildCornerLandmarkState.Footprint footprint) {
+        QuestState state = QuestState.get(world.getServer());
+        for (int x = footprint.minX() >> 4; x <= footprint.maxX() >> 4; x++) {
+            for (int z = footprint.minZ() >> 4; z <= footprint.maxZ() >> 4; z++) {
+                if (state.isTerrainModified(new BlockPos(x << 4, footprint.minY(), z << 4), 0)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean clearOfAnchors(ServerLevel world, BlockPos center) {
+        return !TradeRouteService.isNearAnyNetworkAnchor(world, center, NETWORK_SAFETY_RADIUS)
+                && !VillageBondService.isNearAnyBondAnchor(world, center, NETWORK_SAFETY_RADIUS);
     }
 
     /** Horizontal distance to the entire footprint, including the board overhang, in this dimension. */
@@ -501,6 +642,12 @@ public final class GuildCornerPlacementService {
                 if (isHumanTrace(surface) && !site.preserved().contains(cursor)) return false;
                 if (!surfaceCellAllowed(preservesSurface, isNaturalSurface(surface),
                         world.getBlockEntity(cursor) != null, isHumanTrace(surface))) return false;
+                for (int y=footprint.minY(); y<surfaceY; y++) {
+                    cursor.set(x,y,z);
+                    BlockState below=world.getBlockState(cursor);
+                    if (!site.preserved().contains(cursor) && (!isNaturalSurface(below) || world.getBlockEntity(cursor)!=null))
+                        return false;
+                }
                 for (int y = surfaceY + 1; y <= footprint.maxY(); y++) {
                     cursor.set(x, y, z);
                     if (site.preserved().contains(cursor)
@@ -518,29 +665,9 @@ public final class GuildCornerPlacementService {
                 && world.getWorldBorder().isWithinBounds(new BlockPos(footprint.minX(), center.getY(), footprint.maxZ()))
                 && world.getWorldBorder().isWithinBounds(new BlockPos(footprint.maxX(), center.getY(), footprint.minZ()))
                 && world.getWorldBorder().isWithinBounds(new BlockPos(footprint.maxX(), center.getY(), footprint.maxZ()))
-                && !QuestState.get(world.getServer()).isTerrainModified(center, 1)
-                && !TradeRouteService.isNearAnyNetworkAnchor(world, center, NETWORK_SAFETY_RADIUS)
-                && !VillageBondService.isNearAnyBondAnchor(world, center, NETWORK_SAFETY_RADIUS)
+                && !modifiedFootprint(world, footprint)
+                && clearOfAnchors(world, center)
                 && !hasHumanTrace(world, site);
-    }
-
-    private static boolean isExistingOrEditedVillage(ServerLevel world,
-                                                      ShadowsTradeRoadEncounterService.VillageMarker marker) {
-        QuestState state = QuestState.get(world.getServer());
-        BlockPos center = new BlockPos(marker.centerX(), world.getSeaLevel(), marker.centerZ());
-        if (state.isTerrainModified(center, Math.max(marker.maxX() - marker.minX(),
-                marker.maxZ() - marker.minZ()) / 32 + 1)) return true;
-        int minChunkX = marker.minX() >> 4;
-        int maxChunkX = marker.maxX() >> 4;
-        int minChunkZ = marker.minZ() >> 4;
-        int maxChunkZ = marker.maxZ() >> 4;
-        for (int x = minChunkX; x <= maxChunkX; x++) {
-            for (int z = minChunkZ; z <= maxChunkZ; z++) {
-                var chunk = world.getChunkSource().getChunkNow(x, z);
-                if (chunk != null && chunk.getInhabitedTime() >= EXISTING_VILLAGE_INHABITED_TICKS) return true;
-            }
-        }
-        return false;
     }
 
     private static boolean hasLoadedCandidateFootprint(ServerLevel world,
@@ -549,7 +676,7 @@ public final class GuildCornerPlacementService {
         int width = template.template().getSize().getX();
         int depth = template.template().getSize().getZ();
         for (GuildCornerCandidateSearch.Candidate candidate : GuildCornerCandidateSearch.nearStructures(
-                marker.minX(), marker.maxX(), marker.minZ(), marker.maxZ(), width, depth, marker.buildings())) {
+                marker.minX(), marker.maxX(), marker.minZ(), marker.maxZ(), width, depth, marker.pieces(), marker.buildings())) {
             StructurePlaceSettings settings = settings(candidate.facing());
             BoundingBox zeroBox = template.template().getBoundingBox(settings, BlockPos.ZERO);
             int minX = candidate.centerX() - zeroBox.getXSpan() / 2;
@@ -615,8 +742,13 @@ public final class GuildCornerPlacementService {
         return candidateDelta >= 0 && candidateDelta < currentBestDelta;
     }
 
-    private static boolean isNaturalSurface(BlockState state) {
-        return NaturalSurfacePolicy.isStructurallyEligible(state);
+    static boolean isNaturalSurface(BlockState state) {
+        // In 26.3 the dirt tag contains the soil variants, not their grass-covered surfaces.
+        return NaturalSurfacePolicy.isStructurallyEligible(state)
+                && (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)
+                    || state.is(Blocks.DIRT) || state.is(BlockTags.DIRT)
+                    || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                    || state.is(Blocks.GRAVEL) || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.CLAY));
     }
 
     private static boolean isHumanTrace(BlockState state) {
@@ -696,7 +828,7 @@ public final class GuildCornerPlacementService {
         if (preserved == null || preserved.isEmpty()) return false;
         for (BlockPos position : preserved) {
             if (position.getX() == x && position.getZ() == z
-                    && Math.abs(position.getY() - surfaceY) <= MAX_SURFACE_DELTA) return true;
+                    && Math.abs(position.getY() - surfaceY) <= 1) return true;
         }
         return false;
     }

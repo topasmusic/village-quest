@@ -46,6 +46,8 @@ public final class LivingKingdomsState extends SavedData {
     private final VillageFoundingRegistry founding = new VillageFoundingRegistry(this);
     private final KingdomTavernGuests tavernGuests=new KingdomTavernGuests(this);
     private final KingdomPersonRegistry people=new KingdomPersonRegistry(this);
+    private final LivingWorldPlaces livingWorldPlaces = new LivingWorldPlaces(this);
+    LivingWorldPlaces livingWorldPlaces() { return livingWorldPlaces; }
     private final KingdomMarketLedger markets=new KingdomMarketLedger(this);
     private final KingdomMarketPlaces marketPlaces=new KingdomMarketPlaces(this);
     private final KingdomMarketHomes marketHomes=new KingdomMarketHomes(this);
@@ -53,7 +55,10 @@ public final class LivingKingdomsState extends SavedData {
     private final KingdomMarketTravel marketTravel=new KingdomMarketTravel(this);
     private final KingdomRecognition recognition=new KingdomRecognition(this);
     private final KingdomDiplomacy diplomacy=new KingdomDiplomacy(this);
+    private final CrownCompacts compacts = new CrownCompacts(this);
     private final KingdomRelations relations=new KingdomRelations(this);
+    private final VillageMarketStory marketStory = new VillageMarketStory(this);
+    private final InnDrawingMemory innDrawing = new InnDrawingMemory(this);
     private final KingdomAutonomy autonomy=new KingdomAutonomy(this);
     private final KingdomCrisis crises=new KingdomCrisis(this);
     private final KingdomWorksites worksites=new KingdomWorksites(this);
@@ -66,6 +71,71 @@ public final class LivingKingdomsState extends SavedData {
     }
 
     public boolean readOnly() { return readOnly; }
+
+    // Immutable decisions are kept with the village. Preserve unrecognized rows on every save.
+    private CompoundTag ferryRecords(UUID village) {
+        return retainedRoot.getCompoundOrEmpty("ferryCouncilV1").getCompoundOrEmpty(village.toString());
+    }
+
+    String ferryRuling(UUID village, String road) {
+        return ferryRecords(village).getCompoundOrEmpty(road).getStringOr("decision", "");
+    }
+
+    List<String> ferryExhibits(UUID village, String followed) {
+        var roads = ferryRecords(village);
+        return roads.keySet().stream().filter(road -> {
+            var ruling = roads.getCompoundOrEmpty(road);
+            return ruling.getIntOr("revision", 0) == 1 && Set.of("map", "charter").contains(ruling.getStringOr("decision", ""));
+        }).sorted(java.util.Comparator.comparing((String road) -> !road.equals(followed)).thenComparing(road -> road))
+                .limit(6).toList();
+    }
+
+    String ferryMarketHome(UUID village, String road) {
+        var receipt = ferryRecords(village).getCompoundOrEmpty(road).getCompoundOrEmpty("market");
+        try {
+            return village(UUID.fromString(receipt.getStringOr("home", ""))).map(VillageView::name).orElse("");
+        } catch (IllegalArgumentException invalid) {
+            return "";
+        }
+    }
+
+    void witnessFerryMarket(UUID village, UUID home, UUID person, UUID visit, UUID route) {
+        if (readOnly || village.equals(home) || village(village).isEmpty() || village(home).isEmpty()) return;
+        var roads = ferryRecords(village);
+        for (String road : roads.keySet()) {
+            var ruling = roads.getCompoundOrEmpty(road);
+            if (ruling.getIntOr("revision", 0) != 1 || !Set.of("map", "charter").contains(ruling.getStringOr("decision", ""))
+                    || ruling.contains("market")) continue;
+            var receipt = new CompoundTag();
+            receipt.putString("home", home.toString());
+            receipt.putString("person", person.toString());
+            receipt.putString("visit", visit.toString());
+            receipt.putString("route", route.toString());
+            ruling.put("market", receipt);
+            setDirty();
+        }
+    }
+
+    boolean fileFerryRuling(UUID actor, UUID village, String road, String decision) {
+        if (readOnly || road.isEmpty() || !canManageVillage(actor, village)
+                || !(decision.equals("map") || decision.equals("charter"))) return false;
+        if (retainedRoot.contains("ferryCouncilV1") && !(retainedRoot.get("ferryCouncilV1") instanceof CompoundTag)) return false;
+        var councils = retainedRoot.getCompoundOrEmpty("ferryCouncilV1");
+        String key = village.toString();
+        if (councils.contains(key) && !(councils.get(key) instanceof CompoundTag)) return false;
+        var roads = councils.getCompoundOrEmpty(key);
+        if (roads.contains(road)) return false;
+        var ruling = new CompoundTag();
+        ruling.putInt("revision", 1);
+        ruling.putString("decider", actor.toString());
+        ruling.putString("decision", decision);
+        ruling.putString("source", road);
+        roads.put(road, ruling);
+        councils.put(key, roads);
+        retainedRoot.put("ferryCouncilV1", councils);
+        setDirty();
+        return true;
+    }
     public KingdomAnchorRegistry anchors() { return anchors; }
     public VillageFoundingRegistry founding() { return founding; }
     public KingdomTavernGuests tavernGuests() { return tavernGuests; }
@@ -77,7 +147,10 @@ public final class LivingKingdomsState extends SavedData {
     public KingdomMarketTravel marketTravel() { return marketTravel; }
     public KingdomRecognition recognition() { return recognition; }
     public KingdomDiplomacy diplomacy() { return diplomacy; }
+    public CrownCompacts compacts() { return compacts; }
     public KingdomRelations relations() { return relations; }
+    VillageMarketStory marketStory() { return marketStory; }
+    public InnDrawingMemory innDrawing() { return innDrawing; }
     public KingdomAutonomy autonomy() { return autonomy; }
     public KingdomCrisis crises() { return crises; }
     public KingdomWorksites worksites() { return worksites; }
@@ -122,6 +195,12 @@ public final class LivingKingdomsState extends SavedData {
         return villages.values().stream().filter(v -> !reservedIds.contains(v.id)
                 && !reservedKeys.contains(v.legacyKey)).sorted((a, b) -> a.id.compareTo(b.id))
                 .map(MutableVillage::view).toList();
+    }
+
+    boolean hasNamesake(VillageView village) {
+        return villages.values().stream().anyMatch(other -> !other.id.equals(village.id)
+                && other.name.equalsIgnoreCase(village.name) && !reservedIds.contains(other.id)
+                && !reservedKeys.contains(other.legacyKey));
     }
 
     public List<Zone> zones(UUID id) {
@@ -502,18 +581,22 @@ public final class LivingKingdomsState extends SavedData {
         state.founding.load(root.get("founding"));
         state.anchors.load(root.get("anchors"));
         state.people.load(root.get("people"));
+        state.livingWorldPlaces.load(root.get("livingWorldPlaces"));
         state.tavernGuests.load(root.get("tavernGuests"));
         state.markets.load(root.get("markets"));
         state.marketPlaces.load(root.get("marketPlaces"));
         state.marketHomes.load(root.get("marketHomes"));
         state.marketDays.load(root.get("marketDays"));
+        state.innDrawing.load(root.get("innDrawing"));
         state.recognition.load(root.get("recognition"));
         state.diplomacy.load(root.get("diplomacy"));
         state.relations.load(root.get("relations"));
+        state.marketStory.load(root.get("marketStory"));
         state.autonomy.load(root.get("autonomy"));
         state.diplomacy.validateAutonomousEvidence();
         state.crises.load(root.get("crises"));
         state.marketTravel.load(root.get("marketTravel"));
+        state.compacts.load(root.get("crownsAndCompacts"));
         return state;
     }
 
@@ -574,15 +657,19 @@ public final class LivingKingdomsState extends SavedData {
         root.put("anchors", state.anchors.toNbt());
         root.put("founding", state.founding.toNbt());
         root.put("people",state.people.toNbt());
+        root.put("livingWorldPlaces",state.livingWorldPlaces.toNbt());
         root.put("tavernGuests",state.tavernGuests.toNbt());
         root.put("markets",state.markets.toNbt());
         root.put("marketPlaces",state.marketPlaces.toNbt());
         root.put("marketHomes",state.marketHomes.toNbt());
         root.put("marketDays",state.marketDays.toNbt());
+        root.put("innDrawing",state.innDrawing.toNbt());
         root.put("marketTravel",state.marketTravel.toNbt());
         root.put("recognition",state.recognition.toNbt());
         root.put("diplomacy",state.diplomacy.toNbt());
+        root.put("crownsAndCompacts", state.compacts.toNbt());
         root.put("relations",state.relations.toNbt());
+        root.put("marketStory",state.marketStory.toNbt());
         root.put("autonomy",state.autonomy.toNbt());
         root.put("crises",state.crises.toNbt());
         return root;

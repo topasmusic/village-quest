@@ -1,3 +1,6 @@
+> For the current 2.7.0 source and installation instructions, see [Minecraft 1.21.11](../backports/1.21.11/README.md).
+> This directory retains the earlier maintenance source and the release announcements.
+
 # 🏰 Village Quest
 
 ### Turn ordinary Minecraft villages into living RPG communities!

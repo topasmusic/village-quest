@@ -6,7 +6,6 @@ import de.quest.entity.KingdomNpcEntity;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
@@ -14,16 +13,19 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Native money/inventory/save bridge. Offers and private GUI sessions are supplied by the market UI service. */
 public final class KingdomMarketTransferService {
-    private static final AttachmentType<Tag> PROOF=AttachmentRegistry.create(Identifier.parse(MarketSavedCheckpoint.PLAYER_PROOF),
-            builder -> builder.persistent(MarketPlayerProofCodec.CODEC).copyOnDeath());
+    private static final class Attachment {
+        static final AttachmentType<Tag> PROOF=AttachmentRegistry.create(Identifier.parse(MarketSavedCheckpoint.PLAYER_PROOF),
+                builder -> builder.persistent(MarketPlayerProofCodec.CODEC).copyOnDeath());
+    }
     private KingdomMarketTransferService() {}
     public static void register() {
-        ServerPlayConnectionEvents.JOIN.register((handler,sender,server) -> reconcilePlayer(handler.player));
+        var proofType = Attachment.PROOF;
     }
     public static MarketTradeCoordinator.Result execute(ServerPlayer actor,KingdomMarketLedger.Quote quote,MarketInventoryPlan plan) {
         if(actor != null && de.quest.shrine.VillageIntroRequestService.blocksActions(actor.level(),actor.getUUID())) return MarketTradeCoordinator.Result.HELD;
         if(actor==null || quote==null || !actor.level().getServer().isSameThread() || !actor.getUUID().equals(quote.actor()) || !actor.isAlive() || actor.isSpectator()
                 || actor.isRemoved()) return MarketTradeCoordinator.Result.REJECTED;
+        if (!de.quest.shrine.OrdinaryDeliveryInventory.recover(actor)) return MarketTradeCoordinator.Result.HELD;
         var world=actor.level(); var state=LivingKingdomsState.get(world.getServer()); var ledger=state.markets();
         if(ledger.receipt(quote.id()).isPresent()) return finish(actor,quote.id(),coordinator(actor,state).reconcile(quote.id()));
         if(quote.side()==KingdomMarketLedger.Side.SELL && (!KingdomMarketSourceService.ready(world.getServer())
@@ -39,6 +41,15 @@ public final class KingdomMarketTransferService {
         if(quote.side()==KingdomMarketLedger.Side.SELL && !KingdomMarketDemandService.observe(actor,person.get().village())) return MarketTradeCoordinator.Result.REJECTED;
         return finish(actor,quote.id(),coordinator(actor,state).execute(quote,plan,world.getServer().overworld().getGameTime()));
     }
+    public static boolean inventoryAwaitingRecovery(ServerPlayer actor) {
+        var server = actor.level().getServer();
+        var ledger = LivingKingdomsState.get(server).markets();
+        var wallet = QuestState.get(server).getPlayerData(actor.getUUID()).marketWallet();
+        return wallet.readOnly() || !ledger.pending(actor.getUUID()).isEmpty()
+                || wallet.marker().filter(marker -> marker.stage() == MarketTransferMarker.Stage.BEFORE
+                        || marker.stage() == MarketTransferMarker.Stage.AFTER).isPresent();
+    }
+
     public static void reconcilePlayer(ServerPlayer actor) {
         if(actor==null || actor.isRemoved() || !actor.level().getServer().isSameThread()) return;
         if(actor.connection != null && !actor.connection.isAcceptingMessages()
@@ -58,8 +69,8 @@ public final class KingdomMarketTransferService {
     private static MarketTradeCoordinator coordinator(ServerPlayer actor,LivingKingdomsState state) {
         var quests=QuestState.get(actor.level().getServer()); var target=(AttachmentTarget)actor;
         var playerProof=new MarketTradeCoordinator.PlayerProof() {
-            public Tag get() { var proof=target.getAttached(PROOF); return proof==null?null:proof.copy(); }
-            public void set(CompoundTag next) { target.setAttached(PROOF,next.copy()); }
+            public Tag get() { var proof=target.getAttached(Attachment.PROOF); return proof==null?null:proof.copy(); }
+            public void set(CompoundTag next) { target.setAttached(Attachment.PROOF,next.copy()); }
             public MarketWalletJournal originalWallet(java.util.UUID owner) {
                 var original=quests.getPlayersView().get(owner); return original==null?null:original.marketWallet();
             }

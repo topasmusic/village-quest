@@ -43,22 +43,20 @@ final class ParallelStoryProgressTest {
     @Test void kingdomOfferIsAnnouncedOnceWhileCoreIsActiveAndNoticeSurvivesReload() throws Exception {
         var method=de.quest.quest.QuestAvailabilityNotifier.class.getDeclaredMethod("notifyStory",ServerLevel.class,ServerPlayer.class,PlayerQuestData.class);
         method.setAccessible(true);
-        try(var stories=mockStatic(StoryQuestService.class);
-            var progression=mockStatic(de.quest.questmaster.QuestMasterProgressionService.class)) {
-            var arc=mock(StoryArcDefinition.class); var chapter=mock(StoryChapterDefinition.class);
-            progression.when(()->de.quest.questmaster.QuestMasterProgressionService.isStoryCategoryUnlocked(world,owner)).thenReturn(true);
-            stories.when(()->StoryQuestService.activeArcType(world,owner)).thenReturn(StoryArcType.FAILING_HARVEST);
-            stories.when(()->StoryQuestService.definition(StoryArcType.LIVING_KINGDOMS)).thenReturn(arc);
-            stories.when(()->StoryQuestService.chapter(world,owner,StoryArcType.LIVING_KINGDOMS)).thenReturn(chapter);
-            when(arc.isUnlocked(world,owner)).thenReturn(true); when(chapter.canAccept(world,player)).thenReturn(true);
-            var data=state.getPlayerData(owner);
-            assertEquals(true,method.invoke(null,world,player,data));
-            assertEquals(false,method.invoke(null,world,player,data));
-            assertNull(data.getStoryOfferNoticeKey());
-            assertEquals("living_kingdoms:0",data.getTradeRouteString("kingdoms.story.offer_notice"));
-            state=QuestState.fromNbt(QuestState.toNbt(state));
-            assertEquals(false,method.invoke(null,world,player,state.getPlayerData(owner)));
-        }
+        var data=state.getPlayerData(owner);
+        data.setLastRewardDay(1);
+        data.setActiveStoryArc(StoryLane.CORE, StoryArcType.FAILING_HARVEST);
+        data.setActiveStoryArc(StoryLane.KINGDOM, StoryArcType.CROWNS_AND_COMPACTS);
+        assertEquals(false,method.invoke(null,world,player,data));
+        assertTrue(data.getTradeRouteString("kingdoms.story.offer_notice").isEmpty());
+
+        data.setActiveStoryArc(StoryLane.KINGDOM, null);
+        assertEquals(true,method.invoke(null,world,player,data));
+        assertEquals(false,method.invoke(null,world,player,data));
+        assertNull(data.getStoryOfferNoticeKey());
+        assertEquals("living_kingdoms:0",data.getTradeRouteString("kingdoms.story.offer_notice"));
+        state=QuestState.fromNbt(QuestState.toNbt(state));
+        assertEquals(false,method.invoke(null,world,player,state.getPlayerData(owner)));
     }
 
     @Test void unresolvedDeliveryRefusesStoryAcceptanceBeforeAnyCallback() {
@@ -209,6 +207,9 @@ final class ParallelStoryProgressTest {
             services.when(()->StoryQuestService.definition(StoryArcType.LIVING_KINGDOMS)).thenReturn(arc);
             parties.when(()->QuestPartyService.rewardStoryKey(world,owner,StoryArcType.LIVING_KINGDOMS,4))
                     .thenReturn("story:living_kingdoms");
+            rewards.when(() -> de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, player, 0, true))
+                    .thenReturn(true);
+            rewards.when(()->de.quest.reward.VanillaRewardService.state(world,owner)).thenReturn(data.vanillaRewards());
             rewards.when(()->de.quest.reward.VanillaRewardService.prepare(eq(world),eq(player),eq("kingdom_story"),
                     eq("story:living_kingdoms"),eq("living_kingdoms:4"),any(),any())).thenReturn(true);
             assertTrue(StoryQuestService.acceptQuest(world,player,StoryArcType.LIVING_KINGDOMS));
@@ -224,4 +225,87 @@ final class ParallelStoryProgressTest {
             assertFalse(StoryQuestService.claimFromQuestMaster(world,player,StoryArcType.LIVING_KINGDOMS));
         }
     }
+
+    @Test void heartstoneRecoverySurvivesActualClaimAbandonReloadAndReaccept() {
+        var arc = StoryArcType.SHRINES_BETWEEN_ROADS;
+        String id = "story:core:" + arc.id();
+        var data = state.getPlayerData(owner);
+        data.setStoryChapterProgress(StoryArcType.THE_EMPTY_CARAVAN.id(), StoryArcType.THE_EMPTY_CARAVAN.chapterCount());
+        data.setStoryCompleted(StoryArcType.THE_EMPTY_CARAVAN.id(), true);
+        data.setActiveStoryArc(arc);
+        data.setStoryChapterProgress(arc.id(), 1);
+        data.setActiveStoryArc(StoryLane.KINGDOM, StoryArcType.LIVING_KINGDOMS);
+        data.setTradeRouteString("kingdoms.story.target", UUID.randomUUID().toString());
+        String village = data.getTradeRouteString("kingdoms.story.target");
+        data.setStoryFlag(StoryQuestKeys.SHRINES_CORE_RECOVERED, true);
+        data.setStoryFlag(StoryQuestKeys.SHRINES_RUIN_PLACED, true);
+        data.setStoryInt(StoryQuestKeys.SHRINES_TARGET_X, 600);
+        data.setStoryInt(StoryQuestKeys.SHRINES_TARGET_Y, 80);
+        data.setStoryInt(StoryQuestKeys.SHRINES_TARGET_Z, -207);
+        try (var parties = mockStatic(QuestPartyService.class); var books = mockStatic(QuestBookHelper.class);
+             var trackers = mockStatic(QuestTrackerService.class); var ui = mockStatic(QuestMasterUiService.class);
+             var sounds = mockStatic(QuestSoundFeedback.class); var projects = mockStatic(VillageProjectService.class);
+             var unlock = mockStatic(de.quest.questmaster.QuestMasterProgressionService.class);
+             var routes = mockStatic(de.quest.caravan.TradeRouteService.class);
+             var prosperity = mockStatic(de.quest.economy.ProsperityService.class);
+             var xp = mockStatic(de.quest.economy.QuestExperienceService.class)) {
+            unlock.when(() -> de.quest.questmaster.QuestMasterProgressionService.isStoryCategoryUnlocked(world,owner))
+                    .thenReturn(true);
+            routes.when(() -> de.quest.caravan.TradeRouteService.routeCount(world,owner)).thenReturn(2);
+            routes.when(() -> de.quest.caravan.TradeRouteService.completedGuildContracts(world,owner)).thenReturn(3);
+            xp.when(() -> de.quest.economy.QuestExperienceService.rewardLine(anyInt(),anyInt(),any()))
+                    .thenReturn(Component.empty());
+            when(player.blockPosition()).thenReturn(net.minecraft.core.BlockPos.ZERO);
+
+            assertFalse(StoryQuestService.abandon(world, player, id));
+            assertTrue(StoryQuestService.claimFromQuestMaster(world, player, arc));
+            assertTrue(StoryQuestService.acceptQuest(world, player, arc));
+
+            data.setStoryInt(StoryQuestKeys.SHRINES_CRAFTSPEOPLE, 2);
+            data.setStoryFlag(StoryQuestKeys.SHRINES_CRAFTSPERSON_PREFIX + "mason", true);
+            data.setStoryFlag("story_ready_shrines_between_roads_2", true);
+            var earnedBalance = data.getCurrencyBalance();
+            assertTrue(StoryQuestService.abandon(world, player, id));
+            assertFalse(StoryQuestService.abandon(world, player, id));
+
+            state = QuestState.fromNbt(QuestState.toNbt(state));
+            data = state.getPlayerData(owner);
+            assertNull(data.getActiveStoryArc(StoryLane.CORE));
+            assertTrue(StoryQuestService.acceptQuest(world, player, arc));
+            state = QuestState.fromNbt(QuestState.toNbt(state));
+            data = state.getPlayerData(owner);
+
+            assertEquals(arc, data.getActiveStoryArc(StoryLane.CORE));
+            assertEquals(2, data.getStoryChapterProgress(arc.id()));
+            assertTrue(data.hasStoryFlag(StoryQuestKeys.SHRINES_CORE_RECOVERED));
+            assertTrue(data.hasStoryFlag(StoryQuestKeys.SHRINES_RUIN_PLACED));
+            assertEquals(-207, data.getStoryInt(StoryQuestKeys.SHRINES_TARGET_Z));
+            assertEquals(0, data.getStoryInt(StoryQuestKeys.SHRINES_CRAFTSPEOPLE));
+            assertFalse(data.hasStoryFlag(StoryQuestKeys.SHRINES_CRAFTSPERSON_PREFIX + "mason"));
+            assertFalse(data.hasStoryFlag("story_ready_shrines_between_roads_2"));
+            assertTrue(PersonalResetReceipts.storyPaid(data, arc, 1));
+            assertEquals(earnedBalance, data.getCurrencyBalance());
+            assertEquals(StoryArcType.LIVING_KINGDOMS, data.getActiveStoryArc(StoryLane.KINGDOM));
+            assertEquals(village, data.getTradeRouteString("kingdoms.story.target"));
+        }
+    }
+
+    @Test void departedPartyMemberKeepsMaterialTurnInAfterReload() {
+        var arc = StoryArcType.SILENT_FORGE;
+        var data = state.getPlayerData(owner);
+        data.setActiveStoryArc(arc);
+        data.setStoryChapterProgress(arc.id(), 1);
+        String paid = StoryQuestKeys.sharedTurnInConsumed(arc, 1);
+        data.setStoryFlag(paid, true);
+        data.setStoryInt(StoryQuestKeys.SILENT_FORGE_IRON_INGOT, 15);
+        state = QuestState.fromNbt(QuestState.toNbt(state));
+        try (var parties = mockStatic(QuestPartyService.class)) {
+            assertFalse(StoryQuestService.abandon(world, player, "story:core:" + arc.id()));
+            data = state.getPlayerData(owner);
+            assertTrue(data.hasStoryFlag(paid));
+            assertEquals(15, data.getStoryInt(StoryQuestKeys.SILENT_FORGE_IRON_INGOT));
+            assertEquals(arc, data.getActiveStoryArc(StoryLane.CORE));
+        }
+    }
+
 }

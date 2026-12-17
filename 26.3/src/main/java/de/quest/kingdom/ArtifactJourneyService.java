@@ -52,10 +52,17 @@ public final class ArtifactJourneyService {
         return ArtifactJourneyProgress.active(data)?Component.translatable(TEXT+"dialogue."+data.getStoryChapterProgress(ArtifactJourneyProgress.ARC)+"."+role):null;
     }
     public static boolean unlocked(ServerLevel world,UUID id) {
-        var player=world.getServer().getPlayerList().getPlayer(id); if(player==null) return false;
+        return requirements(world, id).met();
+    }
+    public static ArtifactJourneyProgress.Requirements requirements(ServerLevel world, UUID id) {
+        var player=world.getServer().getPlayerList().getPlayer(id);
         var earned=EnumSet.noneOf(ArchiveItem.class);
-        for(var type:ArchiveItem.values()) if(GuildArchiveService.eligible(world,player,type)) earned.add(type);
-        return ArtifactJourneyProgress.unlocked(data(world,id),earned);
+        if (player != null) {
+            for (var type : ArtifactJourneyProgress.REQUIRED_ARTIFACTS) {
+                if (GuildArchiveService.eligible(world, player, type)) earned.add(type);
+            }
+        }
+        return ArtifactJourneyProgress.requirements(data(world,id),earned);
     }
     public static Optional<LivingKingdomsState.VillageView> target(ServerLevel world,PlayerQuestData data) {
         var id=ArtifactJourneyProgress.target(data);
@@ -65,6 +72,11 @@ public final class ArtifactJourneyService {
         return target(world,data).filter(v -> v.legacyKey().dimension().equals(world.dimension().identifier().toString())
                 && v.arrival().distSqr(pos)<=96L*96).isPresent();
     }
+    public static void abandonCurrentChapter(ServerPlayer player, PlayerQuestData data) {
+        FLOCKS.remove(player.getUUID());
+        ArtifactJourneyProgress.abandonCurrentChapter(data);
+    }
+
     public static void accepted(ServerLevel world,ServerPlayer player) {
         var data=data(world,player.getUUID());
         target(world,data).ifPresent(v -> ArtifactJourneyProgress.begin(data,v.id()));

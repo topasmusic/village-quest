@@ -14,7 +14,7 @@ import net.minecraft.resources.Identifier;
 public final class MarketPayloads {
     public static final UUID NONE=new UUID(0,0);
     private MarketPayloads() {}
-    public enum Kind { TRADE,LOTS,REFRESH,CLOSE }
+    public enum Kind { TRADE,LOTS,REFRESH,CLOSE,DIALOG }
     public enum Feedback { UPDATED,COMMITTED,CANCELLED,HELD,REJECTED,EXPIRED,INVENTORY,CLOSED,BUYBACKS_UNAVAILABLE,NEED_EXHAUSTED,BUDGET_EXHAUSTED,CHECKING }
     public record Row(String sku,Identifier item,int lot,int stock,int demand,MarketPricePolicy.Adjustment adjustment,
                       UUID buyQuote,long buyPrice,UUID sellQuote,long sellPrice) {
@@ -26,7 +26,13 @@ public final class MarketPayloads {
         }
     }
     public record View(UUID session,long revision,boolean initial,boolean active,String trader,String home,String market,
-                       int lots,long balance,int budget,int factor,int discount,List<Row> rows,Feedback feedback,long departureTicks) implements CustomPacketPayload {
+                       int lots,long balance,int budget,int factor,int discount,List<Row> rows,Feedback feedback,long departureTicks,
+                       Identifier portrait) implements CustomPacketPayload {
+        public View(UUID session,long revision,boolean initial,boolean active,String trader,String home,String market,
+                    int lots,long balance,int budget,int factor,int discount,List<Row> rows,Feedback feedback,long departureTicks) {
+            this(session,revision,initial,active,trader,home,market,lots,balance,budget,factor,discount,rows,feedback,departureTicks,
+                    de.quest.kingdom.NpcPortrait.NONE);
+        }
         public View(UUID session,long revision,boolean initial,boolean active,String trader,String home,String market,
                 int lots,long balance,int budget,int factor,int discount,List<Row> rows,Feedback feedback) {
             this(session,revision,initial,active,trader,home,market,lots,balance,budget,factor,discount,rows,feedback,0);
@@ -39,7 +45,7 @@ public final class MarketPayloads {
             bounded(budget,16); bounded(rows.size(),8); rows=List.copyOf(rows);
             if(rows.stream().map(Row::sku).distinct().count()!=rows.size()) throw new IllegalArgumentException("Duplicate market goods");
         }
-        public static final Type<View> ID=new Type<>(Identifier.fromNamespaceAndPath("village-quest","market_view"));
+        public static final Type<View> ID=new Type<>(Identifier.fromNamespaceAndPath("village-quest","market_view_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf,View> CODEC=StreamCodec.of((buf,view) -> {
             buf.writeUUID(view.session); buf.writeVarLong(view.revision); buf.writeBoolean(view.initial); buf.writeBoolean(view.active);
             buf.writeUtf(view.trader,96); buf.writeUtf(view.home,96); buf.writeUtf(view.market,96); buf.writeVarInt(view.lots);
@@ -51,7 +57,7 @@ public final class MarketPayloads {
                 buf.writeVarInt(row.adjustment.buying()); buf.writeVarInt(row.adjustment.selling()); buf.writeVarInt(row.adjustment.reputation());
                 buf.writeUUID(row.buyQuote); buf.writeVarLong(row.buyPrice); buf.writeUUID(row.sellQuote); buf.writeVarLong(row.sellPrice);
             }
-            buf.writeEnum(view.feedback); buf.writeVarLong(view.departureTicks);
+            buf.writeEnum(view.feedback); buf.writeVarLong(view.departureTicks); buf.writeIdentifier(view.portrait);
         },buf -> {
             var session=buf.readUUID(); long revision=buf.readVarLong(); boolean initial=buf.readBoolean(),active=buf.readBoolean();
             String trader=buf.readUtf(96),home=buf.readUtf(96),market=buf.readUtf(96); int lots=buf.readVarInt();
@@ -60,7 +66,8 @@ public final class MarketPayloads {
             for(int index=0;index<count;index++) rows.add(new Row(buf.readUtf(32),buf.readIdentifier(),buf.readVarInt(),buf.readVarInt(),
                     buf.readVarInt(),new MarketPricePolicy.Adjustment(buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt(),buf.readVarInt()),
                     buf.readUUID(),buf.readVarLong(),buf.readUUID(),buf.readVarLong()));
-            return new View(session,revision,initial,active,trader,home,market,lots,balance,budget,factor,discount,rows,buf.readEnum(Feedback.class),buf.readVarLong());
+            return new View(session,revision,initial,active,trader,home,market,lots,balance,budget,factor,discount,rows,
+                    buf.readEnum(Feedback.class),buf.readVarLong(),buf.readIdentifier());
         });
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }

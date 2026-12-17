@@ -18,11 +18,9 @@ public final class KingdomRecognitionService {
         if(state.founding().residents(village).size()==3) found.add(KingdomRecognition.Evidence.POPULATION);
         for(var role:BuildingScanner.Role.values()) state.anchors().official(village,role)
                 .filter(a -> state.anchors().mayContinue(a.id(),now)).ifPresent(a -> found.add(KingdomRecognition.Evidence.valueOf(role.name())));
-        if(met(state,data,village,KingdomPersonRegistry.Role.LEADER,KingdomStoryProgress.Deed.MEET_LEADER)
-                && met(state,data,village,KingdomPersonRegistry.Role.INNKEEPER,KingdomStoryProgress.Deed.MEET_INNKEEPER)
-                && met(state,data,village,KingdomPersonRegistry.Role.STOREKEEPER,KingdomStoryProgress.Deed.MEET_STOREKEEPER)) found.add(KingdomRecognition.Evidence.VOICES);
-        if(KingdomStoryProgress.hasProject(data,village,KingdomStoryProgress.Deed.MARKET_TRADE)) found.add(KingdomRecognition.Evidence.TRADE);
-        if(KingdomStoryProgress.hasProject(data,village,KingdomStoryProgress.Deed.STORE_DELIVERY)) found.add(KingdomRecognition.Evidence.FREIGHT);
+        if(missingConversations(state,data,village).isEmpty()) found.add(KingdomRecognition.Evidence.VOICES);
+        if(contributed(state,data,village,KingdomStoryProgress.Deed.MARKET_TRADE)) found.add(KingdomRecognition.Evidence.TRADE);
+        if(contributed(state,data,village,KingdomStoryProgress.Deed.STORE_DELIVERY)) found.add(KingdomRecognition.Evidence.FREIGHT);
         state.anchors().official(village,BuildingScanner.Role.MARKET).ifPresent(a -> {
             int count=state.marketPlaces().usable(a.id(),now).size();
             if(count>=2) found.add(KingdomRecognition.Evidence.TWO_STANDS);
@@ -46,9 +44,10 @@ public final class KingdomRecognitionService {
         if(state.worksites().valid(village,now)) found.add(KingdomRecognition.Evidence.WORKSITE);
         return Set.copyOf(found);
     }
-    private static boolean met(LivingKingdomsState state,de.quest.data.PlayerQuestData data,UUID village,
-                               KingdomPersonRegistry.Role role,KingdomStoryProgress.Deed deed) {
-        return KingdomStoryProgress.hasProject(data,village,deed);
+    private static boolean contributed(LivingKingdomsState state,de.quest.data.PlayerQuestData data,UUID village,
+                                       KingdomStoryProgress.Deed deed) {
+        // Preserve the old actor's eligibility without treating a copied personal/party receipt as a new village contribution.
+        return state != null && state.recognition().contributed(village, deed) || KingdomStoryProgress.hasProject(data,village,deed);
     }
     private static boolean migrateStaffMemories(LivingKingdomsState state,de.quest.data.PlayerQuestData data,UUID village) {
         if(data==null) return false;
@@ -61,8 +60,11 @@ public final class KingdomRecognitionService {
         return changed;
     }
     static List<String> missingConversations(de.quest.data.PlayerQuestData data,UUID village) {
+        return missingConversations(null,data,village);
+    }
+    private static List<String> missingConversations(LivingKingdomsState state,de.quest.data.PlayerQuestData data,UUID village) {
         return java.util.stream.Stream.of(KingdomStoryProgress.Deed.MEET_LEADER,KingdomStoryProgress.Deed.MEET_INNKEEPER,KingdomStoryProgress.Deed.MEET_STOREKEEPER)
-                .filter(deed -> !KingdomStoryProgress.hasProject(data,village,deed))
+                .filter(deed -> !contributed(state,data,village,deed))
                 .map(deed -> deed.name().substring(5).toLowerCase(Locale.ROOT)).toList();
     }
     public static de.quest.network.BuildingPayloads.Recognition view(ServerPlayer player,UUID village) {
@@ -71,7 +73,7 @@ public final class KingdomRecognitionService {
         int level=state.recognition().level(village); var facts=facts(state,data,village,player.level().getServer().overworld().getGameTime(),
                 de.quest.caravan.KingdomRouteConnections.read(player.level().getServer()));
         var missing=KingdomRecognition.requirements(level).stream().filter(e -> !facts.contains(e)).map(e -> e.name().toLowerCase(Locale.ROOT)).sorted().toList();
-        return new de.quest.network.BuildingPayloads.Recognition(state.recognition().revision(village),level,missing,state.recognition().readOnly(),missingConversations(data,village));
+        return new de.quest.network.BuildingPayloads.Recognition(state.recognition().revision(village),level,missing,state.recognition().readOnly(),missingConversations(state,data,village));
     }
     public static boolean complete(ServerPlayer player,UUID village,long villageRevision,long recognitionRevision,int project) {
         var server=player.level().getServer(); if(!server.isSameThread()) return false;
@@ -79,7 +81,6 @@ public final class KingdomRecognitionService {
         if(migrateStaffMemories(state,data,village)) quests.setDirty();
         if(!state.recognition().complete(player.getUUID(),village,villageRevision,recognitionRevision,project,
                 facts(state,data,village,server.overworld().getGameTime(),de.quest.caravan.KingdomRouteConnections.read(server)))) return false;
-        if(project==0) KingdomStoryService.recordConfirmed(player.level(),player,village,KingdomStoryProgress.Deed.FIRST_PROJECT,"recognition:"+village+":1");
         if(project>=2) state.people().ensure(village,KingdomPersonRegistry.Role.LEADER,0).ifPresent(p -> state.people().promote(p.id(),p.revision()));
         player.sendSystemMessage(Component.translatable("message.village-quest.recognition.earned",state.village(village).orElseThrow().name(),
                 Component.translatable("screen.village-quest.building.recognition_level."+(project+1)),project+1));

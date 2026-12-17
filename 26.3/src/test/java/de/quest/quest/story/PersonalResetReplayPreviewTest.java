@@ -8,6 +8,8 @@ import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 
 final class PersonalResetReplayPreviewTest {
@@ -24,24 +26,33 @@ final class PersonalResetReplayPreviewTest {
     }
 
     @Test @SuppressWarnings("unchecked") void firstSurveyorPreviewShowsTheActualThreeIngotBonus() throws Exception {
-        var method=de.quest.questmaster.QuestMasterUiService.class.getDeclaredMethod("compassRewards",PlayerQuestData.class);
-        method.setAccessible(true);
-        var shown=(java.util.List<Component>)method.invoke(null,new PlayerQuestData());
-        var bonus=shown.stream().map(PersonalResetReplayPreviewTest::rewardItem).filter(java.util.Objects::nonNull).filter(c -> c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents name && name.getKey().equals("item.minecraft.netherite_ingot")).findFirst().orElseThrow();
-        assertTrue(bonus.getString().contains(" x3"),bonus::getString);
+        var shown=compassRewards(new PlayerQuestData());
+        var bonus=shown.stream().map(PersonalResetReplayPreviewTest::rewardItem)
+                .filter(stack -> stack.is(Items.NETHERITE_INGOT)).findFirst().orElseThrow();
+        assertEquals(3,bonus.getCount());
     }
     @Test @SuppressWarnings("unchecked") void paidSurveyorPreviewNeverPromisesAnotherNetheriteBonus() throws Exception {
         var data=new PlayerQuestData();PersonalResetReceipts.record(data,"relic.surveyor");
-        var method=de.quest.questmaster.QuestMasterUiService.class.getDeclaredMethod("compassRewards",PlayerQuestData.class);method.setAccessible(true);
-        var shown=(java.util.List<Component>)method.invoke(null,data);
-        assertTrue(shown.stream().map(PersonalResetReplayPreviewTest::rewardItem).filter(java.util.Objects::nonNull).noneMatch(c -> c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents name && name.getKey().equals("item.minecraft.netherite_ingot")));
+        var shown=compassRewards(data);
+        assertTrue(shown.stream().map(PersonalResetReplayPreviewTest::rewardItem).noneMatch(stack -> stack.is(Items.NETHERITE_INGOT)));
         assertTrue(shown.stream().anyMatch(c->c.getString().contains("personal_reset.replay")));
     }
-    private static Component rewardItem(Component line) {
-        if (line.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents wrapper
-                && wrapper.getKey().equals("screen.village-quest.questmaster.reward.item")
-                && wrapper.getArgs().length == 1 && wrapper.getArgs()[0] instanceof Component item) return item;
-        return null;
+    @SuppressWarnings("unchecked") private static java.util.List<Component> compassRewards(PlayerQuestData data) throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var old=de.quest.registry.ModItems.SURVEYORS_COMPASS;
+        de.quest.registry.ModItems.SURVEYORS_COMPASS=Items.COMPASS;
+        try {
+            var method=de.quest.questmaster.QuestMasterUiService.class.getDeclaredMethod("compassRewards",PlayerQuestData.class);
+            method.setAccessible(true);
+            return (java.util.List<Component>)method.invoke(null,data);
+        } finally {
+            de.quest.registry.ModItems.SURVEYORS_COMPASS=old;
+        }
+    }
+    private static ItemStack rewardItem(Component line) {
+        return line.getStyle().getHoverEvent() instanceof net.minecraft.network.chat.HoverEvent.ShowItem item
+                ? item.item().create():ItemStack.EMPTY;
     }
     @Test void paidReplayPreviewDoesNotPromiseCurrencyExperienceOrAnOldSavedChoice() {
         net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();

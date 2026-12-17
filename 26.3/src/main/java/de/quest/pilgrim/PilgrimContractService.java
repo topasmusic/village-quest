@@ -1081,6 +1081,7 @@ public final class PilgrimContractService {
 
         PlayerQuestData data = data(world, player.getUUID());
         // Capture each recipient's saved mode before clearPilgrimProgress removes it.
+        de.quest.quest.QuestCompletionHistory.record(data,de.quest.quest.QuestCompletionHistory.key("pilgrim",type));
         boolean peaceful = isCombatContract(type) && objectiveMode(world, player.getUUID()) == DifficultyObjectiveMode.PEACEFUL;
         List<Component> completionLines = peaceful ? List.of(
                 Component.translatable("quest.village-quest.pilgrim.contract.expedition.complete.1"),
@@ -1209,6 +1210,12 @@ public final class PilgrimContractService {
             ));
         }
         return VanillaRewardService.withSaved(world,playerId,"pilgrim",rewards);
+    }
+
+    public static boolean canOfferContract(ServerLevel world, ServerPlayer player) {
+        var data = data(world, player.getUUID());
+        return activeType(data) == null && (!data.hasPilgrimFlag(FLAG_SUPPRESS_OFFER) || hasAdminUnlock(data))
+                && !eligibleContracts(world, player).isEmpty();
     }
 
     private static List<PilgrimContractType> eligibleContracts(ServerLevel world, ServerPlayer player) {
@@ -1341,6 +1348,24 @@ public final class PilgrimContractService {
             ).withStyle(ChatFormatting.GOLD), false);
         }
         return transition.mode();
+    }
+
+    public static boolean canAbandon(ServerLevel world, UUID player) {
+        var type = activeType(data(world, player));
+        return type != null && !QuestPartyService.isSharedPilgrimMember(world, player, type);
+    }
+
+    public static boolean abandon(ServerLevel world, UUID player) {
+        if (!canAbandon(world, player)) return false;
+        var data = data(world, player);
+        clearActiveObjectiveProgress(world, player, activeType(data));
+        data.clearPilgrimProgress();
+        data.setActivePilgrimContractId(null);
+        data.setActivePilgrimTargetProfile(RepeatableTargetProfile.NORMAL);
+        data.setOfferedPilgrimContractId(null);
+        data.setOfferedPilgrimContractAltId(null);
+        setDirty(world);
+        return true;
     }
 
     private static void clearActiveObjectiveProgress(ServerLevel world, UUID playerId, PilgrimContractType type) {
@@ -1533,6 +1558,10 @@ public final class PilgrimContractService {
 
     private static boolean isCombatContract(PilgrimContractType type) {
         return type != null && type != PilgrimContractType.ROADMARKS_FOR_THE_COMPASS;
+    }
+
+    public static boolean recordedCompletion(PlayerQuestData data,PilgrimContractType type) {
+        return isCombatContract(type) && data.hasMilestoneFlag(completedFlag(type));
     }
 
     private static String completedFlag(PilgrimContractType type) {

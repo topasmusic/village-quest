@@ -65,7 +65,16 @@ public final class JournalV3Visuals {
     }
     /** One inset frame and one content crop for every large family illustration. */
     public static void illustration(GuiGraphics g,Identifier image,int x,int y,int w,int h) {
-        framedScene(g,image,x,y,w,h,QuestArtwork.contentArea(image));
+        var area=QuestArtwork.contentArea(image);
+        if (image.getPath().contains("/phase_b_") && w>6 && h>6) {
+            double fit=Math.min((w-6)/(double)area.width(),(h-6)/(double)area.height());
+            int fw=(int)Math.round(area.width()*fit)+6, fh=(int)Math.round(area.height()*fit)+6;
+            x+=(w-fw)/2;
+            y+=(h-fh)/2;
+            w=fw;
+            h=fh;
+        }
+        framedScene(g,image,x,y,w,h,area);
     }
     public static void thumbnail(GuiGraphics g,Identifier image,int x,int y,int w,int h) {
         scene(g,image,x,y,w,h,QuestArtwork.contentArea(image));
@@ -102,10 +111,15 @@ public final class JournalV3Visuals {
         titlePlate(g,x,y,w);
         float scale=Math.min(1.75f,Math.max(.9f,(w-46f)/Math.max(1,f.width(label))));
         String visible=VillageUiTheme.ellipsize(f,label,(int)((w-46)/scale));
-        int size=icon.equals("compass")||icon.equals("wayshrine")?22:27;
+        int size = switch (icon) {
+            case "book" -> 19;
+            case "compass", "wayshrine" -> 22;
+            default -> 27;
+        };
         float group=size+7+f.width(visible)*scale;
         int start=x+Math.round((w-group)/2);
-        sprite(g,icon,start,y+(icon.equals("market")?-5:(30-size)/2-2),size,size);
+        int iconY = icon.equals("market") ? -5 : icon.equals("book") ? 1 : (30-size)/2-2;
+        sprite(g,icon,start,y+iconY,size,size);
         heading(g,f,visible,start+size+7,y+(30-f.lineHeight*scale)/2-2,w-(start-x)-39,scale,VillageUiTheme.INK);
     }
     public static void ornaments(GuiGraphics g,int x,int y,int w,int h) {

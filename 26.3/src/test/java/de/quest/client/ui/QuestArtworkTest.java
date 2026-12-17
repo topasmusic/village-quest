@@ -67,6 +67,42 @@ final class QuestArtworkTest {
         }
     }
 
+    @Test void crownChapterOfferAndJournalLabelResolveTheSameArtwork() {
+        var arc = Component.translatable("quest.village-quest.story.crowns_and_compacts.title");
+        var motifs = List.of(QuestArtwork.Motif.COMPACTS_MEETING, QuestArtwork.Motif.COMPACTS_CHARTER,
+                QuestArtwork.Motif.COMPACTS_WAYPOST, QuestArtwork.Motif.COMPACTS_CORONATION);
+        for (int chapter = 1; chapter <= motifs.size(); chapter++) {
+            var subtitle = Component.translatable("screen.village-quest.questmaster.subtitle.story_chapter", chapter);
+            var chapterTitle = Component.translatable("quest.village-quest.story.crowns_and_compacts.chapter_" + chapter + ".title");
+            var journal = Component.translatable("text.village-quest.story.chapter_label", chapter, chapterTitle);
+            assertEquals(motifs.get(chapter - 1), QuestArtwork.forOffer("story_crowns_and_compacts", arc, subtitle).orElseThrow());
+            assertEquals(motifs.get(chapter - 1), QuestArtwork.forComponent(journal).orElseThrow());
+        }
+        assertEquals(QuestArtwork.Motif.RAPHAEL_NOTEBOOK, motif("raphael"));
+    }
+
+    @Test void expeditionAndPublishedStoryTitlesSelectTheirOwnArt() {
+        assertEquals(QuestArtwork.Motif.FERRY_ROAD, QuestArtwork.forQuest("special:ferry_adventure", null).orElseThrow());
+        assertEquals(QuestArtwork.Motif.RUNE_WIZARD, QuestArtwork.forQuest("special:ferry_wizard", null).orElseThrow());
+        assertEquals(QuestArtwork.Motif.NELA, artworkTitle("message.village-quest.living_world_ii.nela.title"));
+        assertEquals(QuestArtwork.Motif.BERA, artworkTitle("message.village-quest.living_world_ii.bera.title"));
+        assertEquals(QuestArtwork.Motif.TARIN, artworkTitle("message.village-quest.living_world_ii.tarin.title"));
+        assertEquals(QuestArtwork.Motif.MARKET_STORY, artworkTitle("message.village-quest.market_story.title"));
+        assertEquals(QuestArtwork.Motif.NOTICE_POST_STORY, artworkTitle("message.village-quest.notice_post_story.title"));
+        assertEquals(QuestArtwork.Motif.REGIONAL_ROAD, artworkTitle("message.village-quest.regional_road.title"));
+        assertEquals(QuestArtwork.Motif.REGIONAL_SUPPLY, artworkTitle("message.village-quest.regional_supply.title"));
+        assertEquals(QuestArtwork.Motif.REGIONAL_MASONS, artworkTitle("message.village-quest.regional_masons.title"));
+        assertEquals(QuestArtwork.Motif.PROMISE, artworkTitle("message.village-quest.promise.title"));
+        assertEquals(QuestArtwork.Motif.ROAD_OF_CONCORD, artworkTitle("screen.village-quest.compacts.project.road_pair"));
+        assertEquals(QuestArtwork.Motif.COMPACT_KNOWLEDGE, artworkTitle("screen.village-quest.compacts.project.knowledge_pair"));
+        assertEquals(QuestArtwork.Motif.COMPACT_STORES, artworkTitle("screen.village-quest.compacts.project.supply_pair"));
+        assertEquals(QuestArtwork.Motif.COMPACT_PEACE, artworkTitle("screen.village-quest.compacts.project.peace_pair"));
+    }
+
+    private static QuestArtwork.Motif artworkTitle(String key) {
+        return QuestArtwork.forComponent(Component.translatable(key)).orElseThrow();
+    }
+
     @Test void smithyThumbnailExcludesTheBakedPaleStripe() throws IOException {
         var texture = QuestArtwork.Motif.FORGE.smallTexture();
         var area = QuestArtwork.contentArea(texture);

@@ -16,7 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 public final class QuestSetupService {
     public static final String COMPLETED = "config.journal_setup_completed.2_6";
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
-    private record Session(UUID id, WorldQuestSettings snapshot, long opened) {}
+    private record Session(UUID id, WorldQuestSettings snapshot, long opened, boolean linked) {}
     private QuestSetupService() {}
     public static void start(MinecraftServer server) {
         SESSIONS.clear();
@@ -30,14 +30,15 @@ public final class QuestSetupService {
         return (server.isSingleplayerOwner(player.nameAndId()) || server.getPlayerList().isOp(player.nameAndId()))
                 && !QuestState.get(server).unknownWorldQuestSettings();
     }
-    public static void open(ServerPlayer player) { open(player, 0); }
-    private static void open(ServerPlayer player, int status) {
+    public static void open(ServerPlayer player) { open(player, 0, false); }
+    public static void openLinked(ServerPlayer player) { open(player, 0, QuestBookHelper.isJournalOpen(player.getUUID())); }
+    private static void open(ServerPlayer player, int status, boolean linked) {
         var server = player.level().getServer();
         var data = QuestState.get(server).getPlayerData(player.getUUID());
         var settings = VillageQuestServerConfig.get().worldSettings();
-        var session = new Session(UUID.randomUUID(), settings, server.overworld().getGameTime());
+        var session = new Session(UUID.randomUUID(), settings, server.overworld().getGameTime(), linked);
         SESSIONS.put(player.getUUID(), session);
-        QuestBookHelper.closeJournal(player);
+        if (!linked) QuestBookHelper.closeJournal(player);
         ServerPlayNetworking.send(player, new QuestSetupPayloads.View(session.id, false, canEdit(player), settings,
                 data.isQuestTrackerEnabled(), de.quest.caravan.TradeRouteService.isMinimapEnabled(player.getUUID()), status));
     }
@@ -46,19 +47,19 @@ public final class QuestSetupService {
         if (!server.isSameThread()) return;
         var session = SESSIONS.get(player.getUUID());
         if (session == null || !session.id.equals(payload.session())) {
-            if (payload.save()) open(player, 3);
+            if (payload.save()) open(player, 3, QuestBookHelper.isJournalOpen(player.getUUID()));
             return;
         }
         if (!payload.save()) {
             SESSIONS.remove(player.getUUID());
-            QuestBookHelper.openJournal(player.level(), player);
+            if (!session.linked()) QuestBookHelper.openJournal(player.level(), player);
             return;
         }
         long age = server.overworld().getGameTime() - session.opened;
-        if (age < 0 || age > 36_000) { open(player, 3); return; }
+        if (age < 0 || age > 36_000) { open(player, 3, session.linked()); return; }
         if (payload.changeWorld()) {
-            if (!canEdit(player)) { open(player, 1); return; }
-            if (!VillageQuestServerConfig.get().worldSettings().equals(session.snapshot)) { open(player, 2); return; }
+            if (!canEdit(player)) { open(player, 1, session.linked()); return; }
+            if (!VillageQuestServerConfig.get().worldSettings().equals(session.snapshot)) { open(player, 2, session.linked()); return; }
             // Sample the previous clock before applying the new mode; ongoing IDs and claims survive.
             QuestCalendarService.currentDay();
             QuestState.get(server).setWorldQuestSettings(payload.settings());
@@ -71,6 +72,11 @@ public final class QuestSetupService {
         QuestTrackerService.setEnabled(server.overworld(), player, payload.tracker());
         de.quest.caravan.TradeRouteService.setMinimapEnabled(server.overworld(), player, payload.minimap());
         SESSIONS.remove(player.getUUID());
-        QuestBookHelper.openJournal(player.level(), player);
+        if (session.linked()) {
+            ServerPlayNetworking.send(player, new QuestSetupPayloads.View(session.id(), false, canEdit(player),
+                    VillageQuestServerConfig.get().worldSettings(), payload.tracker(), payload.minimap(),
+                    QuestSetupPayloads.View.SAVED));
+            QuestBookHelper.refreshQuestBook(player.level(), player);
+        } else QuestBookHelper.openJournal(player.level(), player);
     }
 }

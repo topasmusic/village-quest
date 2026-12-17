@@ -65,6 +65,9 @@ final class TradeRouteNavigationPolicy {
             RouteSurveyPoint point = path.get(i);
             boolean dock = i > 0 && TradeRouteGeometry.isFerrySegment(path.get(i - 1), point)
                     || i < path.size() - 1 && TradeRouteGeometry.isFerrySegment(point, path.get(i + 1));
+            boolean physicalEndpoint = i == 0 || i == path.size() - 1;
+            if (physicalEndpoint && !dock && !point.ocean() && point.point().hasElevation()
+                    && TradeRouteSurveyPathPolicy.withinApproach(point.point(), actual)) return true;
             if (!point.ocean() && point.point().hasElevation()
                     && Math.hypot(actual.x() - point.point().x(),
                             actual.z() - point.point().z()) <= (dock ? 8.0 : 5.0)

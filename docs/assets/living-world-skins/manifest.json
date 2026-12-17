@@ -1,0 +1,203 @@
+{
+  "generator": "Built-in ImageGen",
+  "line": "26.3/Fabric",
+  "date": "2026-11-15",
+  "prompts": {
+    "nela": "Use case: stylized-concept. Asset type: game texture source for a medieval Minecraft Java Classic/Wide NPC. Make a crisp flat 2-D pixel-art MATERIAL ATLAS, square, in exactly four columns and four rows, each equal and aligned. Every tile edge is flush with its neighbors, with no gutters or borders. Canvas entirely covered. Front/right/back/left refer to a head or garment laid perfectly flat, no perspective, no shapes outside their tile. Pixel aesthetic, hard little square texels, restrained palette, clear contrast comparable to a hand-painted 8x8 Minecraft head. This is a source for deterministic UV packing. Row 1 tiles left to right: head FRONT (2 bright eyes, nose, face), head wearer RIGHT profile, head BACK (hair and nape), head wearer LEFT profile. Row 2: head TOP (hair), head BOTTOM (jaw and neck), torso FRONT (garment and neckline), torso BACK (garment and seam). Row 3: right sleeve viewed from front, right sleeve viewed from back, left sleeve viewed from front, left sleeve viewed from back; each shows shoulder at top and cuff/hand in lower third. Row 4: right trouser and boot front, right trouser and boot back, left trouser and boot front, left trouser and boot back; boots at bottom. Cloth and face texture runs to every edge of each tile. No text or markers, no silhouette or 3D rendering, no exterior background, avoid gradients and blurring. Keep the whole character visually coherent across panels. Character: Nela Bruchweide, seasoned former wagoner. Deep warm brown skin with clear warm highlights, strong dark brows, alert eyes, graying streaks in a flat low hair bun wrapping to nape. Gray indigo apron with pale center back seam, dusty cream turned cuffs, left knee stitched patch, dark practical leather boots. Weathered feminine features and a dry composed expression.",
+    "tarin": "Use case: stylized-concept. Asset type: game texture source for a medieval Minecraft Java Classic/Wide NPC. Make a crisp flat 2-D pixel-art MATERIAL ATLAS, square, in exactly four columns and four rows, each equal and aligned. Every tile edge is flush with its neighbors, with no gutters or borders. Canvas entirely covered. Front/right/back/left refer to a head or garment laid perfectly flat, no perspective, no shapes outside their tile. Pixel aesthetic, hard little square texels, restrained palette, clear contrast comparable to a hand-painted 8x8 Minecraft head. This is a source for deterministic UV packing. Row 1 tiles left to right: head FRONT (2 bright eyes, nose, face), head wearer RIGHT profile, head BACK (hair and nape), head wearer LEFT profile. Row 2: head TOP (hair), head BOTTOM (jaw and neck), torso FRONT (garment and neckline), torso BACK (garment and seam). Row 3: right sleeve viewed from front, right sleeve viewed from back, left sleeve viewed from front, left sleeve viewed from back; each shows shoulder at top and cuff/hand in lower third. Row 4: right trouser and boot front, right trouser and boot back, left trouser and boot front, left trouser and boot back; boots at bottom. Cloth and face texture runs to every edge of each tile. No text or markers, no silhouette or 3D rendering, no exterior background, avoid gradients and blurring. Keep the whole character visually coherent across panels. Character: Tarin Kupfermaß, weathered, friendly, determined trader. Medium golden olive skin, crooked smile, short black beard wrapping jaw and connected over both sides, pale chin patch, asymmetric dark black hair. Distressed ochre travelling coat, dark diagonal strap and side satchel, charcoal trousers, worn chocolate leather boots. Strong face contrast at an 8 by 8 pixel reduction.",
+    "bera": "Use case: stylized-concept. Asset type: game texture source for a medieval Minecraft Java Classic/Wide NPC. Make a crisp flat 2-D pixel-art MATERIAL ATLAS, square, in exactly four columns and four rows, each equal and aligned. Every tile edge is flush with its neighbors, with no gutters or borders. Canvas entirely covered. Front/right/back/left refer to a head or garment laid perfectly flat, no perspective, no shapes outside their tile. Pixel aesthetic, hard little square texels, restrained palette, clear contrast comparable to a hand-painted 8x8 Minecraft head. This is a source for deterministic UV packing. Row 1 tiles left to right: head FRONT (2 bright eyes, nose, face), head wearer RIGHT profile, head BACK (hair and nape), head wearer LEFT profile. Row 2: head TOP (hair), head BOTTOM (jaw and neck), torso FRONT (garment and neckline), torso BACK (garment and seam). Row 3: right sleeve viewed from front, right sleeve viewed from back, left sleeve viewed from front, left sleeve viewed from back; each shows shoulder at top and cuff/hand in lower third. Row 4: right trouser and boot front, right trouser and boot back, left trouser and boot front, left trouser and boot back; boots at bottom. Cloth and face texture runs to every edge of each tile. No text or markers, no silhouette or 3D rendering, no exterior background, avoid gradients and blurring. Keep the whole character visually coherent across panels. Character: Bera Ofenruß, proud mature stoneworker and forge forewoman. Warm light skin with soot streaks, round cheeks, prominent nose, one raised light eyebrow, dark ruffled curls and a short brick-red headcloth strip (clear on the back). Russet brown leather apron, dark warm charcoal clothing, light forearm guard on ONLY the wearer's right arm, stout dark boots. Clear bold silhouette and strong face contrast."
+  },
+  "assets": [
+    {
+      "sha256": "64a689eedf768b3a3ee67f4fe97cbb7ee7c39960209068697359f73e7ad94ba3",
+      "path": "docs/assets/living-world-skins/source/bera.png"
+    },
+    {
+      "sha256": "350234f4b98e57dabd8f454fa09b6235eee536574d7561bd8798f8a7bb640bd2",
+      "path": "docs/assets/living-world-skins/source/faces-2026-11-25.png"
+    },
+    {
+      "sha256": "960eef8de63be07b1699d4b568d42596351e4ef1dc51cbbd3e8ab66f233a5431",
+      "path": "docs/assets/living-world-skins/source/nela.png"
+    },
+    {
+      "sha256": "91f24ed2dd2edb0ccb717afa21b7e7d366d2eeddf7dcd7c9177a1649aa58053b",
+      "path": "docs/assets/living-world-skins/source/tarin.png"
+    },
+    {
+      "sha256": "b4031709d2e8d7cc440ac2cd12dfed177baab1d3791ffda67a1254d92e79befc",
+      "path": "docs/assets/living-world-skins/views/leader_count_f.png"
+    },
+    {
+      "sha256": "67cca26828b0c19288ad0af171bc75d22623a56964b193fb5eba1d2954563d46",
+      "path": "docs/assets/living-world-skins/views/leader_count_m.png"
+    },
+    {
+      "sha256": "15a933be747db1878a68e554f37222e45fd21bf6afbe9920fceb808bb21afd4a",
+      "path": "docs/assets/living-world-skins/views/leader_sovereign_f.png"
+    },
+    {
+      "sha256": "737d421e3f5e937e98683ea52696b40873fef3900c61def62e8c8c9ba824126f",
+      "path": "docs/assets/living-world-skins/views/leader_sovereign_m.png"
+    },
+    {
+      "sha256": "d06dcc01940bc66e01752bc8da8047b134a57ee846b39f4b8c99a60db91f032c",
+      "path": "docs/assets/living-world-skins/views/specialist_bera_0.png"
+    },
+    {
+      "sha256": "9fd72e09d31609bbe3c02ab2b61652711ad32d14af595380c673a62f51df956b",
+      "path": "docs/assets/living-world-skins/views/specialist_bera_1.png"
+    },
+    {
+      "sha256": "211ccba2999ecee2aeeef542182a9a399fb5921bed2cc89e929ebb7028ef2081",
+      "path": "docs/assets/living-world-skins/views/specialist_bera_2.png"
+    },
+    {
+      "sha256": "9183258149eab13ed63b19d2c6281c3336d06ae06a4d476cbc6245eaff305104",
+      "path": "docs/assets/living-world-skins/views/specialist_nela_0.png"
+    },
+    {
+      "sha256": "0e0b0befaacfa45679d5b90c17079d526c345efe46101e068df39eea03b20e90",
+      "path": "docs/assets/living-world-skins/views/specialist_nela_1.png"
+    },
+    {
+      "sha256": "92b4eb021e21821f90fd0a6e99409f6c9134f62d92a9bda95db4eb998ffcf6ea",
+      "path": "docs/assets/living-world-skins/views/specialist_nela_2.png"
+    },
+    {
+      "sha256": "c4e3fd0fdbecaaccac7205e5066bde96f3de03d2018bba6634880a79323658bc",
+      "path": "docs/assets/living-world-skins/views/specialist_tarin_0.png"
+    },
+    {
+      "sha256": "2ff70ee60d4e399c7842b3926294a3ad75d4ad833caf1a8fc80833895df8cf49",
+      "path": "docs/assets/living-world-skins/views/specialist_tarin_1.png"
+    },
+    {
+      "sha256": "364846b1032047e6075f685a7b60c323bb40a4a309225d0dc56a3ab59c71bade",
+      "path": "docs/assets/living-world-skins/views/specialist_tarin_2.png"
+    },
+    {
+      "sha256": "419547f88488482263d4468938515c84b8260b702e6576a2f289c4747528fc02",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/leader_count_f.png"
+    },
+    {
+      "sha256": "e00cfcfa5f4c3117f9e87dbebbb416533b2f7f38809c571cbce5da1bd085df8f",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/leader_count_m.png"
+    },
+    {
+      "sha256": "f3b0cb8208046b9aa81adebc7509dde005e7683205dcde4cee0f7b0f2c8b94ea",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/leader_sovereign_f.png"
+    },
+    {
+      "sha256": "04d38f51a177d41c19ab08a6686ae77d4108437d780e18d7ae713be879f65811",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/leader_sovereign_m.png"
+    },
+    {
+      "sha256": "e731c0511e4487b46501bd417807e644d5b1468dc8773c6cf1fd11d23ba2baf6",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_bera_0.png"
+    },
+    {
+      "sha256": "88153929bf360baa03056f1c844add3872e2ee9b6011532acba0c22d52349a3f",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_bera_1.png"
+    },
+    {
+      "sha256": "807e4bc240b86e26c90801a759875406c40a30238cd0daf74208a67104b4ea93",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_bera_2.png"
+    },
+    {
+      "sha256": "df03b30d3814e6f5aa1fc9c59aea3248db3bfce1de583c8987606abf6438c1a4",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_nela_0.png"
+    },
+    {
+      "sha256": "40ccad806d23f331394abddfe2b5a11a9d8ba55671b6dee6c9055ee3588b2d83",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_nela_1.png"
+    },
+    {
+      "sha256": "7ea2991df583ac4bad6702a55fc1d449e74d0d389888b634242a8b8fde7f9397",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_nela_2.png"
+    },
+    {
+      "sha256": "580d8dfa8c2c54c00efdc59634b45d5afaeb88811ed814000bb8827e49f4f051",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_tarin_0.png"
+    },
+    {
+      "sha256": "8a039c203b8402a020fe9c0768da31fd8b71e1fb5d8a4b1ff4ec664cba9fa606",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_tarin_1.png"
+    },
+    {
+      "sha256": "197a6fd998dc693aa9d4a3b2e0f8edf63d3512925d34f98925d53c7c9045d1af",
+      "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/specialist_tarin_2.png"
+    }
+  ],
+  "rework": {
+    "date": "2026-11-25",
+    "generator": "Built-in ImageGen reference; native texels authored in tools/Pack-LivingWorldSkins.ps1",
+    "prompt": "Use case: stylized-concept. Asset type: face design reference for an original Village Quest 64x64 Java Wide NPC skin UV rework. Image 1 is a failure reference showing two existing costumes, not an edit target. Create one clean pixel design reference sheet of three original village specialists: grandmotherly Nela with gray hair and muted slate apron, friendly trader Tarin with dark hair, neat beard and warm brown fabric, and practical mason Bera with a rusty red kerchief, striped sleeve and muted moss apron. Show only three straight-on square face designs, spaced apart on flat light parchment, eye-level. Each head front must read like an exactly 8 by 8 pixel face blown up with hard nearest-neighbor pixels. Friendly ordinary expressions, skin-toned brow and nose, two equally aligned clear horizontal eye marks with compact ivory and dark pupil pixels, hair kept out of eyes, short simple mouth. Low contrast shading within a single face, no photorealism, procedural noise, missing eyes, horns, large nostrils, black sockets, angled portraits, UI or text."
+  },
+  "construction_workers": {
+    "date": "2026-11-29",
+    "generator": "Built-in ImageGen",
+    "prompts": {
+      "carpenter": "Use case: stylized-concept. Asset type: concept source atlas for a Village Quest NPC Classic 64x64 Wide skin. Reference image: the supplied contact sheet shows Bera, Nela and Tarin and the local hand-pixelled 8x8 faces; it is only the pixel-art style reference. Scene: uniformly lit flat orthographic pixel art, rectangular material panels reaching the very edges of their tiles. Subject: A weathered medieval carpenter with brown skin, short dark curled hair and a trim squared salt-and-pepper beard, moss-green linen sleeves, chestnut leather crossed straps and half apron, charcoal trousers, patinated brown boots. His sleeves are rolled to show hands that match his face. Composition: exact borderless square 4 by 4 grid of equally sized edge-to-edge rectangular UV-study tiles, no margins or gutters. Row 1: head front, head right, head back, head left. Row 2: head top, head bottom, clothed chest front with apron and straps, side seam of tunic and apron. Row 3: clothed back with shoulder straps, opposite tunic side seam, right arm sleeve and hand, left arm sleeve and hand. Row 4: trouser leg and boot front, back of a trouser leg and boot, side of trousers and boot, leather belt and apron accessory detail. All clothing views are flat, surfaces uninterrupted, highly legible coarse pixel blocks. Tiles show isolated surface colors, hands and apparel, with no person silhouette against empty background and no objects outside the panels. Readable eye line, hair clear of eyes, subtle skin shadows. No lettering, numbers, frames, logos, modern safety gear, metallic armor, or lighting effects. This concept will be reduced to Classic Minecraft skin UVs and a separately hand-drawn 8x8 face, focus on colors and material allocation.",
+      "mason": "Use case: stylized-concept. Asset type: concept source atlas for a Village Quest NPC Classic 64x64 Wide skin. Reference image: the supplied contact sheet shows Bera, Nela and Tarin and the local hand-pixelled 8x8 faces; it is only the pixel-art style reference. Scene: uniformly lit flat orthographic pixel art, rectangular material panels reaching the very edges of their tiles. Subject: A medieval woman stone mason with warm light bronze skin, one thick auburn braid over the back and tied-up hair clear of the eyes, medium indigo linen sleeves, light ochre leather apron with a gray tool pouch, charcoal trousers and dark hand-sewn boots. Her sleeves are rolled to show hands that match her face. Composition: exact borderless square 4 by 4 grid of equally sized edge-to-edge rectangular UV-study tiles, no margins or gutters. Row 1: head front, head right, head back, head left. Row 2: head top, head bottom, clothed chest front with apron and straps, side seam of tunic and apron. Row 3: clothed back with shoulder straps, opposite tunic side seam, right arm sleeve and hand, left arm sleeve and hand. Row 4: trouser leg and boot front, back of a trouser leg and boot, side of trousers and boot, leather belt and apron accessory detail. All clothing views are flat, surfaces uninterrupted, highly legible coarse pixel blocks. Tiles show isolated surface colors, hands and apparel, with no person silhouette against empty background and no objects outside the panels. Readable eye line, hair clear of eyes, subtle skin shadows. No lettering, numbers, frames, logos, modern safety gear, metallic armor, or lighting effects. This concept will be reduced to Classic Minecraft skin UVs and a separately hand-drawn 8x8 face, focus on colors and material allocation."
+    },
+    "assets": [
+      {
+        "sha256": "a7f64c314bbb555aee2a095d11694ddfb3dc02ed6bbe6e1db46306026f3dd902",
+        "path": "docs/assets/living-world-skins/source/carpenter.png"
+      },
+      {
+        "sha256": "935db353036fa5b162076b395aa0c37783473529ea7deedf0b892a94c765eaa9",
+        "path": "docs/assets/living-world-skins/views/worker_carpenter_0.png"
+      },
+      {
+        "sha256": "c5303589089f6531fdd67a7a61135a2c446f01271f74a1905ad31580fadd60f5",
+        "path": "docs/assets/living-world-skins/views/worker_carpenter_1.png"
+      },
+      {
+        "sha256": "9f4dc53192441ed8c8921cf472d0389e838906f47465d6beed9c744c06a521a0",
+        "path": "docs/assets/living-world-skins/views/worker_carpenter_2.png"
+      },
+      {
+        "sha256": "a10093a16401e1e01163c37af4c051af5074e1084bd35d3423ee8b36cc0132f6",
+        "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/worker_carpenter_0.png"
+      },
+      {
+        "sha256": "cd8a5e8470f07138339126a3c15bdc9325bde08604f6ad79fea4cb3865a1fbff",
+        "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/worker_carpenter_1.png"
+      },
+      {
+        "sha256": "91d56e83dbf255010acffa857512bf920a44827a6c943f11e8faa7cbf4058476",
+        "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/worker_carpenter_2.png"
+      },
+      {
+        "sha256": "63cabbd60a9902b574f4c11210725fec67d3667b8e37f99f9af2e77d59b3ea64",
+        "path": "docs/assets/living-world-skins/source/mason.png"
+      },
+      {
+        "sha256": "3ef1a97baff5d6a0a0c976ae1f252c7f954ac9e5627c13fab811fa7b0028b403",
+        "path": "docs/assets/living-world-skins/views/worker_mason_0.png"
+      },
+      {
+        "sha256": "19a0ea2db6155f3aaced2fd9dec4ff8a36b48fcf0bc97254f247076e597e7015",
+        "path": "docs/assets/living-world-skins/views/worker_mason_1.png"
+      },
+      {
+        "sha256": "aeda4aaf2bb48d5b954b89680127b5933c92d4808eb9da1537480ffe6be6eefa",
+        "path": "docs/assets/living-world-skins/views/worker_mason_2.png"
+      },
+      {
+        "sha256": "8d4d4c058f2c10c3c625ccbb50c2f20f984aaa8d247984eeb5c0aec0e63af297",
+        "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/worker_mason_0.png"
+      },
+      {
+        "sha256": "994176497f8deb7f66dc15b554d683c2adb824062799968328c4dd18b20c1920",
+        "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/worker_mason_1.png"
+      },
+      {
+        "sha256": "f2294466e2c779f10e632466c685265c02ff45d108497d36fea31a4aa58f478b",
+        "path": "26.3/src/main/resources/assets/village-quest/textures/entity/living_kingdoms/worker_mason_2.png"
+      }
+    ]
+  }
+}

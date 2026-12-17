@@ -11,7 +11,8 @@ import re
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-LINES = ('26.3', '26.2', '26.1.2', '1.21.11')
+LINES = ('26.4', '26.3', 'backports/26.2', 'backports/1.21.11')
+LEGACY_LINES = ('26.2', '26.1.2', '1.21.11')
 LINK = re.compile(r'!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^\s)]+)(?:\s+["\'][^\n]*?["\'])?\s*\)')
 REFERENCE = re.compile(r'^\s{0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)', re.MULTILINE)
 
@@ -115,14 +116,16 @@ def check_root_stable(root, selected):
     errors = []
     for line in selected:
         stable = re.findall(r'^## (\d+\.\d+\.\d+)(?:\s.*)?$', (root / line / 'CHANGELOG.md').read_text(encoding='utf-8'), re.MULTILINE)
-        if stable and declared.get(line) != stable[0]:
-            errors.append(f'README.md: {line} declared Stable {declared.get(line)}, changelog Stable {stable[0]}')
+        target = Path(line).name
+        if stable and declared.get(target) != stable[0]:
+            errors.append(f'README.md: {line} declared Stable {declared.get(target)}, changelog Stable {stable[0]}')
     return errors
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--line', action='append', choices=LINES, help='Repeat for selected lines; default: all supported lines')
+    parser.add_argument('--line', action='append', choices=LINES + LEGACY_LINES,
+                        help='Repeat for selected lines; default: all 2.7 lines')
     args = parser.parse_args()
     selected = args.line or LINES
     pages = {ROOT / 'README.md', ROOT / 'VERSION_SUPPORT.md'}

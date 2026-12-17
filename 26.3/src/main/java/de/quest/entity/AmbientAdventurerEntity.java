@@ -47,9 +47,16 @@ public final class AmbientAdventurerEntity extends PathfinderMob {
         goalSelector.addGoal(2,new RandomLookAroundGoal(this));
     }
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { super.defineSynchedData(builder); builder.define(PROFILE,0); }
-    public int profileIndex() { return Math.clamp(entityData.get(PROFILE),0,5); }
-    public boolean isNightrunner() { return profileIndex()>=3; }
-    public NpcNames.AmbientProfile profile() { return NpcNames.ambientProfiles().get(profileIndex()); }
+    public int profileIndex() { return Math.clamp(entityData.get(PROFILE),0,6); }
+    public boolean isRuneWizard() { return profileIndex() == 6; }
+    public boolean isNightrunner() { return profileIndex()>=3 && !isRuneWizard(); }
+    public NpcNames.AmbientProfile profile() { return isRuneWizard() ? NpcNames.RUNE_WIZARD : NpcNames.ambientProfiles().get(profileIndex()); }
+    public void initializeRuneWizard() {
+        if (initialized) return;
+        initialize(false, 0);
+        entityData.set(PROFILE, 6);
+        setCustomName(net.minecraft.network.chat.Component.translatable("entity.village-quest.rune_wizard"));
+    }
     public void initialize(boolean hunter,int appearance) {
         if(initialized) return; initialized=true;
         entityData.set(PROFILE,(hunter?3:0)+Math.clamp(appearance,0,2));
@@ -183,10 +190,12 @@ public final class AmbientAdventurerEntity extends PathfinderMob {
         if(hand!=InteractionHand.MAIN_HAND) return InteractionResult.PASS;
         if(player instanceof ServerPlayer serverPlayer && distanceToSqr(player)<=16 && !player.isSpectator()) {
             long now=level().getGameTime();
-            if(hasLineOfSight(player)) {
+            if(hasLineOfSight(player) && (isRuneWizard() || de.quest.kingdom.NpcSpeechService.allowInteraction(serverPlayer.level(),serverPlayer,this))) {
                 boolean danger=policy.fighting()!=null || policy.defending()!=null || now<retreatUntil;
-                boolean spoken=encounterCalm(player) && EncounterQuestService.interact(serverPlayer,this)
-                        || AmbientAdventurerDialogue.greet(serverPlayer,this,policy.refuses(player.getUUID()),danger);
+                boolean spoken = isRuneWizard()
+                        ? encounterCalm(player) && de.quest.ferry.FerryWizard.interact(serverPlayer, this)
+                        : encounterCalm(player) && EncounterQuestService.interact(serverPlayer,this)
+                                || AmbientAdventurerDialogue.greet(serverPlayer,this,policy.refuses(player.getUUID()),danger);
                 if(spoken && !policy.refuses(player.getUUID()) && !danger) {
                     travel().cancel(); pauseUntil=now+60+random.nextInt(41); getLookControl().setLookAt(player,30,30);
                 }

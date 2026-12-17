@@ -28,7 +28,7 @@ final class GuildNoticePostSite {
         return true;
     }
 
-    private static boolean support(BlockState state, BlockPos pos) {
+    static boolean support(BlockState state, BlockPos pos) {
         if (!NaturalSurfacePolicy.isStructurallyEligible(state) || state.hasBlockEntity()
                 || state.getBlock() instanceof net.minecraft.world.level.block.RotatedPillarBlock) return false;
         return BlockFootingPolicy.supportsFooting(state.getCollisionShape(EmptyBlockGetter.INSTANCE, pos));

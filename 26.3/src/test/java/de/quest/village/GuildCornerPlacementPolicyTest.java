@@ -27,10 +27,13 @@ final class GuildCornerPlacementPolicyTest {
     }
 
     @Test
-    void existingEditedVillageRequiresExplicitPlacement() {
-        assertEquals(GuildCornerPlacementPolicy.Decision.REQUIRE_MANUAL_PLACEMENT,
+    void existingVillageCanUseAClearedAndVerifiedFootprint() {
+        assertEquals(GuildCornerPlacementPolicy.Decision.RESERVE_AND_PLACE_AUTOMATICALLY,
                 GuildCornerPlacementPolicy.decide(null, context(true, true, true, false,
                         true, false, true)));
+        assertEquals(GuildCornerPlacementPolicy.Decision.REQUIRE_MANUAL_PLACEMENT,
+                GuildCornerPlacementPolicy.decide(null, context(true, true, true, false,
+                        false, false, true)));
         assertEquals(GuildCornerPlacementPolicy.Decision.RESERVE_AND_PLACE_MANUALLY,
                 GuildCornerPlacementPolicy.decide(null, context(true, true, true, false,
                         true, true, true)));

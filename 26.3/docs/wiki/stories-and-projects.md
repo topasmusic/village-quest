@@ -8,6 +8,8 @@ Chickens yourself and collect their Ink Sacs / Feathers. These sources count
 12 supplies in total alongside 3 villager trades. Player-discarded items and
 untracked chest/automated drops do not count; partial pickups count only the
 units that fit. The final displayed Book and Quill bundle is still required.
+The Notice Board shows both totals and the automatic handover bundle. Open
+**More information** for the gathering rules.
 Successful bottle and shear harvests count with or without effective campfire
 smoke. This applies to both full Bee Nests and Beehives.
 

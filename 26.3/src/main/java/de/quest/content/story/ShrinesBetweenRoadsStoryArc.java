@@ -1,5 +1,7 @@
 package de.quest.content.story;
 
+import de.quest.reward.VanillaRewardService;
+
 import net.minecraft.util.Prediction;
 import de.quest.VillageQuest;
 import de.quest.archive.GuildArchiveService;
@@ -68,18 +70,27 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
     @Override public Component title() { return Component.translatable("quest.village-quest.story.shrines_between_roads.title"); }
     @Override public int chapterCount() { return chapters.size(); }
     @Override public StoryChapterDefinition chapter(int index) { return index < 0 || index >= chapters.size() ? null : chapters.get(index); }
-    @Override public boolean isUnlocked(ServerLevel world, UUID playerId) {
-        return StoryQuestService.isCompleted(world, playerId, StoryArcType.THE_EMPTY_CARAVAN)
-                && TradeRouteService.routeCount(world, playerId) >= 2
-                && TradeRouteService.completedGuildContracts(world, playerId) >= 3;
+    private static final int REQUIRED_ROUTES = 2;
+    private static final int REQUIRED_CONTRACTS = 3;
+
+    @Override public List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        int routes = TradeRouteService.routeCount(world, playerId);
+        int contracts = TradeRouteService.completedGuildContracts(world, playerId);
+        return List.of(StoryQuestService.storyCompletionRequirement(world, playerId, StoryArcType.THE_EMPTY_CARAVAN),
+                new de.quest.quest.ProgressionRequirement(routes >= REQUIRED_ROUTES,
+                        de.quest.quest.JourneyView.text("require.routes", routes, REQUIRED_ROUTES),
+                        de.quest.quest.JourneyView.text("next.routes")),
+                new de.quest.quest.ProgressionRequirement(contracts >= REQUIRED_CONTRACTS,
+                        de.quest.quest.JourneyView.text("require.contracts", contracts, REQUIRED_CONTRACTS),
+                        de.quest.quest.JourneyView.text("repeatable_info.freight")));
     }
     @Override public boolean shouldShowLockedEntry(ServerLevel world, UUID playerId) {
         return StoryQuestService.isCompleted(world, playerId, StoryArcType.THE_EMPTY_CARAVAN) && !isUnlocked(world, playerId);
     }
     @Override public Component lockedEntryBody(ServerLevel world, UUID playerId) {
         return Component.translatable("screen.village-quest.questmaster.story.shrines_between_roads.locked",
-                TradeRouteService.routeCount(world, playerId), 2,
-                TradeRouteService.completedGuildContracts(world, playerId), 3);
+                TradeRouteService.routeCount(world, playerId), REQUIRED_ROUTES,
+                TradeRouteService.completedGuildContracts(world, playerId), REQUIRED_CONTRACTS);
     }
 
     public static boolean canBreakActiveRuinMilestone(ServerLevel world, ServerPlayer player,
@@ -121,20 +132,20 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
                 || StoryQuestService.hasStoryFlag(world, player.getUUID(), StoryQuestKeys.SHRINES_CORE_RECOVERED)) {
             return false;
         }
-        var data = QuestState.get(world.getServer()).getPlayerData(player.getUUID());
+        return StoryQuestService.abandon(world, player, "story:core:shrines_between_roads");
+    }
+
+    public static void abandonCurrentChapter(ServerLevel world, ServerPlayer player, de.quest.data.PlayerQuestData data,
+                                             int chapter) {
+        if (chapter == 0) de.quest.data.PersonalResetReceipts.record(data, "supplies.shrine_lens");
+        if (chapter != 1) return;
         if (StoryQuestService.hasStoryFlag(world, player.getUUID(), StoryQuestKeys.SHRINES_RUIN_PLACED)) {
             data.setTradeRouteInt(RESERVED_RUIN_X, StoryQuestService.getQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_X));
             data.setTradeRouteInt(RESERVED_RUIN_Y, StoryQuestService.getQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Y));
             data.setTradeRouteInt(RESERVED_RUIN_Z, StoryQuestService.getQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Z));
             data.setTradeRouteInt(RESERVED_RUIN_PLACED, 1);
         }
-        QuestMapHelper.removeTaggedMaps(player, "broken_heartstone");
-        data.clearStoryProgress();
-        data.setActiveStoryArc(null);
-        QuestState.get(world.getServer()).setDirty();
-        player.sendSystemMessage(Component.translatable("message.village-quest.shrines.trail_abandoned")
-                .withStyle(ChatFormatting.YELLOW), false);
-        return true;
+        QuestMapHelper.removeOwnedMaps(player, "broken_heartstone");
     }
 
     private abstract static class ShrineChapter implements StoryChapterDefinition {
@@ -159,7 +170,15 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
         @Override public Component title() { return title(1); }
         @Override public Component offerParagraph1() { return offer(1, 1, REQUIRED_VILLAGE_SURVEYS); }
         @Override public Component offerParagraph2() { return offer(1, 2); }
-        @Override public void onAccepted(ServerLevel world, ServerPlayer player) { give(player, new ItemStack(ModItems.CARTOGRAPHERS_LENS)); }
+        @Override public void onAccepted(ServerLevel world, ServerPlayer player) {
+            var quests = QuestState.get(world.getServer());
+            var data = quests.getPlayerData(player.getUUID());
+            if (!de.quest.data.PersonalResetReceipts.has(data, "supplies.shrine_lens")
+                    && de.quest.reward.VanillaRewardService.enqueue(world, player, List.of(new ItemStack(ModItems.CARTOGRAPHERS_LENS)))) {
+                de.quest.data.PersonalResetReceipts.record(data, "supplies.shrine_lens");
+                quests.setDirty();
+            }
+        }
         @Override public List<Component> progressLines(ServerLevel world, UUID id) { return List.of(Component.translatable("quest.village-quest.story.shrines_between_roads.chapter_1.progress", progress(world, id, StoryQuestKeys.SHRINES_VILLAGES_INSPECTED), REQUIRED_VILLAGE_SURVEYS).withStyle(ChatFormatting.GRAY)); }
         @Override public boolean isComplete(ServerLevel world, ServerPlayer player) { return progress(world, player.getUUID(), StoryQuestKeys.SHRINES_VILLAGES_INSPECTED) >= REQUIRED_VILLAGE_SURVEYS; }
         @Override public void onClaimed(ServerLevel world, ServerPlayer player) { VillageBondService.installLensInLedger(world, player); }
@@ -191,7 +210,7 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
                 StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Y, target.getY());
                 StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Z, target.getZ());
                 StoryQuestService.setStoryFlag(world, player.getUUID(), StoryQuestKeys.SHRINES_RUIN_PLACED, true);
-                give(player, createHeartstoneMap(world, target));
+                give(player, createHeartstoneMap(world, target, player));
                 return;
             }
             BlockPos target = QuestSiteLocator.findDistantLandTarget(world, player.blockPosition(),
@@ -201,7 +220,7 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
             }
             StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_X, target.getX());
             StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Z, target.getZ());
-            give(player, createHeartstoneMap(world, target));
+            give(player, createHeartstoneMap(world, target, player));
         }
         @Override public void onServerTick(ServerLevel world, ServerPlayer player) {
             if (player.level()!=world || world!=world.getServer().overworld()) return;
@@ -223,6 +242,7 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
                     StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Y, center.getY());
                     StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHRINES_TARGET_Z, center.getZ());
                     StoryQuestService.setStoryFlag(world, player.getUUID(), StoryQuestKeys.SHRINES_RUIN_PLACED, true);
+                    de.quest.kingdom.InnDrawingService.placed(world,player.getUUID(),center);
                     StoryQuestService.setStoryFlag(world, player.getUUID(), StoryQuestKeys.SHRINES_RUIN_SEARCH_ACTIVE, false);
                     player.sendSystemMessage(Component.translatable("message.village-quest.shrines.ruin_revealed")
                             .withStyle(ChatFormatting.AQUA), false);
@@ -233,7 +253,7 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
                 }
             }
         }
-        private static ItemStack createHeartstoneMap(ServerLevel world, BlockPos target) {
+        private static ItemStack createHeartstoneMap(ServerLevel world, BlockPos target, ServerPlayer owner) {
             ItemStack map = MapItem.create(world, target.getX(), target.getZ(), (byte) 2, true, true);
             MapItem.renderBiomePreviewMap(world, map);
             MapItemSavedData.addTargetDecoration(map,
@@ -244,7 +264,7 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
             map.set(DataComponents.LORE, new ItemLore(List.of(
                     Component.translatable("item.village-quest.broken_heartstone_map.lore").withStyle(ChatFormatting.GRAY)
             )));
-            QuestMapHelper.tag(map, "broken_heartstone");
+            QuestMapHelper.tagOwned(map, "broken_heartstone", owner.getUUID());
             return map;
         }
 
@@ -353,7 +373,10 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
                 && StoryQuestService.countCompletionItem(world, player.getUUID(), ModItems.CRACKED_SHRINE_CORE) >= 1; }
         @Override public boolean consumeCompletionRequirements(ServerLevel world, ServerPlayer player) { return StoryQuestService.consumeCompletionItems(world, player.getUUID(), Map.of(
                 Items.AMETHYST_SHARD, 16, Items.GOLD_INGOT, 8, Items.LAPIS_LAZULI, 16, ModItems.CRACKED_SHRINE_CORE, 1)); }
-        @Override public void onClaimed(ServerLevel world, ServerPlayer player) { give(player, new ItemStack(ModItems.RESTORED_SHRINE_CORE)); }
+        @Override public int fixedRewardStacks(ServerLevel world, UUID owner) { return 1; }
+        @Override public void onClaimed(ServerLevel world, ServerPlayer player) {
+            VanillaRewardService.queueQuestGoods(world, player, new ItemStack(ModItems.RESTORED_SHRINE_CORE));
+        }
         @Override public StoryChapterCompletion buildCompletion() { return completion(3, CurrencyService.CROWN * 2, 11, ReputationService.ReputationTrack.CRAFTING, 16, null); }
     }
 
@@ -364,7 +387,11 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
         @Override public void onAccepted(ServerLevel world, ServerPlayer player) {
             VillageBondService.grantSigil(world, player);
         }
-        @Override public void onServerTick(ServerLevel world, ServerPlayer player) { StoryQuestService.setQuestIntQuietly(world, player.getUUID(), StoryQuestKeys.SHRINES_ACTIVATED, VillageBondService.shrineCount(world, player.getUUID())); StoryQuestService.completeIfEligible(world, player); }
+        @Override public void onServerTick(ServerLevel world, ServerPlayer player) {
+            VillageBondService.grantSigil(world, player);
+            StoryQuestService.setQuestIntQuietly(world, player.getUUID(), StoryQuestKeys.SHRINES_ACTIVATED, VillageBondService.shrineCount(world, player.getUUID()));
+            StoryQuestService.completeIfEligible(world, player);
+        }
         @Override public List<Component> progressLines(ServerLevel world, UUID id) { return List.of(Component.translatable("quest.village-quest.story.shrines_between_roads.chapter_4.progress", progress(world, id, StoryQuestKeys.SHRINES_ACTIVATED), 1).withStyle(ChatFormatting.GRAY)); }
         @Override public boolean isComplete(ServerLevel world, ServerPlayer player) { return VillageBondService.shrineCount(world, player.getUUID()) >= 1; }
         @Override public StoryChapterCompletion buildCompletion() { return completion(4, 18, 11, ReputationService.ReputationTrack.CRAFTING, 16, null); }
@@ -374,16 +401,22 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
         @Override public Component title() { return title(5); }
         @Override public Component offerParagraph1() { return offer(5, 1); }
         @Override public Component offerParagraph2() { return offer(5, 2); }
-        @Override public void onAccepted(ServerLevel world, ServerPlayer player) {
-            var data = QuestState.get(world.getServer()).getPlayerData(player.getUUID());
-            if (!de.quest.data.PersonalResetReceipts.has(data, "supplies.shrine_chain")) {
+        @Override public void onAccepted(ServerLevel world, ServerPlayer player) { queueSupplies(world, player); }
+        private void queueSupplies(ServerLevel world, ServerPlayer player) {
+            var quests = QuestState.get(world.getServer());
+            var data = quests.getPlayerData(player.getUUID());
+            if (!de.quest.data.PersonalResetReceipts.has(data, "supplies.shrine_chain")
+                    && VanillaRewardService.canQueueQuestGoods(world, player, 2, false)
+                    && VanillaRewardService.queueQuestGoods(world, player, new ItemStack(ModItems.GUILD_NOTICE_POST, 2),
+                            new ItemStack(ModItems.GUILD_WAYSHRINE, 2))) {
                 de.quest.data.PersonalResetReceipts.record(data, "supplies.shrine_chain");
-                QuestState.get(world.getServer()).setDirty();
-                give(player, new ItemStack(ModItems.GUILD_NOTICE_POST, 2));
-                give(player, new ItemStack(ModItems.GUILD_WAYSHRINE, 2));
+                quests.setDirty();
             }
         }
-        @Override public void onServerTick(ServerLevel world, ServerPlayer player) { StoryQuestService.setQuestIntQuietly(world, player.getUUID(), StoryQuestKeys.SHRINES_ACTIVATED, VillageBondService.shrineCount(world, player.getUUID())); }
+        @Override public void onServerTick(ServerLevel world, ServerPlayer player) {
+            queueSupplies(world, player);
+            StoryQuestService.setQuestIntQuietly(world, player.getUUID(), StoryQuestKeys.SHRINES_ACTIVATED, VillageBondService.shrineCount(world, player.getUUID()));
+        }
         @Override public List<Component> progressLines(ServerLevel world, UUID id) { return List.of(
                 Component.translatable("quest.village-quest.story.shrines_between_roads.chapter_5.trust", progress(world, id, StoryQuestKeys.SHRINES_TRUSTED_VILLAGES), 2).withStyle(ChatFormatting.GRAY),
                 Component.translatable("quest.village-quest.story.shrines_between_roads.chapter_5.shrines", progress(world, id, StoryQuestKeys.SHRINES_ACTIVATED), 3).withStyle(ChatFormatting.GRAY)); }
@@ -421,8 +454,9 @@ public final class ShrinesBetweenRoadsStoryArc implements StoryArcDefinition {
         }
         @Override public List<Component> progressLines(ServerLevel world, UUID id) { return List.of(Component.translatable("quest.village-quest.story.shrines_between_roads.chapter_6.progress", flag(world, id, StoryQuestKeys.SHRINES_RELAY_READY) ? 1 : 0, 1).withStyle(ChatFormatting.GRAY)); }
         @Override public boolean isComplete(ServerLevel world, ServerPlayer player) { return flag(world, player.getUUID(), StoryQuestKeys.SHRINES_RELAY_READY); }
+        @Override public int fixedRewardStacks(ServerLevel world, UUID owner) { return 1; }
         @Override public void onClaimed(ServerLevel world, ServerPlayer player) {
-            give(player, GuildArchiveService.issueInitial(world, player, ArchiveItem.GUILD_COURIERS_SATCHEL,
+            VanillaRewardService.queueQuestGoods(world, player, GuildArchiveService.issueInitial(world, player, ArchiveItem.GUILD_COURIERS_SATCHEL,
                     new ItemStack(ModItems.GUILD_COURIERS_SATCHEL)));
         }
         @Override public StoryChapterCompletion buildCompletion() { return completion(6, CurrencyService.CROWN * 4, 14, ReputationService.ReputationTrack.TRADE, 25, VillageProjectType.WAYSHRINE_NETWORK); }

@@ -6,15 +6,36 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 
 /** Full journal details accompany the same identity and short objective used by the HUD. */
-public record JournalActiveQuest(TrackerEntry entry,List<Component> details,int cancelAction) {
+public record JournalActiveQuest(TrackerEntry entry,List<Component> details,int cancelAction,java.util.UUID abandonToken,
+                                 Component abandonNote) {
+    public JournalActiveQuest(TrackerEntry entry, List<Component> details, int cancelAction, java.util.UUID abandonToken) {
+        this(entry, details, cancelAction, abandonToken, Component.empty());
+    }
+
+    public JournalActiveQuest(TrackerEntry entry, List<Component> details, int cancelAction) {
+        this(entry, details, cancelAction, null);
+    }
     public JournalActiveQuest {
-        if(entry==null || details==null || details.size()>64 || cancelAction< -1 || cancelAction>2)
+        if(entry==null || details==null || details.size()>64 || cancelAction< -1
+                || cancelAction>de.quest.network.Payloads.JournalActionPayload.ACTION_RAPHAEL_NOTEBOOK
+                    && cancelAction!=de.quest.network.Payloads.JournalActionPayload.ACTION_FERRY_JOURNAL
+                    && cancelAction!=de.quest.network.Payloads.JournalActionPayload.ACTION_STORY_REWARDS
+                    && cancelAction!=de.quest.network.Payloads.JournalActionPayload.ACTION_DISCOVERIES
+                    && cancelAction!=de.quest.network.Payloads.JournalActionPayload.ACTION_HALL
+                    && cancelAction!=de.quest.network.Payloads.JournalActionPayload.ACTION_ABANDON_SPECIALIST
+                    && !de.quest.network.StoryPausePayload.isAction(cancelAction)
+                    && !de.quest.network.Payloads.JournalActionPayload.isExpeditionAction(cancelAction))
             throw new IllegalArgumentException("Invalid active journal quest");
         details=List.copyOf(details);
+        java.util.Objects.requireNonNull(abandonNote);
     }
     public static List<JournalActiveQuest> checked(List<JournalActiveQuest> quests) {
+        if(quests==null || quests.size()>TrackerEntry.MAX_ENTRIES) throw new IllegalArgumentException("Too many journal quests");
+        return checkedSnapshot(quests);
+    }
+    public static List<JournalActiveQuest> checkedSnapshot(List<JournalActiveQuest> quests) {
         if(quests==null) throw new IllegalArgumentException("Missing journal quests");
-        TrackerEntry.checked(quests.stream().map(JournalActiveQuest::entry).toList());
+        TrackerEntry.checkedSnapshot(quests.stream().map(JournalActiveQuest::entry).toList());
         return List.copyOf(quests);
     }
     public static List<JournalActiveQuest> readList(RegistryFriendlyByteBuf buf) {
@@ -26,7 +47,10 @@ public record JournalActiveQuest(TrackerEntry entry,List<Component> details,int 
             if(size<0 || size>64) throw new IllegalArgumentException("Too many journal details");
             var lines=new java.util.ArrayList<Component>();
             for(int n=0;n<size;n++) lines.add(ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf));
-            quests.add(new JournalActiveQuest(entry,lines,buf.readVarInt()));
+            int action = buf.readVarInt();
+            var token = buf.readBoolean() ? buf.readUUID() : null;
+            var note = buf.readBoolean() ? ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf) : Component.empty();
+            quests.add(new JournalActiveQuest(entry, lines, action, token, note));
         }
         return checked(quests);
     }
@@ -36,6 +60,11 @@ public record JournalActiveQuest(TrackerEntry entry,List<Component> details,int 
             TrackerEntry.write(buf,quest.entry()); buf.writeVarInt(quest.details().size());
             for(var line:quest.details()) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf,line);
             buf.writeVarInt(quest.cancelAction());
+            buf.writeBoolean(quest.abandonToken() != null);
+            if (quest.abandonToken() != null) buf.writeUUID(quest.abandonToken());
+            boolean hasNote = !quest.abandonNote().equals(Component.empty());
+            buf.writeBoolean(hasNote);
+            if (hasNote) ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf,quest.abandonNote());
         }
     }
 }

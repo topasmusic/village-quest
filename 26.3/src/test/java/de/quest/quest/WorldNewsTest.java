@@ -35,4 +35,17 @@ final class WorldNewsTest {
   var news=new WorldNewsService();assertNull(news.poll(1000));news.offer("one",Component.literal("one"),true);assertNotNull(news.poll(6000));
   news.offer("two",Component.literal("two"),true);assertNull(news.poll(0));assertNull(news.poll(5999));assertNotNull(news.poll(6000));
  }
+ @Test void blueprintDefersRoutineReportsBrieflyAndNeverHoldsImportantNews() {
+  var news=new WorldNewsService();
+  news.offer("route",Component.literal("routine"),false);
+  assertTrue(news.deferDuringBlueprint(6000,true));
+  assertTrue(news.deferDuringBlueprint(6060,true));
+  assertFalse(news.deferDuringBlueprint(6080,true));
+  assertTrue(news.poll(6080).getString().contains("routine"));
+  news.offer("second route",Component.literal("second routine"),false);
+  assertTrue(news.deferDuringBlueprint(12080,true));
+  news.offer("crisis",Component.literal("crisis"),true);
+  assertFalse(news.deferDuringBlueprint(12100,true));
+  assertTrue(news.poll(12100).getString().contains("crisis"));
+ }
 }

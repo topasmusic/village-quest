@@ -1,0 +1,39 @@
+{
+  "parent": "village-quest:block/template/wall_plaque_base",
+  "textures": {
+    "front": "village-quest:block/framed_ruin_drawing",
+    "wood": "minecraft:block/dark_oak_planks",
+    "particle": "minecraft:block/dark_oak_planks"
+  },
+  "comment": "The parchment extends by one native texel into each pale side seam. The central motif keeps its original size and UVs.",
+  "elements": [
+    {"from":[6.25,1.5,0.15],"to":[9.75,2,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[5,2,0.15],"to":[11,2.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[4.25,2.5,0.15],"to":[11.75,3,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[3.75,3,0.15],"to":[12.25,3.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[3.5,3.5,0.15],"to":[12.5,4,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[2.75,4,0.15],"to":[13.25,4.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[2.5,4.5,0.15],"to":[13.5,5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[2.25,5,0.15],"to":[13.75,6,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[1.75,6,0.15],"to":[14.25,7,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[1.25,7,0.15],"to":[14.75,9,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[1.75,9,0.15],"to":[14.25,10,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[2.25,10,0.15],"to":[13.75,11,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[2.5,11,0.15],"to":[13.5,11.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[2.75,11.5,0.15],"to":[13.25,12,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[3.5,12,0.15],"to":[12.5,12.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[3.75,12.5,0.15],"to":[12.25,13,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[4.25,13,0.15],"to":[11.75,13.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[5,13.5,0.15],"to":[11,14,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[6.25,14,0.15],"to":[9.75,14.5,0.82],"faces":{"north":{"texture":"#wood"},"south":{"texture":"#wood"},"east":{"texture":"#wood"},"west":{"texture":"#wood"},"up":{"texture":"#wood"},"down":{"texture":"#wood"}}},
+    {"from":[0.75,11.625,0.96],"to":[15.25,15.25,1.05],"faces":{"south":{"texture":"#front","uv":[0.0,0.0,16.0,4.0]}}},
+    {"from":[0.75,4.828125,0.96],"to":[3.46875,11.625,1.05],"faces":{"south":{"texture":"#front","uv":[0.0,4.0,3.0,11.5]}}},
+    {"from":[3.46875,4.828125,0.96],"to":[3.921875,11.625,1.05],"faces":{"south":{"texture":"#front","uv":[3.5,4.0,4.0,11.5]}}},
+    {"from":[3.921875,4.828125,0.96],"to":[12.078125,11.625,1.05],"faces":{"south":{"texture":"#front","uv":[3.5,4.0,12.5,11.5]}}},
+    {"from":[12.078125,11.171875,0.96],"to":[12.53125,11.625,1.05],"faces":{"south":{"texture":"#front","uv":[12.5,4.0,13.0,4.5]}}},
+    {"from":[12.078125,5.28125,0.96],"to":[12.53125,11.171875,1.05],"faces":{"south":{"texture":"#front","uv":[12.0,4.5,12.5,11.0]}}},
+    {"from":[12.078125,4.828125,0.96],"to":[12.53125,5.28125,1.05],"faces":{"south":{"texture":"#front","uv":[12.5,11.0,13.0,11.5]}}},
+    {"from":[12.53125,4.828125,0.96],"to":[15.25,11.625,1.05],"faces":{"south":{"texture":"#front","uv":[13.0,4.0,16.0,11.5]}}},
+    {"from":[0.75,0.75,0.96],"to":[15.25,4.828125,1.05],"faces":{"south":{"texture":"#front","uv":[0.0,11.5,16.0,16.0]}}}
+  ]
+}

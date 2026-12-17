@@ -571,21 +571,33 @@ public final class VillageUiTheme {
         int unscaledWidth = Math.max(1, (int) Math.floor(maxWidth / scale));
         List<String> lines = new ArrayList<>();
         StringBuilder line = new StringBuilder();
-        for (String word : text.trim().split("\\s+")) {
-            String candidate = line.isEmpty() ? word : line + " " + word;
-            if (!line.isEmpty() && font.width(candidate) > unscaledWidth) {
-                lines.add(line.toString());
-                line.setLength(0);
-                line.append(word);
-            } else {
-                if (!line.isEmpty()) {
-                    line.append(' ');
+        for (String paragraph : text.strip().split("\\R", -1)) {
+            if (paragraph.isBlank()) {
+                lines.add("");
+                continue;
+            }
+            for (String word : paragraph.strip().split("\\s+")) {
+                if (!line.isEmpty() && font.width(line + " " + word) > unscaledWidth) {
+                    lines.add(line.toString());
+                    line.setLength(0);
                 }
+                while (font.width(word) > unscaledWidth && word.codePointCount(0, word.length()) > 1) {
+                    int end = word.offsetByCodePoints(0, 1);
+                    while (end < word.length()) {
+                        int next = word.offsetByCodePoints(end, 1);
+                        if (font.width(word.substring(0, next)) > unscaledWidth) break;
+                        end = next;
+                    }
+                    lines.add(word.substring(0, end));
+                    word = word.substring(end);
+                }
+                if (!line.isEmpty()) line.append(' ');
                 line.append(word);
             }
-        }
-        if (!line.isEmpty()) {
-            lines.add(line.toString());
+            if (!line.isEmpty()) {
+                lines.add(line.toString());
+                line.setLength(0);
+            }
         }
         return lines;
     }

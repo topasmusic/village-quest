@@ -4,8 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import com.mojang.blaze3d.platform.InputConstants;
 import de.quest.client.compat.GuiGraphics;
+import de.quest.client.network.UiNavigation;
 import de.quest.client.ui.VillageUiTheme;
-import de.quest.network.ReputationPayloads;
+import de.quest.network.UiNavigationPayload.Target;
 import de.quest.network.VillageNetworkPayloads;
 import java.util.List;
 import net.minecraft.SharedConstants;
@@ -46,20 +47,26 @@ final class NoticeDispatchNavigationTest {
             assertEquals("screen.village-quest.notice_journey.objective_one",key.invoke(board(),true),"Unknown literal titles must retain the neutral fallback");
         }
     }
-    @Test void everyLocalStoryRetainsItsObjectiveAndRulesBeforeAndAfterAcceptance() throws Exception {
+    @Test void eachLocalStoryKeepsRulesOneClickFromItsSummary() throws Exception {
         try(var client=mockStatic(Minecraft.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
-            var method=NoticeJourneyScreen.class.getDeclaredMethod("activeInstruction");method.setAccessible(true);
+            var method=NoticeJourneyScreen.class.getDeclaredMethod("storyDescription",de.quest.guildtown.GuildTownStory.class);
+            method.setAccessible(true);
             for(var story:de.quest.guildtown.GuildTownStory.values()) {
                 for(int stage:new int[]{VillageNetworkPayloads.NoticeJourneyPayload.AVAILABLE,
                         VillageNetworkPayloads.NoticeJourneyPayload.ACTIVE,VillageNetworkPayloads.NoticeJourneyPayload.CHOOSE,
                         VillageNetworkPayloads.NoticeJourneyPayload.READY}) {
                     var screen=new NoticeJourneyScreen(new VillageNetworkPayloads.NoticeJourneyPayload(0,64,0,stage,
                             Component.empty(),story.title(),Component.literal("STATE DETAIL"),0,24,0,1,false,ItemStack.EMPTY,0,null,true));
-                    String text=(String)method.invoke(screen);
-                    assertTrue(text.contains("instruction."+story.key()+".objective"),text);
-                    assertTrue(text.contains("instruction."+story.key()+".rules"),text);
-                    assertTrue(text.contains("STATE DETAIL"),text);
+                    size(screen);
+                    String text=(String)method.invoke(screen,story);
+                    assertEquals(stage==VillageNetworkPayloads.NoticeJourneyPayload.CHOOSE
+                            ? Component.translatable("screen.village-quest.notice_journey.choice_prompt").getString()
+                            : story.instructionLines().getFirst().getString(),text);
+                    assertTrue(screen.mouseClicked(panelClick(screen,140,165),false));
+                    assertEquals(story.instructionLines().getLast().getString(),method.invoke(screen,story));
+                    assertTrue(screen.mouseClicked(panelClick(screen,140,165),false));
+                    assertEquals(text,method.invoke(screen,story));
                 }
             }
         }
@@ -102,23 +109,21 @@ final class NoticeDispatchNavigationTest {
         }
     }
     @Test void dispatchRoundTripKeepsTrustReachableAndTheSingleplayerCooldownRunning() {
-        try (var client=mockStatic(Minecraft.class); var tour=mockStatic(UiTestTour.class)) {
+        try (var client=mockStatic(Minecraft.class); var navigation=mockStatic(UiNavigation.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
             var first=board(); size(first);
             assertTrue(first.mouseClicked(panelClick(first,NoticeJourneyLayout.buttons(0,false).stream().filter(b->b.action()==NoticeJourneyLayout.TRUST).findFirst().orElseThrow().x()+8,272),false));
-            tour.verify(() -> UiTestTour.send(new ReputationPayloads.OpenPayload(0,new BlockPos(12,64,34),0)));
-            tour.clearInvocations();
+            navigation.verify(() -> UiNavigation.open(Target.BOARD_TRUST,new BlockPos(12,64,34)));
+            navigation.clearInvocations();
             assertTrue(first.mouseClicked(panelClick(first,190,272),false));
-            tour.verify(() -> UiTestTour.send(new VillageNetworkPayloads.NoticeJourneyActionPayload(12,64,34,
-                    VillageNetworkPayloads.NoticeJourneyActionPayload.DISPATCH)));
+            navigation.verify(() -> UiNavigation.open(Target.BOARD_DISPATCH,new BlockPos(12,64,34)));
             var dispatch=new RegionalDispatchScreen(dispatch()); size(dispatch);
             assertTrue(dispatch.mouseClicked(panelClick(dispatch,50,272),false));
-            tour.verify(() -> UiTestTour.send(new VillageNetworkPayloads.NoticeJourneyActionPayload(12,64,34,
-                    VillageNetworkPayloads.NoticeJourneyActionPayload.REFRESH)));
+            navigation.verify(() -> UiNavigation.open(Target.BOARD_STORY,new BlockPos(12,64,34)));
             var returned=board(); size(returned);
-            tour.clearInvocations();
+            navigation.clearInvocations();
             assertTrue(returned.mouseClicked(panelClick(returned,350,272),false));
-            tour.verify(() -> UiTestTour.send(new ReputationPayloads.OpenPayload(0,new BlockPos(12,64,34),0)));
+            navigation.verify(() -> UiNavigation.open(Target.BOARD_TRUST,new BlockPos(12,64,34)));
             assertAll("Server ticks must advance between Trust clicks in singleplayer",
                     () -> assertFalse(first.isPauseScreen()),
                     () -> assertFalse(dispatch.isPauseScreen()),
@@ -141,26 +146,30 @@ final class NoticeDispatchNavigationTest {
     }
 
     @Test void repeatedTrustDispatchRoundTripsKeepActionsAndPositionAtDifferentViewportSizes() throws Exception {
-        try (var client=mockStatic(Minecraft.class); var tour=mockStatic(UiTestTour.class)) {
-            client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
+        try (var client=mockStatic(Minecraft.class); var navigation=mockStatic(UiNavigation.class)) {
+            var minecraft=mock(Minecraft.class);
+            client.when(Minecraft::getInstance).thenReturn(minecraft);
+            var gui=mock(net.minecraft.client.gui.Gui.class);
+            var guiField=Minecraft.class.getDeclaredField("gui");guiField.setAccessible(true);guiField.set(minecraft,gui);
+            var clientField=Screen.class.getDeclaredField("minecraft");clientField.setAccessible(true);
             for (int[] viewport:List.of(new int[]{512,300},new int[]{854,480},new int[]{1280,720})) {
                 for (int round=0;round<4;round++) {
                     var board=board(); board.width=viewport[0]; board.height=viewport[1];
-                    int x=(viewport[0]-NoticeJourneyLayout.WIDTH)/2, y=(viewport[1]-NoticeJourneyLayout.HEIGHT)/2;
-                    tour.clearInvocations();
+                    navigation.clearInvocations();
+                    clearInvocations(gui);
                     assertTrue(board.mouseClicked(panelClick(board,350,272),false));
-                    tour.verify(() -> UiTestTour.send(new ReputationPayloads.OpenPayload(0,new BlockPos(12,64,34),0)));
+                    navigation.verify(() -> UiNavigation.open(Target.BOARD_TRUST,new BlockPos(12,64,34)));
                     assertTrue(board.mouseClicked(panelClick(board,190,272),false));
-                    tour.verify(() -> UiTestTour.send(new VillageNetworkPayloads.NoticeJourneyActionPayload(12,64,34,
-                            VillageNetworkPayloads.NoticeJourneyActionPayload.DISPATCH)));
+                    navigation.verify(() -> UiNavigation.open(Target.BOARD_DISPATCH,new BlockPos(12,64,34)));
                     var screen=new RegionalDispatchScreen(dispatch()); screen.width=viewport[0]; screen.height=viewport[1];
+                    clientField.set(screen,minecraft);
+                    screen.navigationParent(board);
                     assertTrue(screen.mouseClicked(panelClick(screen,50,272),false));
-                    tour.verify(() -> UiTestTour.send(new VillageNetworkPayloads.NoticeJourneyActionPayload(12,64,34,
-                            VillageNetworkPayloads.NoticeJourneyActionPayload.REFRESH)));
-                    var returned=board(); returned.width=viewport[0]; returned.height=viewport[1];
-                    tour.clearInvocations();
-                    assertTrue(returned.mouseClicked(panelClick(returned,350,272),false));
-                    tour.verify(() -> UiTestTour.send(new ReputationPayloads.OpenPayload(0,new BlockPos(12,64,34),0)));
+                    verify(gui).setScreen(same(board));
+                    navigation.verify(() -> UiNavigation.open(Target.BOARD_STORY,new BlockPos(12,64,34)),never());
+                    navigation.clearInvocations();
+                    assertTrue(board.mouseClicked(panelClick(board,350,272),false));
+                    navigation.verify(() -> UiNavigation.open(Target.BOARD_TRUST,new BlockPos(12,64,34)));
                     assertFalse(board.isPauseScreen());
                     assertFalse(screen.isPauseScreen());
                 }

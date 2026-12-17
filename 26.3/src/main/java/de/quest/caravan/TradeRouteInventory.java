@@ -11,6 +11,17 @@ import java.util.function.Predicate;
 final class TradeRouteInventory {
     private TradeRouteInventory() {}
 
+    static boolean hasSpace(Inventory inventory, ItemStack delivery) {
+        int remaining = delivery.getCount();
+        for (int index=0; index<36 && remaining>0; index++) {
+            var stack = inventory.getItem(index);
+            if (stack.isEmpty()) remaining -= delivery.getMaxStackSize();
+            else if (ItemStack.isSameItemSameComponents(stack, delivery))
+                remaining -= Math.max(0, stack.getMaxStackSize()-stack.getCount());
+        }
+        return remaining <= 0;
+    }
+
     static boolean isPlank(ItemStack stack) {
         return stack.is(Items.OAK_PLANKS)
                 || stack.is(Items.SPRUCE_PLANKS)

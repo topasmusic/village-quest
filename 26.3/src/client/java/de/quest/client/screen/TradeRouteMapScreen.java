@@ -6,6 +6,7 @@ import de.quest.client.ui.SurfaceMapRenderer;
 import de.quest.client.ui.VillageUiTheme;
 import de.quest.client.ui.KingdomUiAssets;
 import de.quest.client.ui.KingdomUiHints;
+import de.quest.client.ui.QuestGuidance;
 import de.quest.network.Payloads;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,14 +14,20 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import de.quest.client.compat.GuiGraphics;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-/** Full-screen guild map with route, village-bond, and guide views. */
+/** The ledger uses the same server snapshot for its map, routes, caravans and village bonds. */
 public final class TradeRouteMapScreen extends CompatScreen {
     private final KingdomUiHints hints=new KingdomUiHints();
-    private enum ViewMode { MAP, ROUTES, BONDS, GUIDE }
+    enum ViewMode {
+        OVERVIEW("scroll"), MAP("compass"), ROUTES("quests"), CONTRACTS("scroll"),
+        CARAVANS("caravan"), BONDS("handshake"), GUIDE("guide");
+
+        private final String icon;
+        ViewMode(String icon) { this.icon = icon; }
+        Component label() { return text("tab." + name().toLowerCase(java.util.Locale.ROOT)); }
+    }
 
     private static final int WINDOW_WIDTH = 432;
     private static final int WINDOW_HEIGHT = 326;
@@ -31,6 +38,7 @@ public final class TradeRouteMapScreen extends CompatScreen {
     private static final int TAB_X = 32;
     private static final int TAB_Y = 45;
     private static final int TAB_SIZE = 22;
+    private static final List<ViewMode> MAIN_TABS = List.of(ViewMode.ROUTES, ViewMode.MAP, ViewMode.CONTRACTS, ViewMode.CARAVANS);
     private static final int TAB_WIDTH = 89;
     private static final int TAB_GAP = 3;
     private static final int ZOOM_X = VIEW_X + VIEW_WIDTH - 25;
@@ -38,6 +46,13 @@ public final class TradeRouteMapScreen extends CompatScreen {
     private static final int CONTROL_SIZE = 20;
     private static final int CONTROL_GAP = 3;
     private static final int FOOTER_Y = 242;
+    private static final int ROUTE_LIST_WIDTH = 168;
+    private static final int ROUTE_DETAILS_X = VIEW_X + 181;
+    private static final int ROUTE_DETAILS_WIDTH = VIEW_WIDTH - 181;
+    private static final int ROUTE_ACTION_Y = 198;
+    private static final int ROUTE_ACTION_GAP = 5;
+    private static final int ROUTE_ACTION_WIDTH = (ROUTE_DETAILS_WIDTH - ROUTE_ACTION_GAP) / 2;
+    private static final int MAP_SELECTOR_WIDTH = 179;
     private static final int CHIP_WIDTH = 23;
     private static final int CHIP_HEIGHT = 17;
     private static final int FRAME = 0xFF4F321B;
@@ -68,7 +83,8 @@ public final class TradeRouteMapScreen extends CompatScreen {
     private static final int DEFAULT_ZOOM_LEVEL = 6;
 
     private Payloads.TradeRouteMapPayload data;
-    private ViewMode viewMode = ViewMode.MAP;
+    private ViewMode viewMode = ViewMode.ROUTES;
+    private ViewMode helpParent = ViewMode.ROUTES;
     private int selectedRoute;
     private int bondPage;
     private int zoomLevel = DEFAULT_ZOOM_LEVEL;
@@ -80,12 +96,12 @@ public final class TradeRouteMapScreen extends CompatScreen {
     private boolean mapDragging;
     private int pendingRemovalRoute = -1;
     private long removalConfirmUntil;
-    private int villageX, villageZ, villagePage;
+    private int villageX, villageZ, villageScroll;
     private boolean villageOpen;
     private Component villageTitle = Component.empty();
 
     public TradeRouteMapScreen(Payloads.TradeRouteMapPayload data) {
-        super(Component.translatable("screen.village-quest.trade_route.title"));
+        super(Component.translatable("item.village-quest.caravan_ledger"));
         this.data = data;
         this.selectedRoute = data.routes().isEmpty() ? -1 : data.routes().getFirst().routeIndex();
     }
@@ -93,11 +109,6 @@ public final class TradeRouteMapScreen extends CompatScreen {
     public void updateData(Payloads.TradeRouteMapPayload data) {
         this.data = data;
         bondPage = Math.min(bondPage, Math.max(0, (data.bonds().size() - 1) / BONDS_PER_PAGE));
-        Payloads.TradeRouteLineData surveying = data.routes().stream()
-                .filter(Payloads.TradeRouteLineData::surveying).findFirst().orElse(null);
-        if (surveying != null) {
-            selectedRoute = surveying.routeIndex();
-        }
         if (data.routes().stream().noneMatch(route -> route.routeIndex() == selectedRoute)) {
             selectedRoute = data.routes().isEmpty() ? -1 : data.routes().getFirst().routeIndex();
             pendingRemovalRoute = -1;
@@ -106,6 +117,22 @@ public final class TradeRouteMapScreen extends CompatScreen {
             resetMapCenter(false);
         }
     }
+
+    public void showMap() { viewMode = ViewMode.MAP; }
+    public void showCaravans() {
+        viewMode=ViewMode.CARAVANS;
+        if (data.freight().activeRoute()>=0) selectedRoute=data.freight().activeRoute();
+    }
+    public void showBonds() { viewMode = ViewMode.BONDS; }
+    public void showContracts() {
+        viewMode = ViewMode.CONTRACTS;
+        if (data.freight().activeRoute() >= 0) selectedRoute = data.freight().activeRoute();
+        else if (data.freight().recommendedRoute() >= 0) selectedRoute = data.freight().recommendedRoute();
+    }
+
+    public void focusRoute(int route) { openRoute(route, ViewMode.ROUTES); }
+
+    void selectTourView(ViewMode view) { viewMode = view; }
 
     @Override
     protected void init() {
@@ -133,19 +160,7 @@ public final class TradeRouteMapScreen extends CompatScreen {
     @Override
     public void onClose() {
         if(villageOpen) { villageOpen=false; return; }
-        returnToJournal();
-    }
-
-    private void returnToJournal() {
-        notifyClosed();
-        if (minecraft != null && minecraft.player != null && minecraft.player.connection != null) {
-            UiTestTour.command("vq journal open");
-            return;
-        }
-        super.onClose();
-    }
-
-    private void closeToGame() {
+        if(viewMode == ViewMode.GUIDE) { viewMode=helpParent; return; }
         notifyClosed();
         super.onClose();
     }
@@ -167,14 +182,22 @@ public final class TradeRouteMapScreen extends CompatScreen {
             if(KingdomUiAssets.closeBounds(left,top,WINDOW_WIDTH,WINDOW_HEIGHT).contains(uiMouseX,uiMouseY)) hints.setTooltipForNextFrame(font,
                     Component.translatable("screen.village-quest.building.close"),uiMouseX,uiMouseY);
             switch (viewMode) {
+                case OVERVIEW -> drawOverview(graphics, left, top, uiMouseX, uiMouseY);
                 case MAP -> drawMapView(graphics, left, top, uiMouseX, uiMouseY);
                 case ROUTES -> drawRoutesView(graphics, left, top, uiMouseX, uiMouseY);
+                case CONTRACTS -> drawContracts(graphics, left, top, uiMouseX, uiMouseY);
+                case CARAVANS -> drawCaravans(graphics, left, top, uiMouseX, uiMouseY);
                 case BONDS -> drawBondsView(graphics, left, top, uiMouseX, uiMouseY);
                 case GUIDE -> drawGuideView(graphics, left, top);
             }
             VillageUiTheme.drawButton(graphics,font,left+31,top + 270,88,16,
-                    Component.translatable("screen.village-quest.trade_route.back").getString(),true,
+                    Component.translatable(navigationParent() == null && viewMode != ViewMode.GUIDE ? "gui.done" : "gui.back").getString(),true,
                     within(uiMouseX,uiMouseY,left+31,top + 270,88,16),false);
+            if (viewMode != ViewMode.GUIDE) {
+                drawActionButton(graphics,left+313,top+269,86,ViewMode.GUIDE.label().getString(),true,uiMouseX,uiMouseY);
+                VillageUiTheme.drawStringScaled(graphics,font,compact(data.summary().getString(),183,.72f),
+                        left+124,top+276,MUTED,.72f);
+            }
             if(villageOpen) drawVillageDetails(graphics,left,top,uiMouseX,uiMouseY);
             super.render(graphics, uiMouseX, uiMouseY, delta);
             hints.draw(graphics,font,left,top,WINDOW_WIDTH,WINDOW_HEIGHT);
@@ -194,25 +217,29 @@ public final class TradeRouteMapScreen extends CompatScreen {
         int mouseY = responsiveMouseY(click.y(), WINDOW_WIDTH, WINDOW_HEIGHT);
         if(villageOpen) {
             if(KingdomUiAssets.closeBounds(left,top,WINDOW_WIDTH,WINDOW_HEIGHT).contains(mouseX,mouseY)) { villageOpen=false; return true; }
-            int pages=villagePages();
-            if(within(mouseX,mouseY,left+315,top + 198,24,18)) villagePage=Math.max(0,villagePage-1);
-            if(within(mouseX,mouseY,left+373,top + 198,24,18)) villagePage=Math.min(pages-1,villagePage+1);
-            if(within(mouseX,mouseY,left+31,top + 198,120,18) && villageRoute()!=null && data.manageable()) {
+            if(within(mouseX,mouseY,left+36,top+264,136,18) && villageRoute()!=null && data.manageable()) {
                 selectedRoute=villageRoute().routeIndex(); villageOpen=false; viewMode=ViewMode.ROUTES;
             }
             return true;
         }
-        if(KingdomUiAssets.closeBounds(left,top,WINDOW_WIDTH,WINDOW_HEIGHT).contains(mouseX,mouseY)) { closeToGame(); return true; }
-        if(within(mouseX,mouseY,left+31,top + 270,88,16)) { returnToJournal(); return true; }
-        for (int i = 0; i < ViewMode.values().length; i++) {
+        if(KingdomUiAssets.closeBounds(left,top,WINDOW_WIDTH,WINDOW_HEIGHT).contains(mouseX,mouseY)) { onClose(); return true; }
+        if(within(mouseX,mouseY,left+31,top + 270,88,16)) { onClose(); return true; }
+        if (viewMode != ViewMode.GUIDE && within(mouseX,mouseY,left+313,top+269,86,18)) {
+            helpParent = viewMode;
+            viewMode = ViewMode.GUIDE;
+            return true;
+        }
+        for (int i = 0; i < MAIN_TABS.size(); i++) {
             int x = left + TAB_X + i * (TAB_WIDTH + TAB_GAP);
             if (within(mouseX, mouseY, x, top + TAB_Y, TAB_WIDTH, TAB_SIZE)) {
                 mapDragging = false;
-                viewMode = ViewMode.values()[i];
+                viewMode = MAIN_TABS.get(i);
                 return true;
             }
         }
         return switch (viewMode) {
+            case OVERVIEW -> handleOverviewClick(left, top, mouseX, mouseY);
+            case CARAVANS -> handleCaravanClick(left, top, mouseX, mouseY);
             case MAP -> {
                 if (handleMapClick(mouseX, mouseY, left, top)) {
                     yield true;
@@ -225,6 +252,7 @@ public final class TradeRouteMapScreen extends CompatScreen {
                 yield super.handleMouseClicked(click, doubled);
             }
             case ROUTES -> handleRoutesClick(mouseX, mouseY, left, top) || super.handleMouseClicked(click, doubled);
+            case CONTRACTS -> handleContractsClick(mouseX, mouseY, left, top);
             case BONDS -> handleBondsClick(mouseX, mouseY, left, top)
                     || super.handleMouseClicked(click, doubled);
             case GUIDE -> super.handleMouseClicked(click, doubled);
@@ -255,7 +283,10 @@ public final class TradeRouteMapScreen extends CompatScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        if(villageOpen) { villagePage=Math.max(0,Math.min(villagePages()-1,villagePage+(verticalAmount>0?-1:1))); return true; }
+        if (villageOpen) {
+            villageScroll = Math.clamp(villageScroll - (int)(verticalAmount * 21), 0, villageScrollLimit(villageLines()));
+            return true;
+        }
         int left = (width - WINDOW_WIDTH) / 2;
         int top = (height - WINDOW_HEIGHT) / 2;
         int uiMouseX = responsiveMouseX(mouseX, WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -274,37 +305,264 @@ public final class TradeRouteMapScreen extends CompatScreen {
     }
 
     private void drawTabs(GuiGraphics graphics, int left, int top, int mouseX, int mouseY) {
-        String[] icons = {"home", "quests", "trust", "guide"};
-        String[] labels = {
-                "screen.village-quest.trade_route.tab.map",
-                "screen.village-quest.trade_route.tab.routes",
-                "screen.village-quest.trade_route.tab.bonds",
-                "screen.village-quest.trade_route.tab.guide"
-        };
-        for (int i = 0; i < icons.length; i++) {
+        for (int i = 0; i < MAIN_TABS.size(); i++) {
+            var tab = MAIN_TABS.get(i);
             int x = left + TAB_X + i * (TAB_WIDTH + TAB_GAP);
             int y = top + TAB_Y;
             boolean hovered = within(mouseX, mouseY, x, y, TAB_WIDTH, TAB_SIZE);
             VillageUiTheme.drawTab(graphics, x, y, TAB_WIDTH, TAB_SIZE,
-                    viewMode.ordinal() == i, hovered);
-            VillageUiTheme.drawIcon(graphics, VillageUiTheme.icon(icons[i]), x + 4, y + 4, 14);
-            VillageUiTheme.drawStringScaled(graphics,font,compact(Component.translatable(labels[i]).getString(),TAB_WIDTH-26,.75f),x+22,y+7,VillageUiTheme.LIGHT_TEXT,.75f);
+                    viewMode == tab, hovered);
+            if (data.manageable() && guidanceAllowed() && tab == guidanceTab())
+                QuestGuidance.frame(graphics, x, y, TAB_WIDTH, TAB_SIZE);
+            de.quest.client.ui.JournalV3Visuals.sprite(graphics, tab.icon, x + 3, y + 5, 11, 11);
+            String label = tab.label().getString();
+            float scale = Math.min(.78f, (TAB_WIDTH - 19f) / Math.max(1, font.width(label)));
+            VillageUiTheme.drawStringScaled(graphics,font,label,x+16,y+7,VillageUiTheme.LIGHT_TEXT,scale);
             if (hovered) {
-                hints.setTooltipForNextFrame(font, Component.translatable(labels[i]), mouseX, mouseY);
+                hints.setTooltipForNextFrame(font, tab.label(), mouseX, mouseY);
             }
         }
 
     }
 
     private void drawHeader(GuiGraphics graphics, int left, int top) {
-        String key = switch (viewMode) {
-            case MAP -> "screen.village-quest.trade_route.title";
-            case ROUTES -> "screen.village-quest.trade_route.manage_title";
-            case BONDS -> "screen.village-quest.trade_route.bonds_title";
-            case GUIDE -> "screen.village-quest.trade_route.guide_title";
-        };
-        String value = Component.translatable(key).getString();
-        de.quest.client.ui.JournalV3Visuals.title(graphics,font,value,left+98,top+5,236,"compass");
+        de.quest.client.ui.JournalV3Visuals.title(graphics,font,title.getString(),left+98,top+5,236,"compass");
+    }
+
+    private static Component text(String key, Object... args) {
+        return Component.translatable("screen.village-quest.trade_route." + key, args);
+    }
+
+    private boolean guidanceAllowed() {
+        String quest = data.freight().guidanceQuest();
+        return QuestGuidance.pinnedAllows(data.freight().objective());
+    }
+
+    private ViewMode guidanceTab() {
+        var goal=data.freight().objective();
+        return QuestGuidance.arrival(goal) ? ViewMode.CARAVANS
+                : QuestGuidance.contracts(goal) ? ViewMode.CONTRACTS
+                : QuestGuidance.routes(goal) ? ViewMode.ROUTES : null;
+    }
+
+    private void drawContracts(GuiGraphics graphics, int left, int top, int mx, int my) {
+        int x = left + VIEW_X, y = top + VIEW_Y;
+        var freight = data.freight();
+        var routes = sortedRoutes();
+        for (int i = 0; i < routes.size(); i++) {
+            var route = routes.get(i);
+            int chipX = x + i * 73;
+            VillageUiTheme.drawCard(graphics, chipX, y, 70, 19, within(mx,my,chipX,y,70,19),
+                    route.routeIndex() == selectedRoute);
+            VillageUiTheme.drawStringScaled(graphics, font, compact(route.name().getString(), 62, .78f),
+                    chipX + 4, y + 6, INK, .78f);
+            if (within(mx,my,chipX,y,70,19)) hints.setTooltipForNextFrame(font,routeTooltip(route),mx,my);
+            int guidedRoute=freight.activeRoute()>=0 ? freight.activeRoute() : freight.recommendedRoute();
+            if (guidanceAllowed() && guidanceTab()==ViewMode.CONTRACTS && route.routeIndex()==guidedRoute)
+                QuestGuidance.frame(graphics, chipX, y, 70, 19);
+        }
+        Component objective = freight.objective().equals(Component.empty()) && routes.isEmpty()
+                ? text("register_hint") : freight.objective();
+        boolean named = !freight.guidanceTitle().equals(Component.empty());
+        if (named) VillageUiTheme.drawStringScaled(graphics,font,freight.guidanceTitle().getString(),x+5,y+22,MUTED,.72f);
+        VillageUiTheme.drawWrappedScaled(graphics, font, objective.getString(), x + 5, y + (named ? 33 : 26),
+                VIEW_WIDTH - 10, INK, .88f, named ? 3 : 4);
+        if (within(mx,my,x,y+21,VIEW_WIDTH,44)) hints.setTooltipForNextFrame(font,objective,mx,my);
+        if (contractNeedsRouteAction())
+            drawActionButton(graphics,x,y+150,157,text("manage_route").getString(),true,mx,my);
+        if (freight.activeRoute() >= 0) {
+            boolean enabled = data.manageable() && selectedRoute == freight.activeRoute() && freight.canLoad();
+            VillageUiTheme.drawWrappedScaled(graphics,font,freight.activeDetails().getString(),
+                    x+5,y+72,VIEW_WIDTH-10,INK,.85f,4);
+            if (!freight.loaded()) {
+                drawActionButton(graphics, x, y + 116, 158, text("freight_load").getString(), enabled, mx, my);
+                if (enabled && guidanceAllowed() && guidanceTab()==ViewMode.CONTRACTS)
+                    QuestGuidance.frame(graphics, x, y + 116, 158, 18);
+                if (!enabled && within(mx,my,x,y+116,158,18))
+                    hints.setTooltipForNextFrame(font,text("freight_load_locked"),mx,my);
+            } else {
+                VillageUiTheme.drawWrappedScaled(graphics,font,text("freight_loaded").getString(),
+                        x+5,y+117,VIEW_WIDTH-10,INK,.85f,3);
+            }
+            return;
+        }
+        var route = selectedRoute();
+        boolean enabled = data.manageable() && route != null && !route.surveying() && !route.settlementSuspended()
+                && !(contractNeedsRouteAction() && route.routeIndex() == freight.recommendedRoute());
+        var recommended=freight.offers().stream().filter(Payloads.FreightOffer::recommended).findFirst().orElse(null);
+        for (int i = 0; i < freight.offers().size(); i++) {
+            var offer = freight.offers().get(i);
+            int rowY = y + 66 + i * 29;
+            drawActionButton(graphics, x, rowY, VIEW_WIDTH, "", enabled, mx, my);
+            graphics.renderFakeItem(offer.cargo(), x + 5, rowY + 1);
+            String name = offer.title().getString() + "  ·  " + offer.cargo().getCount() + " × "
+                    + offer.cargo().getHoverName().getString();
+            if (selectedRoute >= 0 && selectedRoute < offer.quotes().size())
+                name += "  ·  " + offer.quotes().get(selectedRoute).getString();
+            VillageUiTheme.drawStringScaled(graphics, font, compact(name, VIEW_WIDTH - 36, .86f),
+                    x + 29, rowY + 5, enabled ? VillageUiTheme.LIGHT_TEXT : INK, .86f);
+            if (enabled && guidanceAllowed() && guidanceTab()==ViewMode.CONTRACTS
+                    && selectedRoute == freight.recommendedRoute() && offer==recommended)
+                QuestGuidance.frame(graphics, x, rowY, VIEW_WIDTH, 18);
+            if (within(mx,my,x,rowY,VIEW_WIDTH,18))
+                hints.setTooltipForNextFrame(font,enabled ? Component.literal(name)
+                        : Component.literal(name).append("\n").append(text("freight_unavailable")), mx, my);
+        }
+    }
+
+    private boolean contractNeedsRouteAction() {
+        return data.manageable() && data.freight().recommendedRoute() >= 0 && guidanceTab() == ViewMode.ROUTES;
+    }
+
+    private boolean handleContractsClick(int mx, int my, int left, int top) {
+        int x = left + VIEW_X, y = top + VIEW_Y;
+        var routes = sortedRoutes();
+        for (int i = 0; i < routes.size(); i++) {
+            if (within(mx,my,x + i * 73,y,70,19)) {
+                selectedRoute = routes.get(i).routeIndex();
+                return true;
+            }
+        }
+        var freight = data.freight();
+        if (contractNeedsRouteAction() && within(mx,my,x,y+150,157,18)) {
+            focusRoute(freight.recommendedRoute());
+            return true;
+        }
+        if (!data.manageable() || selectedRoute() == null) return false;
+        if (freight.activeRoute() >= 0) {
+            if (!freight.canLoad() || selectedRoute != freight.activeRoute() || !within(mx,my,x,y + 116,158,18)) return false;
+            sendAction(Payloads.TradeRouteActionPayload.ACTION_LOAD_CONTRACT, selectedRoute);
+            return true;
+        }
+        if (selectedRoute().surveying() || selectedRoute().settlementSuspended()
+                || contractNeedsRouteAction() && selectedRoute == freight.recommendedRoute()) return false;
+        for (int i = 0; i < freight.offers().size(); i++) {
+            if (!within(mx,my,x,y + 66 + i * 29,VIEW_WIDTH,18)) continue;
+            sendAction(Payloads.TradeRouteActionPayload.ACTION_ACCEPT_CONTRACT_BASE + freight.offers().get(i).type(), selectedRoute);
+            return true;
+        }
+        return false;
+    }
+
+    private List<Payloads.TradeRouteLineData> caravans() {
+        return sortedRoutes().stream().filter(route -> caravan(route.routeIndex()) != null).toList();
+    }
+
+    private Payloads.TradeRouteCaravanData caravan(int route) {
+        return data.caravans().stream().filter(row -> row.routeIndex() == route).findFirst().orElse(null);
+    }
+
+    private static Component routeStatus(Payloads.TradeRouteLineData route) {
+        return route.availabilityLabel().getString().isBlank() ? route.statusLabel() : route.availabilityLabel();
+    }
+
+    private void drawOverview(GuiGraphics g, int left, int top, int mx, int my) {
+        int x = left + VIEW_X, y = top + VIEW_Y;
+        VillageUiTheme.drawCard(g,x,y,VIEW_WIDTH,44,false,false);
+        drawLedgerLine(g,ViewMode.OVERVIEW.label(),x+9,y+6,VIEW_WIDTH-18,1f);
+        VillageUiTheme.drawWrappedScaled(g,font,data.summary().getString(),x+9,y+20,VIEW_WIDTH-18,INK,.84f,2);
+        var routes = sortedRoutes();
+        if (routes.isEmpty()) {
+            VillageUiTheme.drawWrappedScaled(g,font,text("empty_help").getString(),x+9,y+55,VIEW_WIDTH-18,INK,.9f,4);
+            return;
+        }
+        for (int i=0;i<routes.size();i++) {
+            var route = routes.get(i);
+            int row = y + 49 + i * 27;
+            boolean hovered = within(mx,my,x,row,VIEW_WIDTH,25);
+            VillageUiTheme.drawCard(g,x,row,VIEW_WIDTH,25,hovered,route.routeIndex() == selectedRoute);
+            g.fill(x+5,row+4,x+8,row+21,routeColorByIndex(route.liveryIndex()));
+            drawLedgerLine(g,route.name(),x+13,row+4,200,.87f);
+            drawLedgerLine(g,routeStatus(route),x+13,row+15,204,.76f);
+            drawLedgerLine(g,text("earnings_short",route.lifetimeEarnings()),x+229,row+8,130,.83f);
+            if (hovered) hints.setTooltipForNextFrame(font,List.of(route.name(),routeStatus(route)),mx,my);
+        }
+    }
+
+    private boolean handleOverviewClick(int left, int top, int mx, int my) {
+        var routes = sortedRoutes();
+        for (int i=0;i<routes.size();i++) {
+            if (!within(mx,my,left+VIEW_X,top+VIEW_Y+49+i*27,VIEW_WIDTH,25)) continue;
+            openRoute(routes.get(i).routeIndex(),ViewMode.ROUTES);
+            return true;
+        }
+        return false;
+    }
+
+    private void drawCaravans(GuiGraphics g, int left, int top, int mx, int my) {
+        int x = left + VIEW_X, y = top + VIEW_Y;
+        var routes = caravans();
+        if (routes.isEmpty()) {
+            VillageUiTheme.drawCard(g,x,y,VIEW_WIDTH,VIEW_HEIGHT,false,false);
+            VillageUiTheme.drawWrappedScaled(g,font,text("caravans_empty").getString(),x+12,y+13,VIEW_WIDTH-24,INK,.9f,4);
+            return;
+        }
+        var active = routes.stream().filter(route -> route.routeIndex() == selectedRoute).findFirst().orElse(routes.getFirst());
+        for (int i=0;i<routes.size();i++) {
+            var route = routes.get(i);
+            int row = y + i * 31;
+            boolean hovered = within(mx,my,x,row,137,28);
+            VillageUiTheme.drawCard(g,x,row,137,28,hovered,route == active);
+            if (guidanceAllowed() && guidanceTab()==ViewMode.CARAVANS
+                    && route.routeIndex()==data.freight().activeRoute())
+                QuestGuidance.frame(g,x,row,137,28);
+            drawLedgerLine(g,route.name(),x+7,row+5,124,.83f);
+            drawLedgerLine(g,routeStatus(route),x+7,row+16,124,.74f);
+            if (hovered) hints.setTooltipForNextFrame(font,List.of(route.name(),routeStatus(route)),mx,my);
+        }
+        int detailX = x + 143, detailWidth = VIEW_WIDTH - 143;
+        VillageUiTheme.drawCard(g,detailX,y,detailWidth,166,false,false);
+        int tx = detailX+8, room=detailWidth-16;
+        drawLedgerLine(g,active.name(),tx,y+6,room,.97f);
+        var crew = List.of(active.masterName(),active.traderName(),active.guardName(),active.courierName());
+        var roles = List.of("master","trader","guard","courier");
+        int lineY = y+20;
+        for (int i=0;i<crew.size();i++) {
+            if (crew.get(i).isBlank()) continue;
+            drawLedgerLine(g,Component.translatable("screen.village-quest.caravan_crew."+roles.get(i),
+                    de.quest.caravan.NpcNames.component(crew.get(i))),tx,lineY,room,.78f);
+            lineY+=10;
+        }
+        var trip = caravan(active.routeIndex());
+        int progress = Math.clamp(trip.returning() ? 10_000 - trip.progress() : trip.progress(), 0, 10_000) / 100;
+        drawLedgerLine(g,text(trip.returning() ? "returning" : "outbound",progress),tx,y+62,room,.85f);
+        g.fill(tx,y+75,tx+room,y+81,0xffdbbc87);
+        g.fill(tx,y+75,tx+room*progress/100,y+81,VillageUiTheme.TEAL);
+        Component status = !active.availabilityLabel().getString().isBlank() ? active.availabilityLabel()
+                : trip.boarding() ? text("ferry_boarding") : trip.ferry() ? text("ferry_crossing",formatEta(trip.ferrySecondsRemaining()))
+                : text(trip.materialized() ? "caravan_nearby" : "caravan_simulated");
+        drawLedgerLine(g,status,tx,y+85,room,.78f);
+        var roads = text("route_stats_short",active.roadQuality(),active.waypoints().size());
+        drawLedgerLine(g,roads,tx,y+96,room,.78f);
+        if (active.estimatedMinutes() > 0) drawLedgerLine(g,text("trip_estimate",active.estimatedMinutes()),tx,y+107,room,.78f);
+        if (!active.eventLabel().getString().isBlank()) {
+            drawLedgerLine(g,text("event_tooltip",active.eventLabel()),tx,y+118,room,.78f);
+            if (within(mx,my,tx,y+115,room,15)) hints.setTooltipForNextFrame(font,
+                    List.of(active.eventLabel(),active.eventHelp()),mx,my);
+        }
+        if (within(mx,my,detailX,y,detailWidth,134)) hints.setTooltipForNextFrame(font,
+                List.of(status,roads,text("caravan_local")),mx,my);
+    }
+
+    private void drawLedgerLine(GuiGraphics g, Component value, int x, int y, int width, float scale) {
+        VillageUiTheme.drawStringScaled(g,font,compact(value.getString(),width,scale),x,y,INK,scale);
+    }
+
+    private boolean handleCaravanClick(int left, int top, int mx, int my) {
+        var routes = caravans();
+        int x = left + VIEW_X, y = top + VIEW_Y;
+        for (int i=0;i<routes.size();i++) {
+            if (!within(mx,my,x,y+i*31,137,28)) continue;
+            selectedRoute = routes.get(i).routeIndex();
+            return true;
+        }
+        return false;
+    }
+
+    private void openRoute(int route, ViewMode tab) {
+        if (data.routes().stream().noneMatch(row -> row.routeIndex() == route)) return;
+        selectedRoute = route;
+        viewMode = tab;
     }
 
     private void drawMapView(GuiGraphics graphics, int left, int top, int mouseX, int mouseY) {
@@ -316,10 +574,15 @@ public final class TradeRouteMapScreen extends CompatScreen {
                 bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, !mapDragging);
         drawRoutesOnMap(graphics, bounds, left, top, mouseX, mouseY);
         for(var bond:VillageQuestClientConfig.get().showVillageMarkers()?data.bonds():List.<Payloads.TradeRouteBondData>of()) {
-            if(data.nodes().stream().anyMatch(n->n.worldX()==bond.worldX() && n.worldZ()==bond.worldZ()))continue;
             Point p=pointFor(bond.worldX(),bond.worldZ(),bounds,left,top,false);
+            boolean routeNode = data.nodes().stream().anyMatch(n->n.worldX()==bond.worldX() && n.worldZ()==bond.worldZ());
+            if (routeNode) {
+                if (bond.emblem() >= 0) drawEmblem(graphics, p.x - 14, p.y - 13, bond.emblem());
+                continue;
+            }
             KingdomUiAssets.detailIcon(graphics,KingdomUiAssets.DetailIcon.FOUNDING,p.x-11,p.y-11,22);
             drawLifeBadge(graphics,p.x+7,p.y+5,bond.lifeStatus());
+            if (bond.emblem() >= 0) drawEmblem(graphics, p.x - 14, p.y - 13, bond.emblem());
             if(Math.abs(mouseX-p.x)<=12 && Math.abs(mouseY-p.y)<=12)
                 hints.setTooltipForNextFrame(font,List.of(bond.type(),Component.translatable("screen.village-quest.trade_route.village_open")),mouseX,mouseY);
         }
@@ -327,6 +590,25 @@ public final class TradeRouteMapScreen extends CompatScreen {
         VillageUiTheme.drawMapRim(graphics,mapX,mapY,VIEW_WIDTH,VIEW_HEIGHT);
         drawMapControls(graphics, left, top, mouseX, mouseY);
         drawMapFooter(graphics, left, top, mouseX, mouseY);
+    }
+
+    private static final int[] EMBLEM_COLORS = {0xFF326549, 0xFF32699A, 0xFF795335, 0xFF6B4B91, 0xFFA77B29, 0xFF94474A};
+    private static final int[][] EMBLEM_PIXELS = {
+            {0b00100, 0b01110, 0b11111, 0b00100, 0b00100},
+            {0b11000, 0b01100, 0b00110, 0b00011, 0b00001},
+            {0b00100, 0b01100, 0b01110, 0b11110, 0b11111},
+            {0b00100, 0b10101, 0b01110, 0b10101, 0b00100},
+            {0b10101, 0b10101, 0b01110, 0b00100, 0b00100},
+            {0b00000, 0b11111, 0b10101, 0b10101, 0b10001}
+    };
+
+    private static void drawEmblem(GuiGraphics graphics, int x, int y, int emblem) {
+        graphics.fill(x, y, x + 9, y + 9, 0xFF402E24);
+        graphics.fill(x + 1, y + 1, x + 8, y + 8, EMBLEM_COLORS[emblem]);
+        for (int row = 0; row < 5; row++) for (int column = 0; column < 5; column++) {
+            if ((EMBLEM_PIXELS[emblem][row] & (16 >> column)) != 0)
+                graphics.fill(x + 2 + column, y + 2 + row, x + 3 + column, y + 3 + row, 0xFFFFECC1);
+        }
     }
 
     private void drawRoutesOnMap(GuiGraphics graphics, Bounds bounds, int left, int top,
@@ -371,6 +653,12 @@ public final class TradeRouteMapScreen extends CompatScreen {
                 }
             }
             if (route.routeIndex() == selectedRoute) {
+                if (route.surveyEndpoints() != null) {
+                    drawSurveyEndpoint(graphics, bounds, left, top, mouseX, mouseY, route.surveyEndpoints().home(),
+                            "home", "survey_home_xyz");
+                    drawSurveyEndpoint(graphics, bounds, left, top, mouseX, mouseY, route.surveyEndpoints().destination(),
+                            "waypoint", "survey_destination_xyz");
+                }
                 for (Payloads.TradeRoutePointData waypoint : route.waypoints()) {
                     Point point = pointFor(waypoint.worldX(), waypoint.worldZ(), bounds, left, top, false);
                     VillageUiTheme.drawMarker(graphics, waypoint.ocean() ? "ferry" : "waypoint",
@@ -546,36 +834,38 @@ public final class TradeRouteMapScreen extends CompatScreen {
     }
 
     private void drawMapFooter(GuiGraphics graphics, int left, int top, int mouseX, int mouseY) {
-        List<Payloads.TradeRouteLineData> routes = sortedRoutes();
-        VillageUiTheme.drawPaper(graphics,left+VIEW_X,top+FOOTER_Y-3,VIEW_WIDTH,30);
+        VillageUiTheme.drawPaper(graphics,left+VIEW_X,top+FOOTER_Y-3,VIEW_WIDTH,28);
         Payloads.TradeRouteLineData selected = selectedRoute();
-        VillageUiTheme.drawButton(graphics,font,left+VIEW_X,top+FOOTER_Y,VIEW_WIDTH-82,CHIP_HEIGHT,
+        VillageUiTheme.drawButton(graphics,font,left+VIEW_X+4,top+FOOTER_Y,MAP_SELECTOR_WIDTH-4,CHIP_HEIGHT,
                 selected==null?"—":selected.name().getString(),selected!=null,
-                within(mouseX,mouseY,left+VIEW_X,top+FOOTER_Y,VIEW_WIDTH-82,CHIP_HEIGHT),true);
-        if(selected!=null && within(mouseX,mouseY,left+VIEW_X,top+FOOTER_Y,VIEW_WIDTH-82,CHIP_HEIGHT))
+                within(mouseX,mouseY,left+VIEW_X+4,top+FOOTER_Y,MAP_SELECTOR_WIDTH-4,CHIP_HEIGHT),true);
+        if(selected!=null && within(mouseX,mouseY,left+VIEW_X+4,top+FOOTER_Y,MAP_SELECTOR_WIDTH-4,CHIP_HEIGHT))
             hints.setTooltipForNextFrame(font,List.of(selected.name(),Component.translatable("screen.village-quest.trade_route.next_route")),mouseX,mouseY);
         String summary = selected == null
                 ? Component.translatable("screen.village-quest.trade_route.empty").getString()
                 : (selected.availabilityLabel().getString().isEmpty()
                 ? selected.statusLabel().getString() : selected.availabilityLabel().getString());
-        summary = VillageUiTheme.ellipsize(font, summary, 500);
+        summary = compact(summary,VIEW_WIDTH-12,.68f);
         VillageUiTheme.drawStringScaled(graphics, font, summary,
-                left + VIEW_X + 5, top + FOOTER_Y + 20, MUTED, 0.75f);
-        int manageX = left + VIEW_X + VIEW_WIDTH - 72;
-        boolean hovered = within(mouseX, mouseY, manageX, top + FOOTER_Y, 72, CHIP_HEIGHT);
-        VillageUiTheme.drawButton(graphics, font, manageX, top + FOOTER_Y, 72, CHIP_HEIGHT,
-                Component.translatable("screen.village-quest.trade_route.manage").getString(),
-                data.manageable() && !routes.isEmpty(), hovered, false);
-        if(hovered && (!data.manageable() || routes.isEmpty())) hints.setTooltipForNextFrame(font,
-                Component.translatable("screen.village-quest.trade_route.empty_help"),mouseX,mouseY);
-        VillageUiTheme.drawPaper(graphics,left+124,top + 269,270,17);
+                left + VIEW_X + 5, top + FOOTER_Y + 17, MUTED, 0.68f);
         String[] legend={"road","ferry","suspended"};
         for(int i=0;i<legend.length;i++) {
-            int x=left+130+i*88,y=top + 278;
+            int x=left+VIEW_X+MAP_SELECTOR_WIDTH+8+i*59,y=top+FOOTER_Y+8;
             if(i==0) drawLine(graphics,x,y,x+12,y,ROAD_SHADOW,2);
             else drawDashedLine(graphics,x,y,x+12,y,i==1?FERRY_ROUTE:MUTED,2,3,2);
-            VillageUiTheme.drawStringScaled(graphics,font,compact(Component.translatable(
-                    "screen.village-quest.trade_route.legend."+legend[i]).getString(),66,.62f),x+17,y-3,INK,.62f);
+            var label=Component.translatable("screen.village-quest.trade_route.legend."+legend[i]);
+            VillageUiTheme.drawStringScaled(graphics,font,compact(label.getString(),42,.62f),x+15,y-3,INK,.62f);
+            if (within(mouseX,mouseY,x,y-6,57,13)) hints.setTooltipForNextFrame(font,label,mouseX,mouseY);
+        }
+    }
+
+    private void drawSurveyEndpoint(GuiGraphics graphics, Bounds bounds, int left, int top,
+                                    int mouseX, int mouseY, Payloads.TradeRouteEndpointData endpoint,
+                                    String icon, String label) {
+        Point marker = pointFor(endpoint.x(), endpoint.z(), bounds, left, top, false);
+        VillageUiTheme.drawMarker(graphics, icon, marker.x, marker.y, 13);
+        if (Math.abs(mouseX - marker.x) <= 7 && Math.abs(mouseY - marker.y) <= 7) {
+            hints.setTooltipForNextFrame(font, surveyEndpointLabel(label, endpoint), mouseX, mouseY);
         }
     }
 
@@ -583,7 +873,7 @@ public final class TradeRouteMapScreen extends CompatScreen {
         List<Payloads.TradeRouteLineData> routes = sortedRoutes();
         int listX = left + VIEW_X;
         int listY = top + VIEW_Y + 5;
-        int rowWidth = 168;
+        int rowWidth = ROUTE_LIST_WIDTH;
         int rowHeight = 29;
         for (int i = 0; i < routes.size(); i++) {
             Payloads.TradeRouteLineData route = routes.get(i);
@@ -591,6 +881,8 @@ public final class TradeRouteMapScreen extends CompatScreen {
             boolean selected = route.routeIndex() == selectedRoute;
             boolean hovered = within(mouseX, mouseY, listX, y, rowWidth, rowHeight);
             VillageUiTheme.drawCard(graphics, listX, y, rowWidth, rowHeight, hovered, selected);
+            if (guidanceAllowed() && guidanceTab()==ViewMode.ROUTES && route.routeIndex() == data.freight().recommendedRoute())
+                QuestGuidance.frame(graphics, listX, y, rowWidth, rowHeight);
             graphics.fill(listX + 6, y + 5, listX + 9, y + rowHeight - 5,
                     routeColorByIndex(route.liveryIndex()));
             VillageUiTheme.drawStringScaled(graphics, font,
@@ -629,83 +921,164 @@ public final class TradeRouteMapScreen extends CompatScreen {
                     listX + 8, listY + 8, rowWidth - 16, MUTED, 8);
         }
 
-        int detailX = left + VIEW_X + 181;
+        if (data.manageable() && data.freight().canRegister()) {
+            drawActionButton(graphics, listX, top + FOOTER_Y, ROUTE_LIST_WIDTH, text("register_village").getString(), true, mouseX, mouseY);
+            if (guidanceAllowed() && data.freight().registerRecommended())
+                QuestGuidance.frame(graphics, listX, top + FOOTER_Y, ROUTE_LIST_WIDTH, 18);
+        }
+        int detailX = left + ROUTE_DETAILS_X;
         int detailY = top + VIEW_Y + 5;
-        int detailWidth = 189;
-        int detailHeight = 82;
-        VillageUiTheme.drawCard(graphics, detailX, detailY, detailWidth, detailHeight, false, true);
+        int detailWidth = ROUTE_DETAILS_WIDTH;
         Payloads.TradeRouteLineData selected = selectedRoute();
+        int detailHeight = routeDetailHeight(selected);
+        VillageUiTheme.drawCard(graphics, detailX, detailY, detailWidth, detailHeight, false, true);
         if (selected != null) {
             graphics.fill(detailX + 6, detailY + 6, detailX + 9, detailY + detailHeight - 6,
                     routeColorByIndex(selected.liveryIndex()));
             VillageUiTheme.drawStringScaled(graphics, font,
                     compact(selected.name().getString(), detailWidth - 24, 0.86f),
                     detailX + 12, detailY + 8, INK, 0.86f);
-            VillageUiTheme.drawStringScaled(graphics, font,
-                    compact(selected.availabilityLabel().getString().isEmpty()
-                            ? selected.statusLabel().getString()
-                            : selected.availabilityLabel().getString(), detailWidth - 24, 0.85f),
-                    detailX + 12, detailY + 21,
-                    selected.settlementSuspended() ? SUSPENDED : selected.paused() ? MUTED : INK, 0.85f);
-            String[] lines = {
-                    Component.translatable("screen.village-quest.trade_route.route_stats_short",
-                            selected.roadQuality(), selected.waypoints().size()).getString(),
-                    Component.translatable("screen.village-quest.trade_route.earnings_short",
-                            selected.lifetimeEarnings()).getString(),
-                    Component.translatable("screen.village-quest.trade_route.specialization",
-                            selected.specializationLabel()).getString(),
-                    Component.translatable("screen.village-quest.trade_route.approach",
-                            selected.incidentApproachLabel().getString().isBlank()?Component.translatable("screen.village-quest.ui_review.none"):selected.incidentApproachLabel()).getString()
-            };
-            int y = detailY + 34;
-            for (String line : lines) {
+            if (selected.surveyEndpoints() != null) {
+                Component feedback = selected.availabilityLabel();
+                drawSurveyDetails(graphics, selected.surveyEndpoints(), feedback, detailX, detailY, detailWidth);
+                if (within(mouseX, mouseY, detailX, detailY, detailWidth, detailHeight)
+                        && surveyFeedback(feedback)) {
+                    hints.setTooltipForNextFrame(font, List.of(feedback), mouseX, mouseY);
+                }
+            } else if (surveyFeedback(selected.availabilityLabel())) {
+                VillageUiTheme.drawWrappedScaled(graphics,font,selected.availabilityLabel().getString(),
+                        detailX+12,detailY+23,detailWidth-24,INK,.94f,9);
+            } else {
                 VillageUiTheme.drawStringScaled(graphics, font,
-                        compact(line, detailWidth - 24, 0.82f),
-                        detailX + 12, y, INK, 0.82f);
-                y += 9;
+                        compact(selected.availabilityLabel().getString().isEmpty()
+                                ? selected.statusLabel().getString()
+                                : selected.availabilityLabel().getString(), detailWidth - 24, 0.85f),
+                        detailX + 12, detailY + 21,
+                        selected.settlementSuspended() ? SUSPENDED : selected.paused() ? MUTED : INK, 0.85f);
+                String[] lines = {
+                        Component.translatable("screen.village-quest.trade_route.route_stats_short",
+                                selected.roadQuality(), selected.waypoints().size()).getString(),
+                        Component.translatable("screen.village-quest.trade_route.earnings_short",
+                                selected.lifetimeEarnings()).getString(),
+                        Component.translatable("screen.village-quest.trade_route.specialization",
+                                selected.specializationLabel()).getString(),
+                        Component.translatable("screen.village-quest.trade_route.approach",
+                                selected.incidentApproachLabel().getString().isBlank()?Component.translatable("screen.village-quest.ui_review.none"):selected.incidentApproachLabel()).getString()
+                };
+                int y = detailY + 34;
+                for (String line : lines) {
+                    VillageUiTheme.drawStringScaled(graphics, font,
+                            compact(line, detailWidth - 24, 0.82f),
+                            detailX + 12, y, INK, 0.82f);
+                    y += 9;
+                }
+                if (!selected.eventLabel().getString().isEmpty()) {
+                    VillageUiTheme.drawStringScaled(graphics, font,
+                            compact(selected.eventLabel().getString(), detailWidth - 24, 0.70f),
+                            detailX + 12, detailY + 72, DANGEROUS, 0.66f);
+                }
+                if (within(mouseX,mouseY,detailX,detailY,detailWidth,detailHeight)) {
+                    var detail=new ArrayList<Component>();
+                    detail.add(selected.name());
+                    detail.add(selected.availabilityLabel().getString().isBlank()?selected.statusLabel():selected.availabilityLabel());
+                    for (String line : lines) detail.add(Component.literal(line));
+                    if (!selected.eventLabel().getString().isBlank()) detail.add(selected.eventLabel());
+                    hints.setTooltipForNextFrame(font,detail,mouseX,mouseY);
+                }
             }
-            if (!selected.eventLabel().getString().isEmpty()) {
-                VillageUiTheme.drawStringScaled(graphics, font,
-                        compact(selected.eventLabel().getString(), detailWidth - 24, 0.70f),
-                        detailX + 12, detailY + 72, DANGEROUS, 0.66f);
-            }
-            drawRouteActions(graphics, selected, detailX, detailY + detailHeight + 7,
-                    detailWidth, mouseX, mouseY);
+            drawRouteActions(graphics, selected, detailX, top + ROUTE_ACTION_Y, mouseX, mouseY);
         }
-        String summary = VillageUiTheme.ellipsize(font, data.summary().getString(), VIEW_WIDTH - 8);
-        float summaryX = left + VIEW_X + VIEW_WIDTH - 4 - font.width(summary) * 0.75f;
-        VillageUiTheme.drawStringScaled(graphics, font, summary,
-                summaryX, top + FOOTER_Y + 18, MUTED, 0.75f);
+    }
+
+    private void drawSurveyDetails(GuiGraphics graphics, Payloads.TradeRouteSurveyEndpoints endpoints,
+                                   Component feedback, int x, int y, int width) {
+        Component home = surveyEndpointLabel("survey_home_xyz", endpoints.home());
+        Component destination = surveyEndpointLabel("survey_destination_xyz", endpoints.destination());
+        VillageUiTheme.drawStringScaled(graphics, font, compact(home.getString(), width - 24, 0.80f),
+                x + 12, y + 23, INK, 0.80f);
+        VillageUiTheme.drawStringScaled(graphics, font, compact(destination.getString(), width - 24, 0.80f),
+                x + 12, y + 35, INK, 0.80f);
+        Component guidance = surveyFeedback(feedback) ? feedback
+                : text(endpoints.checking() ? "survey_checking" : "survey_order");
+        VillageUiTheme.drawWrappedScaled(graphics, font, guidance.getString(),
+                x + 12, y + 50, width - 24, surveyFeedback(feedback) && !endpoints.checking() ? INK : MUTED, .90f, 6);
+    }
+
+    private static int routeDetailHeight(Payloads.TradeRouteLineData route) {
+        return route != null && (route.surveyEndpoints() != null || surveyFeedback(route.availabilityLabel())) ? 114 : 82;
+    }
+
+    private static boolean surveyFeedback(Component component) {
+        return component.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                && text.getKey().startsWith("message.village-quest.trade_route.survey.");
+    }
+
+    private static Component surveyEndpointLabel(String key, Payloads.TradeRouteEndpointData endpoint) {
+        return text(key, endpoint.x(), endpoint.y() == null ? "?" : endpoint.y(), endpoint.z());
+    }
+
+    private record RouteControl(int action,String label,boolean enabled) {}
+    private static final int RENAME_ROUTE=-1;
+
+    private List<RouteControl> routeControls(Payloads.TradeRouteLineData route) {
+        boolean checking=route.surveyEndpoints()!=null && route.surveyEndpoints().checking();
+        boolean confirming = pendingRemovalRoute == route.routeIndex()
+                && removalConfirmUntil >= System.currentTimeMillis();
+        boolean usable=data.manageable()&&!checking;
+        boolean otherSurvey=data.routes().stream().anyMatch(other->other.surveying() && other.routeIndex()!=route.routeIndex());
+        return route.surveying()
+                ? List.of(new RouteControl(Payloads.TradeRouteActionPayload.ACTION_SURVEY_MARK,"survey_mark_short",usable),
+                          new RouteControl(Payloads.TradeRouteActionPayload.ACTION_SURVEY_FINISH,"survey_finish",usable),
+                          new RouteControl(Payloads.TradeRouteActionPayload.ACTION_SURVEY_CANCEL,"survey_cancel",data.manageable()),
+                          new RouteControl(Payloads.TradeRouteActionPayload.ACTION_REMOVE,confirming?"remove_confirm":"remove",data.manageable()))
+                : List.of(new RouteControl(Payloads.TradeRouteActionPayload.ACTION_TOGGLE,route.paused()?"resume_short":"pause_short",usable),
+                          new RouteControl(Payloads.TradeRouteActionPayload.ACTION_SURVEY_START,"survey_start",usable&&!otherSurvey),
+                          new RouteControl(RENAME_ROUTE,"rename",data.manageable()),
+                          new RouteControl(Payloads.TradeRouteActionPayload.ACTION_REMOVE,confirming?"remove_confirm":"remove",data.manageable()));
+    }
+
+    static int nextRouteAction(Payloads.TradeRouteLineData route,boolean targeted) {
+        if (route.surveying() && route.surveyEndpoints()!=null) return switch (route.surveyEndpoints().next()) {
+            case MARK -> Payloads.TradeRouteActionPayload.ACTION_SURVEY_MARK;
+            case INSTALL -> Payloads.TradeRouteActionPayload.ACTION_SURVEY_FINISH;
+            default -> 0;
+        };
+        if (!targeted || route.surveying()) return 0;
+        if (QuestGuidance.key(route.availabilityLabel()).endsWith(".anchor_moved"))
+            return Payloads.TradeRouteActionPayload.ACTION_SURVEY_START;
+        return route.paused() && !route.settlementSuspended() && route.eventLabel().getString().isBlank()
+                ? Payloads.TradeRouteActionPayload.ACTION_TOGGLE : 0;
     }
 
     private void drawRouteActions(GuiGraphics graphics, Payloads.TradeRouteLineData route,
-                                  int x, int y, int width, int mouseX, int mouseY) {
-        int gap = 4;
-        int buttonWidth = (width - gap) / 2;
-        drawActionButton(graphics, x, y, buttonWidth,
-                Component.translatable(route.paused()
-                        ? "screen.village-quest.trade_route.resume_short"
-                        : "screen.village-quest.trade_route.pause_short").getString(),
-                data.manageable() && !route.surveying(), mouseX, mouseY);
-        drawActionButton(graphics, x + buttonWidth + gap, y, buttonWidth,
-                Component.translatable(route.surveying()
-                        ? "screen.village-quest.trade_route.survey_finish"
-                        : "screen.village-quest.trade_route.survey_start").getString(),
-                data.manageable(), mouseX, mouseY);
-        boolean confirming = pendingRemovalRoute == route.routeIndex()
-                && removalConfirmUntil >= System.currentTimeMillis();
-        drawActionButton(graphics, x, y + 22, buttonWidth,
-                Component.translatable(route.surveying()
-                        ? "screen.village-quest.trade_route.survey_cancel"
-                        : "screen.village-quest.trade_route.rename").getString(),
-                data.manageable(), mouseX, mouseY);
-        drawActionButton(graphics, x + buttonWidth + gap, y + 22, buttonWidth,
-                Component.translatable(confirming
-                        ? "screen.village-quest.trade_route.remove_confirm"
-                        : "screen.village-quest.trade_route.remove").getString(),
-                data.manageable(), mouseX, mouseY);
-        graphics.fill(x+buttonWidth+gap,y+42,x+width,y+43,DANGEROUS);
-        if(confirming) graphics.fill(x+buttonWidth+gap,y+22,x+buttonWidth+gap+3,y+40,DANGEROUS);
+                                  int x, int y, int mouseX, int mouseY) {
+        boolean targeted=guidanceAllowed() && guidanceTab()==ViewMode.ROUTES
+                && route.routeIndex()==data.freight().recommendedRoute();
+        int next=targeted || de.quest.client.config.QuestTrackerFocus.current().quest().isEmpty()
+                ? nextRouteAction(route,targeted) : 0;
+        var controls=routeControls(route);
+        for (int i=0;i<controls.size();i++) {
+            var control=controls.get(i);
+            int bx=x+routeControlX(i),by=y+routeControlY(i);
+            var label=text(control.label());
+            drawActionButton(graphics,bx,by,ROUTE_ACTION_WIDTH,label.getString(),control.enabled(),mouseX,mouseY);
+            if (control.enabled() && next==control.action())
+                QuestGuidance.frame(graphics,bx,by,ROUTE_ACTION_WIDTH,18);
+            if (within(mouseX,mouseY,bx,by,ROUTE_ACTION_WIDTH,18) && control.enabled())
+                hints.setTooltipForNextFrame(font,control.action()==Payloads.TradeRouteActionPayload.ACTION_SURVEY_MARK
+                        ? text("survey_waypoint") : label,mouseX,mouseY);
+        }
+        if (route.surveyEndpoints()!=null && route.surveyEndpoints().next()==Payloads.SurveyNext.TRAVEL)
+            VillageUiTheme.drawWrappedScaled(graphics,font,text("survey_continue").getString(),x+3,y+46,
+                    ROUTE_DETAILS_WIDTH-6,MUTED,.72f,2);
+    }
+
+    private static int routeControlX(int slot) {
+        return slot%2*(ROUTE_ACTION_WIDTH+ROUTE_ACTION_GAP);
+    }
+
+    private static int routeControlY(int slot) {
+        return slot/2*22;
     }
 
     private void drawActionButton(GuiGraphics graphics, int x, int y, int width, String label,
@@ -872,25 +1245,25 @@ public final class TradeRouteMapScreen extends CompatScreen {
             }
         }
         List<Payloads.TradeRouteLineData> routes = sortedRoutes();
-        if(!routes.isEmpty() && within(mouseX,mouseY,left+VIEW_X,top+FOOTER_Y,VIEW_WIDTH-82,CHIP_HEIGHT)) {
+        if(!routes.isEmpty() && within(mouseX,mouseY,left+VIEW_X+4,top+FOOTER_Y,MAP_SELECTOR_WIDTH-4,CHIP_HEIGHT)) {
             int current=0;for(int i=0;i<routes.size();i++)if(routes.get(i).routeIndex()==selectedRoute)current=i;
             selectedRoute=routes.get((current+1)%routes.size()).routeIndex();
-            return true;
-        }
-        int manageX = left + VIEW_X + VIEW_WIDTH - 72;
-        if (data.manageable() && !data.routes().isEmpty() && within(mouseX, mouseY, manageX, top + FOOTER_Y, 72, CHIP_HEIGHT)) {
-            viewMode = ViewMode.ROUTES;
             return true;
         }
         return false;
     }
 
     private boolean handleRoutesClick(int mouseX, int mouseY, int left, int top) {
+        if (data.manageable() && data.freight().canRegister()
+                && within(mouseX,mouseY,left + VIEW_X,top + FOOTER_Y,ROUTE_LIST_WIDTH,18)) {
+            sendAction(Payloads.TradeRouteActionPayload.ACTION_REGISTER_VILLAGE, -1);
+            return true;
+        }
         List<Payloads.TradeRouteLineData> routes = sortedRoutes();
         int listX = left + VIEW_X;
         int listY = top + VIEW_Y + 5;
         for (int i = 0; i < routes.size(); i++) {
-            if (within(mouseX, mouseY, listX, listY + i * 30, 168, 29)) {
+            if (within(mouseX, mouseY, listX, listY + i * 30, ROUTE_LIST_WIDTH, 29)) {
                 selectedRoute = routes.get(i).routeIndex();
                 pendingRemovalRoute = -1;
                 return true;
@@ -900,33 +1273,21 @@ public final class TradeRouteMapScreen extends CompatScreen {
         if (route == null || !data.manageable()) {
             return false;
         }
-        int x = left + VIEW_X + 181;
-        int y = top + VIEW_Y + 94;
-        int width = 189;
-        int gap = 4;
-        int buttonWidth = (width - gap) / 2;
-        if (within(mouseX, mouseY, x, y, buttonWidth, 18) && !route.surveying()) {
-            sendAction(Payloads.TradeRouteActionPayload.ACTION_TOGGLE, route.routeIndex());
+        var controls=routeControls(route);
+        for (int i=0;i<controls.size();i++) {
+            if (!within(mouseX,mouseY,left+ROUTE_DETAILS_X+routeControlX(i),top+ROUTE_ACTION_Y+routeControlY(i),
+                    ROUTE_ACTION_WIDTH,18)) continue;
+            var control=controls.get(i);
+            if (control.enabled()) useRouteControl(route,control.action());
             return true;
         }
-        if (within(mouseX, mouseY, x + buttonWidth + gap, y, buttonWidth, 18)) {
-            sendAction(route.surveying()
-                    ? Payloads.TradeRouteActionPayload.ACTION_SURVEY_FINISH
-                    : Payloads.TradeRouteActionPayload.ACTION_SURVEY_START, route.routeIndex());
-            if (!route.surveying()) {
-                closeToGame();
-            }
-            return true;
-        }
-        if (within(mouseX, mouseY, x, y + 22, buttonWidth, 18)) {
-            if (route.surveying()) {
-                sendAction(Payloads.TradeRouteActionPayload.ACTION_SURVEY_CANCEL, route.routeIndex());
-            } else {
-                openRouteRename(route);
-            }
-            return true;
-        }
-        if (within(mouseX, mouseY, x + buttonWidth + gap, y + 22, buttonWidth, 18)) {
+        return false;
+    }
+
+    private void useRouteControl(Payloads.TradeRouteLineData route,int action) {
+        if (action==RENAME_ROUTE) {
+            openRouteRename(route);
+        } else if (action==Payloads.TradeRouteActionPayload.ACTION_REMOVE) {
             long now = System.currentTimeMillis();
             if (pendingRemovalRoute == route.routeIndex() && removalConfirmUntil >= now) {
                 pendingRemovalRoute = -1;
@@ -935,9 +1296,10 @@ public final class TradeRouteMapScreen extends CompatScreen {
                 pendingRemovalRoute = route.routeIndex();
                 removalConfirmUntil = now + 30_000L;
             }
-            return true;
+        } else {
+            sendAction(action,route.routeIndex());
+            if (action==Payloads.TradeRouteActionPayload.ACTION_SURVEY_START) onClose();
         }
-        return false;
     }
 
     private void sendAction(int action, int routeIndex) {
@@ -1032,25 +1394,34 @@ public final class TradeRouteMapScreen extends CompatScreen {
     }
 
     private void openVillage(int x,int z,Component title) {
-        villageX=x; villageZ=z; villageTitle=title; villagePage=0; villageOpen=true; mapDragging=false;
+        villageX=x; villageZ=z; villageTitle=title; villageScroll=0; villageOpen=true; mapDragging=false;
     }
     private Payloads.TradeRouteLineData villageRoute() {
         return data.nodes().stream().filter(n -> !n.home() && n.worldX()==villageX && n.worldZ()==villageZ)
                 .flatMap(n -> data.routes().stream().filter(r -> r.routeIndex()==n.nodeIndex()-1)).findFirst().orElse(null);
     }
+    private List<String> villageHeadings() {
+        return List.of(text("village_group_state").getString(), text("village_group_kingdom").getString(),
+                text("village_group_trade").getString());
+    }
+
     List<String> villageLines() {
+        var headings = villageHeadings();
         var paragraphs=new ArrayList<String>();
+        paragraphs.add(headings.get(0));
         paragraphs.add(Component.translatable("screen.village-quest.trade_route.bond_coordinates",villageX,villageZ).getString());
         var bond=data.bonds().stream().filter(b -> b.worldX()==villageX && b.worldZ()==villageZ).findFirst();
         if(bond.isPresent()) {
             var b=bond.get(); if(b.details().isEmpty()) paragraphs.add(lifeStatusLabel(b.lifeStatus()).getString());
-            paragraphs.add(Component.translatable("screen.village-quest.trade_route.bond_recognition",b.level()).getString());
             if(b.connected() && b.lifeStatus()==0) {
                 paragraphs.add(b.condition().getString()); paragraphs.add(b.need().getString()); paragraphs.add(b.request().getString());
                 paragraphs.add(Component.translatable("screen.village-quest.trade_route.bond_supply",b.support(),100,b.energyProgress(),3).getString());
             } else paragraphs.add(Component.translatable("screen.village-quest.trade_route."+(!b.connected()?"bond_not_connected":"bond_inactive")).getString());
+            paragraphs.add(headings.get(1));
+            paragraphs.add(Component.translatable("screen.village-quest.trade_route.bond_recognition",b.level()).getString());
             b.details().forEach(c -> paragraphs.add(c.getString()));
         }
+        paragraphs.add(headings.get(2));
         var route=villageRoute();
         boolean home=data.nodes().stream().anyMatch(n -> n.home() && n.worldX()==villageX && n.worldZ()==villageZ);
         if(home) {
@@ -1061,29 +1432,41 @@ public final class TradeRouteMapScreen extends CompatScreen {
             paragraphs.add((route.availabilityLabel().getString().isBlank()?route.statusLabel():route.availabilityLabel()).getString());
             paragraphs.add(Component.translatable("screen.village-quest.trade_route.route_stats_short",route.roadQuality(),route.waypoints().size()).getString());
         }
-        return BuildingScreen.travelLines(font,paragraphs);
+        return paragraphs.stream().filter(line -> !line.isBlank())
+                .flatMap(paragraph -> VillageUiTheme.wrapScaledLines(font, paragraph, 346, .8f).stream()).toList();
     }
-    private int villagePages() { return Math.max(1,(villageLines().size()+12)/13); }
+
+    private static int villageScrollLimit(List<String> lines) { return Math.max(0, lines.size()*10 - 194); }
+
     private void drawVillageDetails(GuiGraphics g,int l,int t,int mx,int my) {
         hints.clear();
-        KingdomUiAssets.panel(g,l,t,WINDOW_WIDTH,WINDOW_HEIGHT);
-        KingdomUiAssets.header(g,font,villageTitle.getString(),l,t,WINDOW_WIDTH);
-        KingdomUiAssets.detailIcon(g,KingdomUiAssets.DetailIcon.FOUNDING,l+26,t+9,28);
-        KingdomUiAssets.card(g,l+27,t + 36,378,157,false);
-        var lines=villageLines(); villagePage=Math.min(villagePage,villagePages()-1);
-        for(int i=0;i<13 && villagePage*13+i<lines.size();i++) VillageUiTheme.drawStringScaled(g,font,
-                lines.get(villagePage*13+i),l+38,t + 44+i*11,INK,.8f);
-        KingdomUiAssets.closeButton(g,l,t,WINDOW_WIDTH,WINDOW_HEIGHT,KingdomUiAssets.closeBounds(l,t,WINDOW_WIDTH,WINDOW_HEIGHT).contains(mx,my));
-        if(KingdomUiAssets.closeBounds(l,t,WINDOW_WIDTH,WINDOW_HEIGHT).contains(mx,my)) hints.setTooltipForNextFrame(font,Component.translatable("screen.village-quest.building.back"),mx,my);
-        drawActionButton(g,l+31,t + 198,120,Component.translatable("screen.village-quest.trade_route.manage_route").getString(),villageRoute()!=null && data.manageable(),mx,my);
-        if(villageRoute()==null || !data.manageable()) {
-            var reason=Component.translatable("screen.village-quest.trade_route."+(villageRoute()==null?"manage_no_route":"read_only"));
-            VillageUiTheme.drawWrappedScaled(g,font,reason.getString(),l+160,t + 200,143,MUTED,.65f,3);
-            if(within(mx,my,l+31,t + 198,120,18)) hints.setTooltipForNextFrame(font,reason,mx,my);
+        de.quest.client.ui.JournalV3Visuals.insetBoard(g,l,t,WINDOW_WIDTH,WINDOW_HEIGHT);
+        KingdomUiAssets.managementHeader(g,font,villageTitle.getString(),KingdomUiAssets.DetailIcon.FOUNDING,l,t,WINDOW_WIDTH);
+        var lines=villageLines();
+        int limit=villageScrollLimit(lines);
+        villageScroll=Math.clamp(villageScroll,0,limit);
+        KingdomUiAssets.card(g,l+34,t+47,364,203,false);
+        g.enableScissor(l+42,t+52,l+389,t+246);
+        try {
+            var headings = villageHeadings();
+            for(int i=0;i<lines.size();i++) {
+                String line = lines.get(i);
+                VillageUiTheme.drawStringScaled(g,font,line,l+43,t+53+i*10-villageScroll,
+                        headings.contains(line) ? 0xFF3A6354 : INK,.8f);
+            }
+        } finally { g.disableScissor(); }
+        VillageUiTheme.drawScrollBar(g,l+391,t+52,194,194,lines.size()*10,villageScroll,limit);
+        var close=KingdomUiAssets.closeBounds(l,t,WINDOW_WIDTH,WINDOW_HEIGHT);
+        KingdomUiAssets.closeButton(g,l,t,WINDOW_WIDTH,WINDOW_HEIGHT,close.contains(mx,my));
+        if(close.contains(mx,my)) hints.setTooltipForNextFrame(font,Component.translatable("screen.village-quest.building.back"),mx,my);
+        var route = villageRoute();
+        drawActionButton(g,l+36,t+264,136,Component.translatable("screen.village-quest.trade_route.manage_route").getString(),
+                route!=null && data.manageable(),mx,my);
+        if(route==null || !data.manageable()) {
+            var reason=Component.translatable("screen.village-quest.trade_route."+(route==null?"manage_no_route":"read_only"));
+            VillageUiTheme.drawWrappedScaled(g,font,reason.getString(),l+184,t+266,207,MUTED,.68f,2);
+            if(within(mx,my,l+36,t+264,136,18)) hints.setTooltipForNextFrame(font,reason,mx,my);
         }
-        drawActionButton(g,l+315,t + 198,24,"<",villagePage>0,mx,my);
-        VillageUiTheme.drawStringScaled(g,font,(villagePage+1)+"/"+villagePages(),l+343,t + 204,MUTED,.7f);
-        drawActionButton(g,l+373,t + 198,24,">",villagePage+1<villagePages(),mx,my);
     }
 
     private Payloads.TradeRouteLineData selectedRoute() {
@@ -1182,19 +1565,73 @@ public final class TradeRouteMapScreen extends CompatScreen {
         if (minecraft == null || route == null) {
             return;
         }
-        notifyClosed();
-        UiTestTour.navigate(new ChatScreen("/vq routes rename " + (route.routeIndex() + 1) + " ", false));
+        UiTestTour.navigate(new RenameRouteScreen(route));
+    }
+
+    private final class RenameRouteScreen extends CompatScreen {
+        private final Payloads.TradeRouteLineData route;
+        private net.minecraft.client.gui.components.EditBox input;
+        private int x, y;
+
+        RenameRouteScreen(Payloads.TradeRouteLineData route) {
+            super(text("rename"));
+            this.route = route;
+            navigationParent(TradeRouteMapScreen.this);
+        }
+
+        @Override protected boolean suppressInventoryKeyClose() { return true; }
+        @Override public boolean isPauseScreen() { return false; }
+
+        @Override protected void init() {
+            String value = input == null ? "" : input.getValue();
+            x = (width-246)/2;
+            y = (height-104)/2;
+            input = addRenderableWidget(new net.minecraft.client.gui.components.EditBox(font,x+16,y+39,214,21,title));
+            input.setMaxLength(24);
+            input.setHint(route.name());
+            input.setValue(value);
+            setInitialFocus(input);
+            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.translatable("gui.done"),
+                    button -> save()).bounds(x+16,y+73,102,19).build());
+            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.translatable("gui.cancel"),
+                    button -> onClose()).bounds(x+128,y+73,102,19).build());
+        }
+
+        private void save() {
+            var value = input.getValue().strip();
+            if (value.isEmpty()) return;
+            onClose();
+            de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.CARAVAN_RENAME, route.routeIndex(), value);
+        }
+
+        @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent key) {
+            if (key.key() == InputConstants.KEY_RETURN || key.key() == InputConstants.KEY_NUMPADENTER) {
+                save();
+                return true;
+            }
+            return super.keyPressed(key);
+        }
+
+        @Override public void render(GuiGraphics g, int mx, int my, float delta) {
+            VillageUiTheme.drawScreenShade(g,width,height);
+            de.quest.client.ui.JournalV3Visuals.insetBoard(g,x,y,246,104);
+            de.quest.client.ui.JournalV3Visuals.title(g,font,title.getString(),x+30,y+7,186,"caravan");
+            super.render(g,mx,my,delta);
+        }
     }
 
     private List<WorldPoint> routePath(Payloads.TradeRouteNodeData home,
                                        Payloads.TradeRouteNodeData destination,
                                        Payloads.TradeRouteLineData route) {
         List<WorldPoint> path = new ArrayList<>(route.waypoints().size() + 2);
-        path.add(new WorldPoint(home.worldX(), home.worldZ(), false));
+        var endpoints = route.surveyEndpoints();
+        path.add(endpoints == null ? new WorldPoint(home.worldX(), home.worldZ(), false)
+                : new WorldPoint(endpoints.home().x(), endpoints.home().z(), false));
         for (Payloads.TradeRoutePointData waypoint : route.waypoints()) {
             path.add(new WorldPoint(waypoint.worldX(), waypoint.worldZ(), waypoint.ocean()));
         }
-        path.add(new WorldPoint(destination.worldX(), destination.worldZ(), false));
+        path.add(endpoints == null ? new WorldPoint(destination.worldX(), destination.worldZ(), false)
+                : new WorldPoint(endpoints.destination().x(), endpoints.destination().z(), false));
         return path;
     }
 

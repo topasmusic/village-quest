@@ -1,5 +1,6 @@
 package de.quest.entity;
 
+import de.quest.registry.ModEntities;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -47,6 +48,15 @@ public final class TraitorEntity extends Monster {
                 .add(Attributes.ARMOR, 4.0);
     }
 
+    public static AttributeSupplier.Builder createRaiderAttributes() {
+        return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH, 16)
+                .add(Attributes.ATTACK_DAMAGE, 3).add(Attributes.MOVEMENT_SPEED, 0.28).add(Attributes.FOLLOW_RANGE, 20);
+    }
+
+    private boolean compactRaider() { return getType() == ModEntities.COMPACT_RAIDER; }
+
+    @Override public boolean shouldDropExperience() { return !compactRaider() && super.shouldDropExperience(); }
+
     @Override
     public void tick() {
         super.tick();
@@ -63,15 +73,16 @@ public final class TraitorEntity extends Monster {
     @Override
     public boolean doHurtTarget(ServerLevel world, Entity target) {
         boolean hit = super.doHurtTarget(world, target);
-        if (hit && target instanceof LivingEntity living) {
+        if (hit && !compactRaider() && target instanceof LivingEntity living) {
             living.addEffect(new MobEffectInstance(MobEffects.POISON, POISON_TICKS, 0), this);
         }
         return hit;
     }
 
     private void equipWeapon() {
-        if (!this.getMainHandItem().is(Items.DIAMOND_SWORD)) {
-            this.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
+        var weapon = compactRaider() ? Items.WOODEN_SWORD : Items.DIAMOND_SWORD;
+        if (!this.getMainHandItem().is(weapon)) {
+            this.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(weapon));
         }
     }
 }

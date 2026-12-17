@@ -20,12 +20,19 @@ final class BuildingPresentationTest {
     @Test void escapeReturnsFromManagementPagesWithoutClosingTheServerSession() throws Exception {
         try(var client=mockStatic(Minecraft.class);var network=mockStatic(net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
-            for(String page:List.of("marketEditing","travelEditing","projectEditing","villageEditing","relationEditing","crisisEditing")) {
+            for(String page:List.of("projectEditing","villageEditing","relationEditing","crisisEditing")) {
                 var screen=new BuildingScreen(view());
                 var flag=BuildingScreen.class.getDeclaredField(page);flag.setAccessible(true);flag.setBoolean(screen,true);
                 screen.onClose();assertFalse(flag.getBoolean(screen),page);
                 var closed=BuildingScreen.class.getDeclaredField("closed");closed.setAccessible(true);assertFalse(closed.getBoolean(screen));
             }
+            var market=new BuildingScreen(view());
+            market.selectTourPage("travel");
+            var page=BuildingScreen.class.getDeclaredField("marketPage");page.setAccessible(true);
+            market.onClose();
+            assertEquals("PLACES",page.get(market).toString());
+            market.onClose();
+            assertEquals("NONE",page.get(market).toString());
             network.verifyNoInteractions();
         }
     }
@@ -53,6 +60,54 @@ final class BuildingPresentationTest {
                     eq(Component.translatable("screen.village-quest.building.require_adults").getString()),anyFloat(),anyFloat(),anyInt(),anyFloat()),never());
         }
     }
+
+    @Test void crownCouncilKeepsManagementBackAndStatusInsideTheParchment() throws Exception {
+        try (var client = mockStatic(Minecraft.class); var theme = mockStatic(VillageUiTheme.class);
+             var assets = mockStatic(de.quest.client.ui.KingdomUiAssets.class, CALLS_REAL_METHODS)) {
+            client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
+            var base = view();
+            var management = new BuildingPayloads.CompactButton(UUID.randomUUID(), Component.literal("Manage"),
+                    false, -1, BuildingPayloads.CompactSection.MANAGEMENT);
+            var panel = new BuildingPayloads.CompactPanel(List.of(), List.of(management), true, 0, 1, List.of(),
+                    "", -1, "Rivermead", -1);
+            var screen = new BuildingScreen(new BuildingPayloads.View(base.session(), 0, true, BlockPos.ZERO, base.role(),
+                    base.range(), base.status(), base.selectedVillage(), 0, base.official(), 0, true, false, 3, 3, true,
+                    "Rivermead", List.of(), List.of(), "", base.marketLayout(), base.recognition(), base.diplomacy(), true,
+                    BuildingPayloads.Binding.REGISTERED, Component.empty(), panel));
+            screen.width = 600;
+            screen.height = 450;
+            screen.focusCouncilPage("kingdom");
+            var font = mock(Font.class);
+            var fontField = Screen.class.getDeclaredField("font");
+            fontField.setAccessible(true);
+            fontField.set(screen, font);
+            var feedback = BuildingScreen.class.getDeclaredField("compactFeedback");
+            feedback.setAccessible(true);
+            feedback.set(screen, Component.literal("Council feedback"));
+            theme.when(() -> VillageUiTheme.wrapScaledLines(font, "Council feedback", 336, .78f))
+                    .thenReturn(List.of("First", "Second", "Third", "Fourth"));
+            var graphics = mock(GuiGraphics.class);
+            when(graphics.pose()).thenReturn(new Matrix3x2fStack(16));
+
+            screen.render(graphics, 0, 0, 0);
+            String manage = Component.translatable("screen.village-quest.compacts.council_management").getString();
+            theme.verify(() -> VillageUiTheme.drawButton(graphics, font, 358, 128, 113, 18, manage, true, false, false));
+            assets.verify(() -> de.quest.client.ui.KingdomUiAssets.card(graphics, 118, 329, 363, 36, false));
+            verify(graphics).enableScissor(121, 152, 474, 323);
+            assertTrue(screen.mouseScrolled(130, 350, 0, -1));
+
+            var click = new net.minecraft.client.input.MouseButtonEvent(400, 137,
+                    new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0));
+            assertTrue(screen.mouseClicked(click, false));
+            screen.render(graphics, 0, 0, 0);
+            String back = Component.translatable("screen.village-quest.building.back").getString();
+            theme.verify(() -> VillageUiTheme.drawButton(graphics, font, 358, 128, 113, 18, back, true, false, false));
+            assertTrue(screen.mouseClicked(click, false));
+            screen.render(graphics, 0, 0, 0);
+            theme.verify(() -> VillageUiTheme.drawButton(graphics, font, 358, 128, 113, 18, manage, true, false, false), times(2));
+        }
+    }
+
     @Test void councilAllowsSettlementRegistrationBeforePopulationRecognition() throws Exception {
         for(boolean observed:List.of(false,true)) for(boolean job:List.of(false,true)) {
             try(var client=mockStatic(Minecraft.class); var theme=mockStatic(VillageUiTheme.class)) {
@@ -63,13 +118,13 @@ final class BuildingPresentationTest {
                 var screen=new BuildingScreen(v); screen.width=448;screen.height=366;
                 var f=Screen.class.getDeclaredField("font");f.setAccessible(true);f.set(screen,mock(Font.class));
                 var g=mock(GuiGraphics.class);when(g.pose()).thenReturn(new Matrix3x2fStack(16));screen.render(g,0,0,0);
-                theme.verify(() -> VillageUiTheme.drawButton(eq(g),any(),eq(34),eq(276),eq(246),eq(18),
+                theme.verify(() -> VillageUiTheme.drawButton(eq(g),any(),eq(230),eq(275),eq(176),eq(18),
                         eq(Component.translatable("screen.village-quest.building.found").getString()),eq(true),anyBoolean(),eq(false)));
                 theme.verify(() -> VillageUiTheme.drawButton(eq(g),any(),anyInt(),anyInt(),anyInt(),anyInt(),eq(Component.translatable("screen.village-quest.building.rename").getString()),anyBoolean(),anyBoolean(),anyBoolean()),never());
             }
         }
     }
-    @Test void equalStandingPositionsStillShowTheirDistinctCounterAndContainer() throws Exception {
+    @Test void equalStandingPositionsCanBelongToDifferentMarketStalls() throws Exception {
         try(var client=mockStatic(Minecraft.class); var theme=mockStatic(VillageUiTheme.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
             var screen=new BuildingScreen(view()); var font=mock(Font.class);
@@ -78,8 +133,12 @@ final class BuildingPresentationTest {
             var graphics=mock(GuiGraphics.class);
             var method=BuildingScreen.class.getDeclaredMethod("renderMarketPlaces",GuiGraphics.class,int.class,int.class,int.class,int.class);
             method.setAccessible(true); method.invoke(screen,graphics,0,0,-1,-1);
-            String detail=Component.translatable("screen.village-quest.building.place_counter","1, 64, 0").getString();
-            theme.verify(() -> VillageUiTheme.drawStringScaled(eq(graphics),eq(font),eq(detail),anyFloat(),anyFloat(),anyInt(),anyFloat()),atLeastOnce());
+            for(int i:List.of(1,2)) {
+                String label=Component.translatable("screen.village-quest.building.place_stand",i).getString();
+                float rowY=186+(i-1)*34;
+                theme.verify(() -> VillageUiTheme.drawStringScaled(eq(graphics),eq(font),eq(label),eq(33f),eq(rowY),anyInt(),anyFloat()));
+            }
+            theme.verify(() -> VillageUiTheme.drawStringScaled(eq(graphics),eq(font),eq("0, 64, 0"),anyFloat(),anyFloat(),anyInt(),anyFloat()),never());
         }
     }
     @Test void registeredCouncilShowsItsVillageWithoutRepeatedConfirmationOrAssignment() throws Exception {
@@ -166,7 +225,9 @@ final class BuildingPresentationTest {
     private static BuildingPayloads.View view() {
         return new BuildingPayloads.View(UUID.randomUUID(),0,true,BlockPos.ZERO,BuildingScanner.Role.COUNCIL,BuildingScanner.Range.BASIC,
                 BuildingScanner.Status.VALID,UUID.randomUUID(),0,UUID.randomUUID(),0,false,false,3,3,true,"Home",List.of(),List.of(),"",
-                new BuildingPayloads.MarketLayout(0,List.of(),List.of(new BuildingPayloads.Stand(0,new BlockPos(0,64,0),new BlockPos(1,64,0),new BlockPos(0,64,1),true)),List.of()),
+                new BuildingPayloads.MarketLayout(0,List.of(),List.of(
+                        new BuildingPayloads.Stand(0,new BlockPos(0,64,0),new BlockPos(1,64,0),new BlockPos(0,64,1),true),
+                        new BuildingPayloads.Stand(0,new BlockPos(0,64,0),new BlockPos(-1,64,0),new BlockPos(0,64,-1),true)),List.of()),
                 BuildingPayloads.Recognition.EMPTY,BuildingPayloads.Diplomacy.EMPTY);
     }
 }

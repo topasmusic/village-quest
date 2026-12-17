@@ -1,17 +1,14 @@
-## 2.6.6-unreleased.4 — Timber Tales integration
+## 2.7.0 Stable (Minecraft 26.3)
 
-- Timber Tales felling now records terrain edits for Village Quest's site selection. Lutté's active signal bases stay intact during automatic felling and can still be broken by hand.
-- Village Quest checks protected quest blocks before Timber Tales can act. Breaking a partially cut log by itself counts toward **Fuel for the Workshop** once Minecraft confirms the break.
-- If a falling tree injures a protected villager or caravan member, the reputation system can identify who felled it.
+## What's new
 
-## 2.6.6-unreleased.3 — Timber Tales compatibility
+- **Old Ferry Road and the Forgotten Kingdom** — Learn to read runes, investigate ruins and vaults, solve field puzzles and recover the kingdom's relics.
+- **Living settlements** — Follow village news, meet travelling characters, visit market days and use caravan freight.
+- **Crowns & Compacts** — Form a kingdom, serve on a Crown Council and lead road, knowledge, peace and supply projects.
+- **Great Hall** — Build and dedicate a hall and display collections earned through guild and village adventures.
+- **Journey Journal** — Follow illustrated paths, pin objectives and collect eligible rewards. English, German, Spanish and French are available.
 
-- **Fuel for the Workshop** counts logs from trees you fell with Timber Tales 1.1.3.
-
-## 2.6.6-unreleased.2 — Move the quest tracker and updated statistics notice
-
-- In **Journal → Quests**, select **Move tracker** and drag the preview with the left mouse button. **Save** applies the position and returns to the game. **Reset** previews the default top-left position. **Cancel** or Esc discards your changes.
-- Updated the optional statistics notice for 2.6.6. The private archive is planned for the stable release.
+[Complete 2.7.0 changelog](../docs/release-2.7.0/CHANGELOG.md) · [Installation and upgrades](../docs/release-2.7.0/INSTALL.md).
 
 ## 2.6.5 Stable — Living Kingdoms
 
@@ -2210,3 +2207,16 @@ Release date: 2026-03-29
   objectives/rewards, party controls, trust access and timer explanations.
 - Correct the preview tour's active/locked Accept availability. Live quest
   actions remain server-owned. Existing unreleased.28 packages predate this work.
+# A World That Remembers – laufende Entwicklung
+
+- Reale Marktbesuche können von anwesenden Wirten und Lageristen erwähnt werden.
+  Händler beantworten freiwillige Fragen zu Heimat und tatsächlichem Restbestand.
+  Bekanntschaft wird erst nach zugestelltem Gespräch gespeichert. Vergangene
+  körperlich bestätigte Besuche werden ausdrücklich als vergangen benannt.
+
+- Neue persönliche Erkundung „Die Zeichnung hinter der Theke“ mit einem
+  stabilen Wirt, geprüfter bestehender Ruine, aktiven Beobachtungen,
+  dauerhafter eigener Skizze und Rückkehrgespräch.
+- Vorhandene Versorgungskrisen mit tatsächlichen örtlichen Stimmen und
+  Journalerklärung verbunden. Krisengespräche zählen erst nach Zustellung;
+  geänderte gemeinsame Verträge sperren veraltete Entscheidungen.

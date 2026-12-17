@@ -49,7 +49,7 @@ final class JournalContentBuilder {
                 var entry=quest.entry();
                 int accent=switch(entry.category()) { case "daily" -> BLUE; case "weekly" -> GOLD; case "special" -> PURPLE; default -> GREEN; };
                 var details=new ArrayList<Component>(); details.add(entry.shortObjective()); details.addAll(quest.details());
-                cards.add(new JournalCard(entry.id(),entry.title(),Component.translatable("screen.village-quest.journal.active."+entry.category()),List.copyOf(details),accent,quest.cancelAction()));
+                cards.add(new JournalCard(entry.id(),entry.title(),Component.translatable("screen.village-quest.journal.active."+entry.category()),List.copyOf(details),accent,quest.cancelAction(),quest.abandonToken(),quest.abandonNote()));
             }
         }
         if(data.activeQuests.isEmpty()) {
@@ -100,40 +100,58 @@ final class JournalContentBuilder {
         List<Component> summaryDetails = new ArrayList<>();
         summaryDetails.add(Component.translatable("screen.village-quest.journal.network.summary.renown",
                 summary.renown(), summary.nextRankThreshold()));
-        summaryDetails.add(Component.translatable("screen.village-quest.journal.network.summary.profile",
-                summary.profile()));
-        summaryDetails.add(Component.translatable("screen.village-quest.journal.network.summary.specialization",
-                summary.specialization()));
+        summaryDetails.add(Component.translatable("screen.village-quest.journal.network.summary.profile", summary.profile()));
+        summaryDetails.add(Component.translatable("screen.village-quest.journal.network.summary.specialization", summary.specialization()));
         cards.add(new JournalCard("network_summary",
                 Component.translatable("screen.village-quest.journal.network.summary.title"),
-                Component.translatable("screen.village-quest.journal.network.summary.subtitle",
-                        summary.rank(), summary.honor()),
+                Component.translatable("screen.village-quest.journal.network.summary.subtitle", summary.rank(), summary.honor()),
                 List.copyOf(summaryDetails), GOLD, -1));
 
         for (var village : data.networkVillages) {
-            var villageDetails=new ArrayList<Component>(List.of(
-                    Component.translatable("screen.village-quest.journal.network.village.need",village.need()),
-                    Component.translatable("screen.village-quest.journal.network.village.support",village.support(),100),
-                    Component.translatable("screen.village-quest.journal.network.village.energy",village.energyProgress(),3),
-                    village.condition()));
-            villageDetails.addAll(0,ReputationPanel.relationshipDetails(village.bondLevel(),village.socialTrust(),village.socialCase(),village.relationship()));
+            var villageDetails = new ArrayList<>(ReputationPanel.relationshipDetails(village.bondLevel(),
+                    village.socialTrust(), village.socialCase(), village.relationship()));
+            villageDetails.add(Component.translatable("screen.village-quest.journal.network.village.need", village.need()));
+            villageDetails.add(Component.translatable("screen.village-quest.journal.network.village.support", village.support(), 100));
+            villageDetails.add(Component.translatable("screen.village-quest.journal.network.village.energy", village.energyProgress(), 3));
+            villageDetails.add(village.condition());
             villageDetails.addAll(village.lastKnown());
             cards.add(new JournalCard("network_village_" + village.index(), village.villageType(),
-                    ReputationPanel.relationshipSummary(village.bondLevel(),village.socialTrust(),village.relationship(),village.socialCase()),
-                    List.copyOf(villageDetails),
-                    conditionAccent(village.conditionKey()), -1));
+                    ReputationPanel.relationshipSummary(village.bondLevel(), village.socialTrust(), village.relationship(), village.socialCase()),
+                    List.copyOf(villageDetails), conditionAccent(village.conditionKey()), -1));
         }
 
         List<Component> guildLines = data.networkGuildLines;
-        Component guildSubtitle = guildLines.isEmpty()
-                ? Component.translatable("command.village-quest.guild.none") : guildLines.getFirst();
+        Component guildSubtitle = guildLines.isEmpty() ? Component.translatable("command.village-quest.guild.none") : guildLines.getFirst();
         List<Component> guildDetails = guildLines.size() <= 1
                 ? List.of(Component.translatable("screen.village-quest.journal.network.guild.hint"))
                 : List.copyOf(guildLines.subList(1, guildLines.size()));
-        cards.add(new JournalCard("network_guild",
-                Component.translatable("screen.village-quest.journal.network.guild.title"),
+        cards.add(new JournalCard("network_guild", Component.translatable("screen.village-quest.journal.network.guild.title"),
                 guildSubtitle, guildDetails, PURPLE, -1));
         return List.copyOf(cards);
+    }
+
+    List<JournalCard> kingdomCards() {
+        List<JournalCard> cards = new ArrayList<>();
+        for (var realm : data.realms) {
+            var overview = realm.overview();
+            Component heading = Component.translatable("screen.village-quest.compacts.council_title");
+            cards.add(new JournalCard("council_overview_" + realm.id(), realm.name(), heading, overview, GOLD, -1));
+        }
+        if (data.distinction != de.quest.network.Payloads.JournalDistinction.LOCKED) {
+            boolean visible = data.distinction == de.quest.network.Payloads.JournalDistinction.VISIBLE;
+            cards.add(new JournalCard("council_distinction",
+                    Component.translatable("screen.village-quest.compacts.reward.title"),
+                    Component.translatable(visible ? "screen.village-quest.compacts.reward.hide_title"
+                            : "screen.village-quest.compacts.reward.show_title"), List.of(), GOLD,
+                    visible ? JournalActionPayload.ACTION_HIDE_COMPACT_TITLE : JournalActionPayload.ACTION_SHOW_COMPACT_TITLE));
+        }
+        return List.copyOf(cards);
+    }
+
+    List<JournalCard> realmChronicle() {
+        return data.realms.stream().map(realm -> new JournalCard("council_chronicle_" + realm.id(),
+                Component.translatable("screen.village-quest.compacts.tab_chronicle"), realm.name(),
+                realm.chronicle(), GOLD, -1)).toList();
     }
 
     private static int conditionAccent(String conditionKey) {
@@ -173,6 +191,11 @@ final class JournalContentBuilder {
                 "screen.village-quest.journal.active.daily_hint", BLUE);
         if (data.pilgrimActive) return nextAction(data.pilgrimTitle, data.pilgrimProgress,
                 "screen.village-quest.journal.v2.active.pilgrim_hint", 0xFF9B6B34);
+        if (!data.realms.isEmpty()) {
+            var realm = data.realms.getFirst();
+            return new JournalCard("overview_next", Component.translatable("screen.village-quest.journal.v2.overview.next"),
+                    realm.name(), realm.overview().stream().skip(2).toList(), GOLD, -1);
+        }
         if (!data.networkNextAction.getString().isBlank()) {
             return new JournalCard("overview_next",
                     Component.translatable("screen.village-quest.journal.v2.overview.next"),

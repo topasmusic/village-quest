@@ -3,8 +3,6 @@ package de.quest.content.item;
 import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import de.quest.caravan.TradeRouteService;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -17,10 +15,6 @@ import net.minecraft.world.level.Level;
 public final class RoadwardenHornItem extends Item {
     public RoadwardenHornItem(Properties properties) { super(properties); }
 
-    @Override
-    public Component getName(ItemStack stack) {
-        return Component.translatable(this.getDescriptionId()).withStyle(ChatFormatting.GOLD);
-    }
 
     @Override
     public boolean isFoil(ItemStack stack) { return !GuildArchiveService.isSuperseded(stack); }

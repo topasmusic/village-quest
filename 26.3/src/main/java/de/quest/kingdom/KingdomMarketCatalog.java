@@ -51,7 +51,7 @@ public final class KingdomMarketCatalog {
 
     /** Called once for a new saved visit. Date changes variety, never a GUI/relog refresh. */
     static KingdomMarketLedger.TraderPlan regional(KingdomPersonRegistry.View person,VillageBondType type,int level,long date,List<Partner> partners) {
-        if(person==null || person.role()!=KingdomPersonRegistry.Role.MARKET_TRADER || type==null || level<0 || level>5
+        if(person==null || !person.role().marketTrader() || type==null || level<0 || level>5
                 || date<0 || partners==null || partners.size()>5 || partners.stream().anyMatch(java.util.Objects::isNull))
             throw new IllegalArgumentException("Invalid regional load");
         int tier=Math.max(1,level); long seed=person.appearanceSeed() ^ Long.rotateLeft(date,17);
@@ -86,7 +86,7 @@ public final class KingdomMarketCatalog {
                 "waxed_cut_copper_stairs","iron_bars","stone_bricks","oak_fence","barrel","bookshelf").contains(supply.item);
     }
     public static int priceFactor(KingdomPersonRegistry.View person) {
-        if(person==null || person.role()!=KingdomPersonRegistry.Role.MARKET_TRADER) throw new IllegalArgumentException("Not a market person");
+        if(person==null || !person.role().marketTrader()) throw new IllegalArgumentException("Not a market person");
         return Math.floorMod(person.appearanceSeed()>>>5,31)-15;
     }
     private static KingdomMarketLedger.Goods core(String item,int lot,int stock,long sale,long buy) {
@@ -121,7 +121,7 @@ public final class KingdomMarketCatalog {
     }
     /** All imported specialties already belong to the complete acquisition catalog below. */
     static KingdomMarketLedger.TraderPlan plan(KingdomPersonRegistry.View person,VillageBondType type,List<VillageBondType> partners) {
-        if(person==null || person.role()!=KingdomPersonRegistry.Role.MARKET_TRADER) throw new IllegalArgumentException("Not a market person");
+        if(person==null || !person.role().marketTrader()) throw new IllegalArgumentException("Not a market person");
         if(partners==null || partners.size()>5 || partners.stream().anyMatch(java.util.Objects::isNull)) throw new IllegalArgumentException("Invalid partner profiles");
         var goods=new java.util.ArrayList<>(offers(type,person.personality()));
         for(var partner:partners) {

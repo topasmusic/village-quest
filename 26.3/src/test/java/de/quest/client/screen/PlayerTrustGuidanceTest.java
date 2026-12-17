@@ -18,13 +18,13 @@ final class PlayerTrustGuidanceTest {
         assertEquals(20,ReputationPanel.progressTarget(-19));
         assertEquals(100,ReputationPanel.progressTarget(60));
     }
-    @Test void guildCardExplainsQuestSourcesAndTheSeparateVillageMandateBond() {
+    @Test void trustSummaryKeepsGuildEarningAndVillageMandateRequirementsDistinct() {
+        assertEquals(List.of("trust_work","trust_requests","trust_road","trust_settlements"),
+                ReputationPanel.trustSources().stream().map(c->((TranslatableContents)c.text().getContents())
+                        .getKey().replace("screen.village-quest.reputation.","")).toList());
         var view=ReputationViewService.build(new SocialReputationData(),List.of(),0,true);
-        var card=ReputationPanel.trustCards(view).stream().filter(c -> c.id().equals("social_guild")).findFirst().orElseThrow();
-        var keys=card.details().stream().filter(c -> c.getContents() instanceof TranslatableContents)
-                .map(c -> ((TranslatableContents)c.getContents()).getKey()).toList();
-        assertTrue(keys.contains("screen.village-quest.reputation.quest_sources"));
-        assertTrue(keys.contains("screen.village-quest.reputation.mandate_bond"));
+        var purchase=(TranslatableContents)ReputationPanel.trustBenefits(view).getFirst().text().getContents();
+        assertEquals(view.buyLimit(),purchase.getArgs()[0]);
         assertEquals(20,ReputationPanel.progressTarget(11));
     }
 }

@@ -90,6 +90,22 @@ final class RepeatableQuestPersistenceTest {
         assertFalse(DailyQuestService.canShowDailyOffer(world, id));
     }
 
+    @Test void completionHistoryPreservesIdentitiesOnSaveAndPersonalRestart() {
+        var data=state.getPlayerData(id);
+        String normal="daily:wheat_harvest", bonus="daily:bonus:wheat_harvest";
+        de.quest.quest.QuestCompletionHistory.record(data,normal);
+        de.quest.quest.QuestCompletionHistory.record(data,normal);
+        de.quest.quest.QuestCompletionHistory.record(data,bonus);
+        state=QuestState.fromNbt(QuestState.toNbt(state));
+        var reloaded=state.getPlayerData(id);
+        assertEquals(2,de.quest.quest.QuestCompletionHistory.count(reloaded,normal));
+        assertEquals(1,de.quest.quest.QuestCompletionHistory.count(reloaded,bonus));
+        assertEquals(0,de.quest.quest.QuestCompletionHistory.count(reloaded,"daily:woodcutting"));
+        var restarted=reloaded.personalRestart();
+        assertEquals(2,de.quest.quest.QuestCompletionHistory.count(restarted,normal));
+        assertEquals(1,de.quest.quest.QuestCompletionHistory.count(restarted,bonus));
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {0, 3})
     void resetIntroWaitsForFreeCycleAndSurvivesCancellationAndReload(int elapsedDays) throws Exception {

@@ -62,6 +62,10 @@ public final class ShadowsOnTheTradeRoadStoryArc implements StoryArcDefinition {
         return ShadowsTradeRoadEncounterService.hasUnlockPrerequisites(world, playerId);
     }
 
+    @Override public List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        return ShadowsTradeRoadEncounterService.unlockRequirements(world, playerId);
+    }
+
     @Override
     public boolean shouldShowLockedEntry(ServerLevel world, UUID playerId) {
         return world != null

@@ -206,7 +206,8 @@ public class PilgrimEntity extends PathfinderMob {
         }
 
         this.getLookControl().setLookAt(serverPlayer.getX(), serverPlayer.getEyeY(), serverPlayer.getZ());
-        PilgrimService.openTrade((ServerLevel) serverPlayer.level(), serverPlayer, this);
+        de.quest.kingdom.QuestActionDialogs.withSpeaker(serverPlayer,this,
+                ()->PilgrimService.openTrade(serverPlayer.level(),serverPlayer,this));
         return InteractionResult.SUCCESS;
     }
 

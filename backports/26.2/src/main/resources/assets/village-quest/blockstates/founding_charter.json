@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "village-quest:block/founding_charter",
+      "y": 180
+    },
+    "facing=south": {
+      "model": "village-quest:block/founding_charter"
+    },
+    "facing=west": {
+      "model": "village-quest:block/founding_charter",
+      "y": 90
+    },
+    "facing=east": {
+      "model": "village-quest:block/founding_charter",
+      "y": 270
+    }
+  }
+}

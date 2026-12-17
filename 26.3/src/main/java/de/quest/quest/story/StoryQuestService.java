@@ -19,12 +19,15 @@ import de.quest.economy.CurrencyService;
 import de.quest.economy.QuestExperienceService;
 import de.quest.party.QuestPartyService;
 import de.quest.party.QuestShareProfiles;
+import de.quest.quest.JourneyView;
+import de.quest.quest.ProgressionRequirement;
 import de.quest.quest.QuestBookHelper;
 import de.quest.quest.QuestSoundFeedback;
 import de.quest.quest.QuestTrackerService;
 import de.quest.quest.daily.DailyQuestService;
 import de.quest.quest.special.SurveyorCompassQuestService;
 import de.quest.questmaster.QuestMasterUiService;
+import de.quest.questmaster.QuestMasterProgressionService;
 import de.quest.reputation.ReputationService;
 import de.quest.util.Texts;
 import net.minecraft.world.level.block.state.BlockState;
@@ -63,6 +66,8 @@ public final class StoryQuestService {
             Map.entry(StoryArcType.SHRINES_BETWEEN_ROADS, new ShrinesBetweenRoadsStoryArc()),
             Map.entry(StoryArcType.NIGHT_BELLS, new NightBellsStoryArc()),
             Map.entry(StoryArcType.LIVING_KINGDOMS, new de.quest.content.story.LivingKingdomsStoryArc()),
+            Map.entry(StoryArcType.CROWNS_AND_COMPACTS, new de.quest.content.story.CrownCompactsStoryArc()),
+            Map.entry(StoryArcType.FERRY_ROAD, new de.quest.ferry.FerryStory()),
             Map.entry(StoryArcType.ARTIFACT_JOURNEY,new de.quest.content.story.ArtifactJourneyStoryArc())
     );
 
@@ -117,6 +122,7 @@ public final class StoryQuestService {
             return;
         }
         StoryArcType activeArc = activeArcType(world, playerId);
+        if (isPaused(world, playerId, activeArc)) return;
         int chapterIndex = activeArc == null ? 0 : chapterIndex(world, playerId, activeArc);
         if (activeArc != null && QuestPartyService.usesSharedStoryInt(world, playerId, activeArc, chapterIndex, key)) {
             if (QuestPartyService.getSharedStoryInt(world, playerId, activeArc, chapterIndex, key) == value) {
@@ -177,6 +183,7 @@ public final class StoryQuestService {
             return;
         }
         StoryArcType activeArc = activeArcType(world, playerId);
+        if (isPaused(world, playerId, activeArc)) return;
         int chapterIndex = activeArc == null ? 0 : chapterIndex(world, playerId, activeArc);
         if (activeArc != null && QuestPartyService.usesSharedStoryFlag(world, playerId, activeArc, chapterIndex, key)) {
             if (QuestPartyService.getSharedStoryFlag(world, playerId, activeArc, chapterIndex, key) == enabled) {
@@ -198,65 +205,234 @@ public final class StoryQuestService {
         notifyProgressChange(world, playerId, before);
     }
 
-    public static boolean acceptQuest(ServerLevel world, ServerPlayer player, StoryArcType arcType) {
-        if (world == null || player == null || arcType == null || !StoryArcType.isQuestmasterArc(arcType)) {
-            return false;
-        }
+    public enum AcceptanceBlock { NONE, INVALID, RECOVERY, CATEGORY, SLOT, COMPLETED, COOLDOWN, ARC, CHAPTER }
 
-        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world, player.getUUID())) return false;
-        PlayerQuestData data = data(world, player.getUUID());
-        if (!de.quest.questmaster.QuestMasterProgressionService.isStoryCategoryUnlocked(world, player.getUUID())) {
-            de.quest.network.GameplayStatsEvent.send(player,"reject","acceptance","prerequisite");return false;
+    /** Read-only acceptance rules shared by the questmaster, journal and actual acceptance. */
+    public static AcceptanceBlock acceptanceBlock(ServerLevel world, ServerPlayer player, StoryArcType arcType) {
+        if (world == null || player == null || arcType == null || !StoryArcType.isQuestmasterArc(arcType)) {
+            return AcceptanceBlock.INVALID;
+        }
+        UUID playerId = player.getUUID();
+        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world, playerId)) return AcceptanceBlock.RECOVERY;
+        PlayerQuestData data = data(world, playerId);
+        if (arcType != StoryArcType.CROWNS_AND_COMPACTS && arcType != StoryArcType.FERRY_ROAD
+                && !de.quest.questmaster.QuestMasterProgressionService.isStoryCategoryUnlocked(world, playerId)) {
+            return AcceptanceBlock.CATEGORY;
         }
         StoryLane lane = laneFor(arcType);
-        if (!data.storyLanesWritable() || data.getActiveStoryArc(lane) != null
-                || isCompleted(world, player.getUUID(), arcType)
-                || lane == StoryLane.CORE && isStoryCooldownActive(world, player.getUUID())) {
-            de.quest.network.GameplayStatsEvent.send(player,"reject","acceptance",
-                    lane == StoryLane.CORE && isStoryCooldownActive(world,player.getUUID()) ? "cooldown" : "unavailable");
-            return false;
-        }
-
+        if (!data.storyLanesWritable()) return AcceptanceBlock.RECOVERY;
+        if (data.getActiveStoryArc(lane) != null) return AcceptanceBlock.SLOT;
+        if (isCompleted(world, playerId, arcType)) return AcceptanceBlock.COMPLETED;
+        if (lane == StoryLane.CORE && isStoryCooldownActive(world, playerId)) return AcceptanceBlock.COOLDOWN;
         StoryArcDefinition arc = definition(arcType);
-        if (arc == null || !arc.isUnlocked(world, player.getUUID())) {
-            de.quest.network.GameplayStatsEvent.send(player,"reject","acceptance","prerequisite");
-            return false;
+        if (arc == null || !arc.isUnlocked(world, playerId)) return AcceptanceBlock.ARC;
+        StoryChapterDefinition chapter = arc.chapter(chapterIndex(world, playerId, arcType));
+        if (chapter == null) return AcceptanceBlock.INVALID;
+        return chapter.canAccept(world, player) ? AcceptanceBlock.NONE : AcceptanceBlock.CHAPTER;
+    }
+
+    public record AcceptanceRequirements(AcceptanceBlock block, List<ProgressionRequirement> unlocks,
+                                         List<Component> blockers, Component next) {
+        public AcceptanceRequirements {
+            unlocks = List.copyOf(unlocks);
+            blockers = List.copyOf(blockers);
         }
 
-        int chapterIndex = chapterIndex(world, player.getUUID(), arcType);
-        StoryChapterDefinition chapter = arc.chapter(chapterIndex);
-        if (chapter == null) {
-            return false;
+        public List<Component> details() {
+            var lines = new ArrayList<Component>();
+            for (var requirement : unlocks) lines.add(requirement.line());
+            lines.addAll(blockers);
+            return List.copyOf(lines);
         }
-        if (!chapter.canAccept(world, player)) {
-            de.quest.network.GameplayStatsEvent.send(player,"reject","acceptance","prerequisite");
-            Component blocked = chapter.acceptBlockedMessage(world, player);
-            if (blocked != null) {
-                player.sendSystemMessage(blocked, false);
+    }
+
+    public static ProgressionRequirement storyCompletionRequirement(ServerLevel world, UUID player, StoryArcType required) {
+        var title = definition(required).title();
+        return new ProgressionRequirement(isCompleted(world, player, required), JourneyView.text("require.story", title),
+                JourneyView.text("complete_story", title));
+    }
+
+    public static AcceptanceRequirements acceptanceRequirements(ServerLevel world, ServerPlayer player, StoryArcType arc) {
+        var block = acceptanceBlock(world, player, arc);
+        if (block == AcceptanceBlock.INVALID || world == null || player == null || arc == null)
+            return new AcceptanceRequirements(block, List.of(), List.of(),
+                    Component.translatable("screen.village-quest.questmaster.story.unavailable"));
+        UUID owner = player.getUUID();
+        var saved = data(world, owner);
+        var definition = definition(arc);
+        var lane = laneFor(arc);
+        var unlocks = new ArrayList<>(definition.unlockRequirements(world, owner));
+        var blockers = new ArrayList<Component>();
+        boolean recovery = de.quest.shrine.VillageIntroRequestService.blocksActions(world, owner);
+        if (recovery) blockers.add(acceptanceHint(world, player, arc, AcceptanceBlock.RECOVERY));
+        if (!saved.storyLanesWritable()) blockers.add(JourneyView.text("require.save_read_only"));
+        boolean categoryRequired = arc != StoryArcType.CROWNS_AND_COMPACTS && arc != StoryArcType.FERRY_ROAD;
+        boolean category = !categoryRequired || QuestMasterProgressionService.isStoryCategoryUnlocked(world, owner);
+        if (categoryRequired) {
+            var daily = de.quest.quest.QuestGuidanceService.firstStory().action();
+            unlocks.addFirst(new ProgressionRequirement(category, JourneyView.text("require.story_access"), daily));
+        }
+        var occupant = saved.getActiveStoryArc(lane);
+        if (occupant != null && occupant != arc)
+            blockers.add(JourneyView.text(isPaused(world, owner, occupant) ? "require.slot_paused" : "require.slot",
+                    JourneyView.text("lane." + lane.name().toLowerCase(java.util.Locale.ROOT)), definition(occupant).title()));
+        long remaining = lane == StoryLane.CORE ? getStoryCooldownRemainingMillis(world, owner) : 0;
+        if (remaining > 0) blockers.add(JourneyView.text("require.cooldown", (remaining + 59_999L) / 60_000L));
+
+        var chapter = definition.chapter(chapterIndex(world, owner, arc));
+        boolean chapterRelevant = chapter != null && (arc == StoryArcType.ARTIFACT_JOURNEY
+                || definition.isUnlocked(world, owner) && (occupant == null || occupant != arc));
+        if (chapterRelevant) {
+            // The artifact chapter repeats the arc gate. Show only its independent village condition.
+            boolean chapterReady = arc == StoryArcType.ARTIFACT_JOURNEY
+                    ? de.quest.kingdom.ArtifactJourneyService.target(world, saved).isPresent()
+                    : chapter.canAccept(world, player);
+            if (!chapterReady) {
+                var reason = chapter.acceptBlockedMessage(world, player);
+                if (reason != null) blockers.add(reason);
+            }
+        }
+        Component next = block == AcceptanceBlock.NONE ? acceptanceHint(world, player, arc, block)
+                : unlocks.stream().filter(requirement -> !requirement.satisfied() && !requirement.next().equals(Component.empty()))
+                        .map(ProgressionRequirement::next).findFirst().orElseGet(() -> blockers.isEmpty()
+                                ? acceptanceHint(world, player, arc, block) : blockers.getFirst());
+        return new AcceptanceRequirements(block, unlocks, blockers, next);
+    }
+
+    public static boolean canAbandon(ServerLevel world, ServerPlayer player, String id) {
+        int category = id.lastIndexOf(':');
+        if (!id.startsWith("story:") || category < "story:".length()) return false;
+        var arc = StoryArcType.fromId(id.substring(category + 1));
+        if (arc == null || !id.equals("story:" + laneFor(arc).name().toLowerCase(java.util.Locale.ROOT) + ":" + arc.id())
+                || !isActive(world, player.getUUID(), arc)) return false;
+        int chapter = chapterIndex(world, player.getUUID(), arc);
+        if (QuestPartyService.isSharedStoryMember(world, player.getUUID(), arc, chapter)
+                || data(world, player.getUUID()).hasStoryFlag(StoryQuestKeys.sharedTurnInConsumed(arc, chapter))) return false;
+        return switch (arc) {
+            case SHRINES_BETWEEN_ROADS -> chapter != 1
+                    || !hasStoryFlag(world, player.getUUID(), StoryQuestKeys.SHRINES_CORE_RECOVERED);
+            case FERRY_ROAD -> de.quest.ferry.FerryStory.decision(data(world, player.getUUID())).isEmpty();
+            case ARTIFACT_JOURNEY -> de.quest.kingdom.ArtifactJourneyProgress.active(data(world, player.getUUID()));
+            default -> true;
+        };
+    }
+
+    public static boolean abandon(ServerLevel world, ServerPlayer player, String id) {
+        if (!canAbandon(world, player, id)) return false;
+        var arc = StoryArcType.fromId(id.substring(id.lastIndexOf(':') + 1));
+        var data = data(world, player.getUUID());
+        int chapter = chapterIndex(world, player.getUUID(), arc);
+        var lane = laneFor(arc);
+        switch (arc) {
+            case CROWNS_AND_COMPACTS -> de.quest.kingdom.CrownCompactsProgress.abandonCurrentChapter(data, chapter);
+            case LIVING_KINGDOMS -> de.quest.kingdom.KingdomStoryProgress.abandonCurrentChapter(data, chapter);
+            case FERRY_ROAD -> de.quest.ferry.FerryDiscovery.abandonLead(data);
+            case ARTIFACT_JOURNEY -> de.quest.kingdom.ArtifactJourneyService.abandonCurrentChapter(player, data);
+            case SHRINES_BETWEEN_ROADS -> ShrinesBetweenRoadsStoryArc.abandonCurrentChapter(world, player, data, chapter);
+            case THE_EMPTY_CARAVAN -> {
+                if (chapter == 4) de.quest.content.story.EmptyCaravanStoryService.cleanupPlayer(world, player.getUUID());
+            }
+            case SHADOWS_ON_THE_TRADE_ROAD -> de.quest.content.story.ShadowsTradeRoadEncounterService.abandonChapter(world, player, chapter);
+            default -> { }
+        }
+        clearChapterAttempt(data, arc, chapter);
+        data.setActiveStoryArc(lane, null);
+        QuestState.get(world.getServer()).setDirty();
+        refreshQuestUi(world, player.getUUID());
+        return true;
+    }
+
+    /** Clears the retryable objectives and session flags belonging to this chapter. */
+    public static void clearChapterAttempt(PlayerQuestData data, StoryArcType arc, int chapter) {
+        StoryChapterEvidence.clearAttempt(data, arc, chapter);
+        clearReady(data, arc, chapter);
+        data.clearStoryPause(laneFor(arc));
+    }
+
+    private static void clearReady(PlayerQuestData data, StoryArcType arc, int chapter) {
+        String ready = readyFlagKey(arc, chapter);
+        if (laneFor(arc) == StoryLane.CORE) data.setStoryFlag(ready, false);
+        else data.setTradeRouteFlag(ready, false);
+    }
+
+    public static boolean acceptQuest(ServerLevel world, ServerPlayer player, StoryArcType arcType) {
+        AcceptanceBlock block = acceptanceBlock(world, player, arcType);
+        if (block != AcceptanceBlock.NONE) {
+            if (block == AcceptanceBlock.INVALID || block == AcceptanceBlock.RECOVERY) return false;
+            String reason = switch (block) {
+                case COOLDOWN -> "cooldown";
+                case CATEGORY, ARC, CHAPTER -> "prerequisite";
+                default -> "unavailable";
+            };
+            de.quest.network.GameplayStatsEvent.send(player, "reject", "acceptance", reason);
+            if (block == AcceptanceBlock.CHAPTER) {
+                Component message = chapter(world, player.getUUID(), arcType).acceptBlockedMessage(world, player);
+                if (message != null) player.sendSystemMessage(message, false);
             }
             return false;
         }
+        PlayerQuestData data = data(world, player.getUUID());
+        StoryLane lane = laneFor(arcType);
+        int chapterIndex = chapterIndex(world, player.getUUID(), arcType);
+        StoryChapterDefinition chapter = definition(arcType).chapter(chapterIndex);
 
-        if (chapterIndex == arcType.chapterCount() - 1 && !PersonalResetReceipts.storyPaid(data, arcType, chapterIndex) && !de.quest.reward.VanillaRewardService.prepare(world, player, rewardSlot(arcType),
+        if (arcType != StoryArcType.CROWNS_AND_COMPACTS && arcType != StoryArcType.FERRY_ROAD
+                && chapterIndex == arcType.chapterCount() - 1 && !PersonalResetReceipts.storyPaid(data, arcType, chapterIndex) && !de.quest.reward.VanillaRewardService.prepare(world, player, rewardSlot(arcType),
                 QuestPartyService.rewardStoryKey(world, player.getUUID(), arcType, chapterIndex), arcType.id() + ":" + chapterIndex,
                 de.quest.quest.repeatable.RepeatableTargetProfile.NORMAL, () -> acceptQuest(world, player, arcType))) return false;
-        if (lane == StoryLane.CORE) data.clearStoryProgress();
+        clearChapterAttempt(data, arcType, chapterIndex);
         data.setActiveStoryArc(lane, arcType);
         data.setStoryDiscovered(arcType.id(), true);
         QuestState.get(world.getServer()).setDirty();
         chapter.onAccepted(world, player);
         QuestPartyService.onStoryQuestAccepted(world, player, arcType, chapterIndex, chapter);
         player.sendSystemMessage(Texts.acceptedTitle(chapter.title(), ChatFormatting.GOLD), false);
-        de.quest.network.GameplayStatsEvent.send(player, "story", "started", arcType.id() + "_" + (chapterIndex + 1));
+        if (arcType != StoryArcType.CROWNS_AND_COMPACTS)
+            de.quest.network.GameplayStatsEvent.send(player, "story", "started", arcType.id() + "_" + (chapterIndex + 1));
         QuestSoundFeedback.playAccepted(world, player);
         QuestTrackerService.enableForAcceptedQuest(world, player);
         refreshQuestUi(world, player.getUUID());
         return true;
     }
 
+    public static Component acceptanceHint(ServerLevel world, ServerPlayer player, StoryArcType arc, AcceptanceBlock block) {
+        String questmaster = "screen.village-quest.questmaster.story.";
+        return switch (block) {
+            case NONE -> Component.translatable("quest.village-quest.guidance.accept_story", definition(arc).title());
+            case RECOVERY -> Component.translatable("quest.village-quest.guidance.pending_delivery");
+            case CATEGORY -> de.quest.quest.QuestGuidanceService.firstStory().action();
+            case SLOT -> Component.translatable(questmaster + "locked_other");
+            case COOLDOWN -> Component.translatable(questmaster + "cooldown.body");
+            case ARC -> arcRequirement(world, player.getUUID(), arc);
+            case CHAPTER -> {
+                Component hint = chapter(world, player.getUUID(), arc).acceptBlockedMessage(world, player);
+                yield hint != null ? hint : Component.translatable(questmaster + "unavailable");
+            }
+            default -> Component.translatable(questmaster + "unavailable");
+        };
+    }
+
+    private static Component arcRequirement(ServerLevel world, UUID playerId, StoryArcType arc) {
+        StoryArcType predecessor = switch (arc) {
+            case SILENT_FORGE -> StoryArcType.FAILING_HARVEST;
+            case MARKET_ROAD_TROUBLES -> StoryArcType.SILENT_FORGE;
+            case RESTLESS_PENS -> StoryArcType.MARKET_ROAD_TROUBLES;
+            case NIGHT_BELLS -> StoryArcType.RESTLESS_PENS;
+            case CROWNS_AND_COMPACTS -> StoryArcType.LIVING_KINGDOMS;
+            default -> null;
+        };
+        if (predecessor != null && !isCompleted(world, playerId, predecessor)) {
+            return Component.translatable("screen.village-quest.journal.journey.complete_story", definition(predecessor).title());
+        }
+        Component hint = definition(arc).lockedEntryBody(world, playerId);
+        return !hint.getString().isBlank() ? hint
+                : Component.translatable("screen.village-quest.questmaster.story.unavailable");
+    }
+
     public static boolean claimFromQuestMaster(ServerLevel world, ServerPlayer player, StoryArcType arcType) {
         if (player != null && de.quest.shrine.VillageIntroRequestService.blocksActions(world,player.getUUID())) return false;
-        if (world == null || player == null || arcType == null || !isActive(world, player.getUUID(), arcType)) {
+        if (world == null || player == null || arcType == null || !isActive(world, player.getUUID(), arcType)
+                || isPaused(world, player.getUUID(), arcType)) {
             return false;
         }
 
@@ -270,13 +446,18 @@ public final class StoryQuestService {
         boolean requirementsConsumed = QuestPartyService.storyTurnInRequirementsConsumed(
                 world, player.getUUID(), arcType, chapterIndex);
         if (!requirementsConsumed && !chapter.isComplete(world, player)) {
-            de.quest.network.GameplayStatsEvent.send(player,"reject","turnin","materials");
             Component blocked = chapter.claimBlockedMessage(world, player);
-            if (blocked != null) {
-                player.sendSystemMessage(blocked, false);
+            de.quest.network.GameplayStatsEvent.send(player, "reject", "turnin",
+                    blocked != null && blocked.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents details
+                            && details.getKey().startsWith("text.village-quest.turnin_missing.") ? "materials" : "progress");
+            if (blocked != null) player.sendSystemMessage(blocked, false);
+            else {
+                var objectives = chapter.progressLines(world, player.getUUID());
+                if (!objectives.isEmpty()) player.sendSystemMessage(de.quest.reward.VanillaRewardService.joinLines(objectives), false);
             }
             return false;
         }
+        if (!de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, player, chapter.fixedRewardStacks(world, player.getUUID()), true)) return false;
         if (!requirementsConsumed && !chapter.consumeCompletionRequirements(world, player)) {
             de.quest.network.GameplayStatsEvent.send(player,"reject","turnin","materials");
             return false;
@@ -292,6 +473,9 @@ public final class StoryQuestService {
             for (UUID recipientId : recipients) {
                 if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipientId)) continue;
                 ServerPlayer recipient = world.getServer().getPlayerList().getPlayer(recipientId);
+                int fixedRewardStacks = chapter.fixedRewardStacks(world, recipientId);
+                if (fixedRewardStacks > 0 && (recipient == null
+                        || !de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, recipient, fixedRewardStacks, true))) continue;
                 if (recipient != null) {
                     deliverCompletion(world, recipient, arcType, chapterIndex, chapter.buildCompletion(world,recipientId));
                     chapter.onClaimed(world, recipient);
@@ -309,7 +493,8 @@ public final class StoryQuestService {
     }
 
     public static boolean isReadyForClaim(ServerLevel world, ServerPlayer player, StoryArcType arcType) {
-        if (world == null || player == null || arcType == null || !isActive(world, player.getUUID(), arcType)) {
+        if (world == null || player == null || arcType == null || !isActive(world, player.getUUID(), arcType)
+                || isPaused(world, player.getUUID(), arcType)) {
             return false;
         }
         StoryChapterDefinition chapter = currentChapter(world, player.getUUID(), arcType);
@@ -330,7 +515,7 @@ public final class StoryQuestService {
         if (world == null || player == null) {
             return false;
         }
-        if (activeArc == null || !isActive(world, player.getUUID(), activeArc)) {
+        if (activeArc == null || !isActive(world, player.getUUID(), activeArc) || isPaused(world, player.getUUID(), activeArc)) {
             return false;
         }
         StoryChapterDefinition chapter = currentChapter(world, player.getUUID(), activeArc);
@@ -418,6 +603,7 @@ public final class StoryQuestService {
 
     /** Storage bucket only; authored reward keys and durable payout identities never change. */
     private static String rewardSlot(StoryArcType arc) {
+        if (arc == StoryArcType.CROWNS_AND_COMPACTS) return "crowns_and_compacts";
         return laneFor(arc) == StoryLane.KINGDOM ? "kingdom_story" : "story";
     }
 
@@ -432,6 +618,39 @@ public final class StoryQuestService {
         if (!data(world, playerId).storyLanesWritable()) return null;
         StoryArcType active = data(world, playerId).getActiveStoryArc(lane);
         return StoryArcType.isQuestmasterArc(active) ? active : null;
+    }
+
+    public static boolean isPaused(ServerLevel world, UUID owner, StoryArcType arc) {
+        return arc != null && world != null && owner != null && data(world, owner).isStoryPaused(arc);
+    }
+
+    public static boolean supportsPause(ServerLevel world, UUID owner, StoryArcType arc) {
+        if (!isActive(world, owner, arc)) return false;
+        boolean supported = switch (arc) {
+            case FAILING_HARVEST, SILENT_FORGE, MARKET_ROAD_TROUBLES, RESTLESS_PENS, NIGHT_BELLS,
+                    LIVING_KINGDOMS -> true;
+            default -> false;
+        };
+        return supported && !QuestPartyService.isSharedStoryMember(world, owner, arc, chapterIndex(world, owner, arc));
+    }
+
+    public static Component pauseText(String key) {
+        return Component.translatable("screen.village-quest.journal.story_pause." + key);
+    }
+
+    public static void requestPause(ServerLevel world, ServerPlayer player, StoryArcType arc, int chapter, boolean pause) {
+        UUID owner = player.getUUID();
+        if (!player.isAlive() || player.isSpectator() || !QuestBookHelper.isJournalOpen(owner)
+                || de.quest.shrine.VillageIntroRequestService.blocksActions(world, owner)) return;
+        var data = data(world, owner);
+        if (!data.validProgressGeneration()) return;
+        if (!supportsPause(world, owner, arc) || !data.setStoryPaused(arc, chapter, pause)) {
+            refreshQuestUi(world, owner);
+            return;
+        }
+        QuestState.get(world.getServer()).setDirty();
+        if (!pause) completeIfEligible(world, player, arc);
+        refreshQuestUi(world, owner);
     }
 
     public static StoryArcType availableArcType(ServerLevel world, UUID playerId) {
@@ -475,7 +694,7 @@ public final class StoryQuestService {
 
     public static StoryChapterDefinition currentChapter(ServerLevel world, UUID playerId) {
         StoryArcType activeArc = activeArcType(world, playerId);
-        return activeArc == null ? null : chapter(world, playerId, activeArc);
+        return activeArc == null || isPaused(world, playerId, activeArc) ? null : chapter(world, playerId, activeArc);
     }
 
     public static StoryChapterDefinition currentChapter(ServerLevel world, UUID playerId, StoryArcType arcType) {
@@ -565,7 +784,7 @@ public final class StoryQuestService {
             return false;
         }
         PlayerQuestData data = data(world, playerId);
-        boolean hadState = data.getActiveStoryArc() != null || data.isKingdomStoryActive()
+        boolean hadState = data.getActiveStoryArc() != null || data.getActiveStoryArc(StoryLane.KINGDOM) != null
                 || !data.getStoryIntState().isEmpty()
                 || !data.getStoryFlags().isEmpty()
                 || !data.getStoryDiscovered().isEmpty()
@@ -591,6 +810,7 @@ public final class StoryQuestService {
         if (chapter == null || arcType == null) {
             return false;
         }
+        if (!de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, player, chapter.fixedRewardStacks(world, player.getUUID()), true)) return false;
         StoryChapterCompletion completion = chapter.buildCompletion(world, player.getUUID());
         int chapterIndex = chapterIndex(world, player.getUUID(), arcType);
         if (QuestPartyService.isSharedStoryMember(world, player.getUUID(), arcType, chapterIndex)) {
@@ -598,6 +818,9 @@ public final class StoryQuestService {
             for (UUID recipientId : recipients) {
                 if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipientId)) continue;
                 ServerPlayer recipient = world.getServer().getPlayerList().getPlayer(recipientId);
+                int fixedRewardStacks = chapter.fixedRewardStacks(world, recipientId);
+                if (fixedRewardStacks > 0 && (recipient == null
+                        || !de.quest.reward.VanillaRewardService.canQueueQuestGoods(world, recipient, fixedRewardStacks, true))) continue;
                 if (recipient != null) {
                     deliverCompletion(world, recipient, arcType, chapterIndex, chapter.buildCompletion(world,recipientId));
                     chapter.onClaimed(world, recipient);
@@ -667,6 +890,13 @@ public final class StoryQuestService {
         EmptyCaravanStoryService.onServerTick(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             syncDerivedProgression(world, player);
+            if (world.getGameTime() % 20 == 0) {
+                var playerData = data(world, player.getUUID());
+                if (playerData.getActiveStoryArc(StoryLane.KINGDOM) == StoryArcType.LIVING_KINGDOMS
+                        && !playerData.isStoryPaused(StoryArcType.LIVING_KINGDOMS)
+                        && playerData.getStoryChapterProgress(StoryArcType.LIVING_KINGDOMS.id()) == 0)
+                    de.quest.content.story.LivingKingdomsStoryArc.recordCouncilProgress(world, player, playerData);
+            }
             StoryChapterDefinition chapter = currentChapter(world, player.getUUID());
             if (chapter != null) {
                 chapter.onServerTick(world, player);
@@ -763,9 +993,20 @@ public final class StoryQuestService {
     }
 
     private static void deliverCompletion(ServerLevel world, ServerPlayer player, StoryArcType arc, int chapter, StoryChapterCompletion completion) {
+        if (arc == StoryArcType.CROWNS_AND_COMPACTS) {
+            var notice=Texts.completedTitle(completion.title(), ChatFormatting.GOLD).copy()
+                    .append(Component.literal("\n")).append(completion.completionLine1());
+            if (de.quest.kingdom.QuestActionDialogs.speaker(player)!=null) player.sendSystemMessage(notice,false);
+            else de.quest.kingdom.QuestMessageStyle.notify(player,de.quest.config.ChatNotice.QUEST,notice);
+            return;
+        }
         boolean payout = !PersonalResetReceipts.storyPaid(data(world, player.getUUID()), arc, chapter);
-        if (payout && arc != null && chapter == arc.chapterCount() - 1)
+        boolean opensChoice=false;
+        if (payout && arc != null && arc != StoryArcType.FERRY_ROAD && chapter == arc.chapterCount() - 1) {
+            var frozen=de.quest.reward.VanillaRewardService.state(world,player.getUUID()).snapshot(rewardSlot(arc),arc.id()+":"+chapter);
+            opensChoice=frozen.contains("choices");
             de.quest.reward.VanillaRewardService.complete(world, player, rewardSlot(arc), arc.id() + ":" + chapter);
+        }
         boolean unlockedProject = completion.unlockedProject() != null
                 && VillageProjectService.unlock(world, player.getUUID(), completion.unlockedProject());
         if (unlockedProject) {
@@ -821,14 +1062,30 @@ public final class StoryQuestService {
         }
         rewardBody.append(levelLine).append(Component.literal("\n")).append(divider.copy());
 
-        player.sendSystemMessage(rewardBody, false);
-        world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.9f, 1.0f);
         QuestExperienceService.grant(
                 player,
                 payout ? completion.levels() : 0,
                 projectExperienceBonus,
                 QuestExperienceService.RewardType.STORY
         );
+        if (!opensChoice && player.connection!=null && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(
+                player,de.quest.network.StoryRewardOverviewPayload.ID)) {
+            var rows=new ArrayList<de.quest.network.StoryRewardOverviewPayload.RewardRow>();
+            if (actualCurrencyReward>0) rows.add(new de.quest.network.StoryRewardOverviewPayload.RewardRow(ItemStack.EMPTY,
+                    CurrencyService.formatBalance(actualCurrencyReward),de.quest.reward.StoryRewardService.text("money_received"),true));
+            if (actualReputation>0) rows.add(new de.quest.network.StoryRewardOverviewPayload.RewardRow(ItemStack.EMPTY,
+                    ReputationService.formatRewardLine(completion.reputationTrack(),actualReputation),Component.empty(),true));
+            if (payout && completion.levels()+projectExperienceBonus>0) rows.add(new de.quest.network.StoryRewardOverviewPayload.RewardRow(
+                    ItemStack.EMPTY,levelLine,de.quest.reward.StoryRewardService.text("experience_received"),true));
+            var lines=new ArrayList<Component>(List.of(completion.completionLine1(),completion.completionLine2(),completion.completionLine3()));
+            if (unlockedProject) lines.add(Component.translatable("message.village-quest.story.project_unlocked",
+                    Component.translatable("quest.village-quest.project."+completion.unlockedProject().id()+".title")));
+            de.quest.reward.StoryRewardService.present(player,
+                    de.quest.reward.StoryRewardService.text("quest_complete",completion.title()),lines,rows,true);
+        } else {
+            player.sendSystemMessage(rewardBody, false);
+            world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.9f, 1.0f);
+        }
     }
 
     private static void appendCurrencyRewardLine(MutableComponent body, long amount) {
@@ -853,6 +1110,7 @@ public final class StoryQuestService {
     }
 
     private static String readyFlagKey(StoryArcType arcType, int chapterIndex) {
+        if (arcType == StoryArcType.CROWNS_AND_COMPACTS) return "compacts.story.ready." + chapterIndex;
         return laneFor(arcType) == StoryLane.KINGDOM ? "kingdoms.story.ready." + chapterIndex
                 : READY_FLAG_PREFIX + arcType.id() + "_" + chapterIndex;
     }
@@ -1016,11 +1274,11 @@ public final class StoryQuestService {
         PlayerQuestData data = data(world, playerId);
         PersonalResetReceipts.storyPaidThrough(data, arcType, chapterIndex + 1);
         StoryLane lane = laneFor(arcType);
-        if (lane == StoryLane.CORE) data.clearStoryProgress();
-        else data.setTradeRouteFlag(readyFlagKey(arcType, chapterIndex), false);
+        clearChapterAttempt(data, arcType, chapterIndex);
         data.setActiveStoryArc(lane, null);
         int nextChapter = chapterIndex + 1;
         boolean advanced = data.getStoryChapterProgress(arcType.id()) < nextChapter;
+        if (advanced) de.quest.quest.QuestCompletionHistory.record(data,"story:"+arcType.id()+":"+nextChapter);
         data.setStoryChapterProgress(arcType.id(), nextChapter);
         boolean completedArc = nextChapter >= definition(arcType).chapterCount();
         if (completedArc) {
@@ -1032,7 +1290,10 @@ public final class StoryQuestService {
         QuestState.get(world.getServer()).setDirty();
         ServerPlayer player = world.getServer().getPlayerList().getPlayer(playerId);
         if (player != null) {
-            if (advanced) de.quest.network.GameplayStatsEvent.send(player, "story", "completed", arcType.id() + "_" + nextChapter);
+            if (completedArc && arcType == StoryArcType.CROWNS_AND_COMPACTS)
+                de.quest.kingdom.CrownCompactsRewards.earn(world, player);
+            if (advanced && arcType != StoryArcType.CROWNS_AND_COMPACTS)
+                de.quest.network.GameplayStatsEvent.send(player, "story", "completed", arcType.id() + "_" + nextChapter);
             syncDerivedProgression(world, player);
         } else if (completedArc && lane == StoryLane.CORE) {
             armStoryCooldownIfNeeded(world, playerId);

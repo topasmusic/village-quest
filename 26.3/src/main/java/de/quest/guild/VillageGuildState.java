@@ -27,6 +27,7 @@ public final class VillageGuildState extends SavedData {
     private final Map<UUID, MutableGuild> guilds = new HashMap<>();
     private final Map<UUID, UUID> memberGuilds = new HashMap<>();
     private final Map<UUID, Invitation> invitations = new HashMap<>();
+    private net.minecraft.nbt.Tag noticeReceipts = new CompoundTag();
     private CompoundTag unsupported;
     public boolean readOnly() { return unsupported != null; }
 
@@ -173,6 +174,27 @@ public final class VillageGuildState extends SavedData {
         return guild.snapshot();
     }
 
+    public boolean canApplyNotice(UUID actor) {
+        return !readOnly() && noticeReceipts instanceof CompoundTag receipts
+                && (!receipts.contains(actor.toString()) || parseUuid(receipts.getStringOr(actor.toString(), "")) != null);
+    }
+
+    /** Apply the guild share to the guild that held the membership at the time of delivery. */
+    public boolean applyNoticeRenown(UUID guildId, UUID actor, UUID transaction, int amount) {
+        if (!canApplyNotice(actor)) return false;
+        var receipts = (CompoundTag) noticeReceipts;
+        String key = actor.toString();
+        if (transaction.toString().equals(receipts.getStringOr(key, ""))) return true;
+        var guild = guilds.get(guildId);
+        if (guild != null) {
+            guild.renown = (int) Math.min(MAX_RENOWN, (long) guild.renown + amount);
+            guild.revision++;
+        }
+        receipts.putString(key, transaction.toString());
+        setDirty();
+        return true;
+    }
+
     /** Personal restart must not disband a guild belonging to other members. */
     public void detachForPersonalRestart(UUID playerId) {
         if (readOnly()) throw new IllegalStateException("Unknown guild state");
@@ -203,7 +225,9 @@ public final class VillageGuildState extends SavedData {
     }
 
     public void resetAllProgress() {
-        if (guilds.isEmpty() && invitations.isEmpty()) return;
+        if (guilds.isEmpty() && invitations.isEmpty()
+                && noticeReceipts instanceof CompoundTag receipts && receipts.isEmpty()) return;
+        noticeReceipts = new CompoundTag();
         guilds.clear(); memberGuilds.clear(); invitations.clear(); setDirty();
     }
 
@@ -234,6 +258,7 @@ public final class VillageGuildState extends SavedData {
         if (schema < 0 || schema > CURRENT_SCHEMA_VERSION || root.contains("schemaVersion") && !(root.get("schemaVersion") instanceof net.minecraft.nbt.IntTag)) {
             state.unsupported=root.copy();return state;
         }
+        if (root.contains("noticeReceipts")) state.noticeReceipts = root.get("noticeReceipts").copy();
         for (CompoundTag entry : compounds(root.getListOrEmpty("guilds"))) {
             UUID id = parseUuid(entry.getStringOr("id", ""));
             // First valid occurrence wins. Never populate reverse membership for an entry
@@ -275,6 +300,8 @@ public final class VillageGuildState extends SavedData {
         if (state.unsupported != null) return state.unsupported.copy();
         CompoundTag root = new CompoundTag();
         root.putInt("schemaVersion", CURRENT_SCHEMA_VERSION);
+        if (!(state.noticeReceipts instanceof CompoundTag receipts) || !receipts.isEmpty())
+            root.put("noticeReceipts", state.noticeReceipts.copy());
         ListTag guildEntries = new ListTag();
         state.guilds.values().stream().sorted((a, b) -> a.id.toString().compareTo(b.id.toString())).forEach(guild -> {
             CompoundTag entry = new CompoundTag();

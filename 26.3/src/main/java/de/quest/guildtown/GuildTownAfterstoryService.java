@@ -23,6 +23,17 @@ public final class GuildTownAfterstoryService {
 
     private GuildTownAfterstoryService() {}
 
+    public static List<de.quest.network.JournalArchivePayload.Entry> archive(PlayerQuestData data) {
+        var entries=new ArrayList<de.quest.network.JournalArchivePayload.Entry>();
+        for (int i=0;i<VillageBondService.historicalVillageCount(data);i++) {
+            if (GuildTownAfterstoryLedger.state(data,i)!=GuildTownAfterstoryLedger.State.COMPLETE) continue;
+            var request=GuildTownAfterstoryLedger.request(data,i);
+            if (request!=null) entries.add(new de.quest.network.JournalArchivePayload.Entry("story:afterstory:"+i,
+                    Component.translatable("quest.village-quest.guild_town.afterstory."+request.bondType().key()+".title")));
+        }
+        return List.copyOf(entries);
+    }
+
     public static List<de.quest.quest.JournalActiveQuest> journalEntries(PlayerQuestData data,ServerPlayer player) {
         var entries=new ArrayList<de.quest.quest.JournalActiveQuest>();
         for(int i=0;i<VillageBondService.historicalVillageCount(data);i++) {
@@ -40,6 +51,38 @@ public final class GuildTownAfterstoryService {
             entries.add(new de.quest.quest.JournalActiveQuest(new de.quest.quest.TrackerEntry("story:afterstory:"+i,"story",title,objective),details,-1));
         }
         return List.copyOf(entries);
+    }
+
+    public static List<de.quest.network.JourneyPayload.Node> journey(PlayerQuestData data,
+            java.util.Map<String, de.quest.quest.JournalActiveQuest> quests) {
+        var rows = new ArrayList<de.quest.network.JourneyPayload.Node>();
+        for (var type : de.quest.shrine.VillageBondType.values()) {
+            int complete = 0;
+            String archived = "";
+            de.quest.quest.JournalActiveQuest active = null;
+            for (int village = 0; village < VillageBondService.historicalVillageCount(data); village++) {
+                var request = GuildTownAfterstoryLedger.request(data, village);
+                if (request == null || request.bondType() != type) continue;
+                String id = "story:afterstory:" + village;
+                switch (GuildTownAfterstoryLedger.state(data, village)) {
+                    case ACTIVE -> { if (active == null) active = quests.get(id); }
+                    case COMPLETE -> { complete++; if (archived.isEmpty()) archived = id; }
+                    default -> { }
+                }
+            }
+            var status = complete > 0 ? de.quest.network.JourneyPayload.Status.COMPLETED
+                    : active != null ? de.quest.network.JourneyPayload.Status.ACTIVE : de.quest.network.JourneyPayload.Status.LOCKED;
+            var hint = de.quest.quest.JourneyView.text("town_contact", type.label());
+            if (active != null) hint = active.entry().shortObjective().copy();
+            if (complete > 0) hint.append("\n").append(de.quest.quest.JourneyView.text("local_completed", complete));
+            var row = new de.quest.network.JourneyPayload.Node(de.quest.network.JourneyPayload.Path.GUILD, status,
+                    Component.translatable("quest.village-quest.guild_town.afterstory." + type.key() + ".title"), hint)
+                    .identified("guild:afterstory:" + type.key());
+            if (!archived.isEmpty()) row = row.archived(archived);
+            else if (active != null) row = row.link(active.entry().id(), -1);
+            rows.add(row);
+        }
+        return List.copyOf(rows);
     }
 
     public record View(GuildTownAfterstoryLedger.State state, Component title, Component detail,

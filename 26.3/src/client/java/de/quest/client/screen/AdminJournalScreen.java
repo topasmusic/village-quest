@@ -20,7 +20,7 @@ public class AdminJournalScreen extends CompatScreen {
     private static final int CONTENT_Y_OFFSET = 70, CONTENT_X_OFFSET = 26;
     private static final int CONTENT_WIDTH = 364, CONTENT_HEIGHT = 164;
     private static final int ARROW_WIDTH = 48, ARROW_HEIGHT = 20;
-    private final List<String> rawLines;
+    private List<String> rawLines;
     private List<List<RenderLine>> pages = List.of();
     private int pageIndex = 0;
     private final List<LinkHit> linkHits = new ArrayList<>();
@@ -31,6 +31,8 @@ public class AdminJournalScreen extends CompatScreen {
         this.rawLines = lines == null ? List.of() : List.copyOf(lines);
     }
 
+
+    @Override public boolean isPauseScreen() { return true; }
     @Override protected void init() { buildPages(); linkHits.clear(); }
     @Override public boolean shouldCloseOnEsc() { return true; }
 

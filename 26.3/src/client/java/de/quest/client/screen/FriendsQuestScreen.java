@@ -16,6 +16,7 @@ import net.minecraft.world.item.*;
 public final class FriendsQuestScreen extends CompatScreen {
     static final int W=580,H=430,TOP=84,FOOTER=94,MARGIN=36;
     private View view;private int scroll,maxScroll,focus;private boolean pending;
+    private final net.minecraft.client.gui.screens.Screen previous;
     private final List<Control> controls=new ArrayList<>();
     private final List<ItemHit> itemHits=new ArrayList<>();
     record ItemHit(ItemStack stack,int x,int y,int width,int height) {
@@ -24,18 +25,33 @@ public final class FriendsQuestScreen extends CompatScreen {
     private record Control(int x,int y,int w,int h,boolean enabled,Runnable action) {
         boolean contains(int mx,int my){return mx>=x && mx<x+w && my>=y && my<y+h;}
     }
-    public FriendsQuestScreen(View view){super(view.name());this.view=view;}
+    public FriendsQuestScreen(View view){this(view,null);}
+    public FriendsQuestScreen(View view, net.minecraft.client.gui.screens.Screen previous){super(view.name());this.view=view;this.previous=previous;}
     public UUID session(){return view.session();}
     public void update(View next){if(next.revision()<view.revision())return;boolean chapter=next.chapter()!=view.chapter() || !next.title().equals(view.title());view=next;pending=false;if(chapter)scroll=0;}
     @Override public boolean isPauseScreen(){return false;}
     private static String ui(String key,Object... args){return Component.translatable("screen.village-quest.friends."+key,args).getString();}
     int panelHeight(){return H;}
-    static int bodyBottom(int height){return height-FOOTER;}
+    static int bodyBottom(int height){return bodyBottom(height,0);}
+    static int bodyBottom(int height, int options){return height-FOOTER-footerExtra(options);}
+    private static int footerExtra(int options) { return options > 3 ? 29 : 0; }
     record FooterBounds(int x,int y,int width,int height) {}
     static List<FooterBounds> footerBounds(int x,int y,int height,int options) {
-        int count=options+1,gap=8,available=W-132,bw=Math.min(152,(available-(count-1)*gap)/count);
-        int start=x+84+(available-count*bw-(count-1)*gap)/2;
-        var result=new ArrayList<FooterBounds>();for(int i=0;i<count;i++)result.add(new FooterBounds(start+i*(bw+gap),y+height-61,bw,24));return result;
+        int count = options + 1;
+        int gap = 8;
+        int available = W - 132;
+        int extra = footerExtra(options);
+        var result = new ArrayList<FooterBounds>(count);
+        for (int rowStart = 0; rowStart < count; rowStart += 4) {
+            int columns = Math.min(4, count - rowStart);
+            int buttonWidth = Math.min(152, (available - (columns - 1) * gap) / columns);
+            int start = x + 84 + (available - columns * buttonWidth - (columns - 1) * gap) / 2;
+            int top = y + height - 61 - (rowStart == 0 ? extra : 0);
+            for (int column = 0; column < columns; column++) {
+                result.add(new FooterBounds(start + column * (buttonWidth + gap), top, buttonWidth, 24));
+            }
+        }
+        return result;
     }
     static String actionLabel(Component label){String s=label.getString().strip();return s.startsWith("[") && s.endsWith("]")?s.substring(1,s.length()-1):s;}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float delta) {
@@ -44,14 +60,18 @@ public final class FriendsQuestScreen extends CompatScreen {
             int x=(width-W)/2,y=(height-h)/2,mx=responsiveMouseX(mouseX,W,h),my=responsiveMouseY(mouseY,W,h);
             controls.clear();itemHits.clear();
             KingdomUiAssets.panel(g,x,y,W,h);JournalV3Visuals.ornaments(g,x,y,W,h);
+            de.quest.client.ui.NpcPortraitView.draw(g,view.portrait(),x+25,y+13,26);
             int plaque=Math.clamp(font.width(view.name().getString())+55,230,340);
             JournalV3Visuals.titlePlate(g,x+(W-plaque)/2,y+4,plaque);
             JournalV3Visuals.centeredHeading(g,font,view.name().getString(),x+(W-plaque)/2+12,y+11,plaque-24,1.3f,VillageUiTheme.INK);
+            if (!view.name().equals(Component.translatable("quest.village-quest.raphael.notebook")))
+                JournalV3Visuals.centeredHeading(g,font,Component.translatable("screen.village-quest.quest_dialog.role.guest").getString(),
+                        x+30,y+29,W-60,.76f,VillageUiTheme.INK);
             JournalV3Visuals.centeredHeading(g,font,view.title().getString(),x+30,y+51,W-60,1.15f,VillageUiTheme.INK);
             if(view.chapter()>0)JournalV3Visuals.centeredHeading(g,font,ui("chapter",view.chapter(),3),x+30,y+69,W-60,.75f,0xFF806747);
             var close=KingdomUiAssets.closeBounds(x,y,W,h);KingdomUiAssets.closeButton(g,x,y,W,h,close.contains(mx,my));
             controls.add(new Control(close.x(),close.y(),close.width(),close.height(),true,this::onClose));
-            int bodyX=x+MARGIN,bodyY=y+TOP,bodyW=W-2*MARGIN,bodyH=bodyBottom(h)-TOP;
+            int bodyX=x+MARGIN,bodyY=y+TOP,bodyW=W-2*MARGIN,bodyH=bodyBottom(h,view.options().size())-TOP;
             scroll=Math.clamp(scroll,0,maxScroll);
             g.enableScissor(bodyX,bodyY,bodyX+bodyW,bodyY+bodyH);
             int end;
@@ -71,11 +91,11 @@ public final class FriendsQuestScreen extends CompatScreen {
                 button(g,b.x,b.y,b.width,b.height,actionLabel(option.label()),option.enabled() && !pending,mx,my,()->act(option.action()));
             }
             String hint=pending?ui("waiting"):maxScroll>0?ui("scroll"):"";
-            VillageUiTheme.drawStringScaled(g,font,hint,x+84,y+h-79,0xFF806747,.72f);
+            VillageUiTheme.drawStringScaled(g,font,hint,x+84,y+h-79-footerExtra(n),0xFF806747,.72f);
         } finally {endResponsivePanel(g,scale);}
         // Native tooltip after both scissor and responsive transform have ended.
         int mx=responsiveMouseX(mouseX,W,H),my=responsiveMouseY(mouseY,W,H),top=(height-H)/2;
-        var hovered=hoveredItem(itemHits,mx,my,top+TOP,top+bodyBottom(H));
+        var hovered=hoveredItem(itemHits,mx,my,top+TOP,top+bodyBottom(H,view.options().size()));
         if(!hovered.isEmpty())g.unwrap().setTooltipForNextFrame(font,hovered,mouseX,mouseY);
     }
     static ItemStack hoveredItem(List<ItemHit> hits,int mx,int my,int top,int bottom) {
@@ -84,13 +104,21 @@ public final class FriendsQuestScreen extends CompatScreen {
         return ItemStack.EMPTY;
     }
     private int content(GuiGraphics g,int x,int y,int w) {
-        int start=y;Identifier art=view.title().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t && t.getKey().equals("quest.village-quest.friends.simon.herbs.title")?artwork("simon",1):artwork(view.who(),view.chapter());
+        int start = y;
+        Identifier art = artwork(view);
         if(g!=null)JournalV3Visuals.illustration(g,art,x,y,224,84);
         int story=paragraph(g,view.dialogue(),x+238,y+2,w-238,.98f,VillageUiTheme.INK);
         y+=Math.max(91,story+9);
         if(!view.objectives().isEmpty()) {
             section(g,ui("objectives"),x,y,w);y+=21;
-            for(var line:view.objectives()){y+=paragraph(g,line,x+4,y,w-8,.92f,VillageUiTheme.INK)+4;}
+            for (var objective : view.objectives()) {
+                for (var line : QuestObjectiveRows.separate(objective)) {
+                    if (line.getString().isBlank()) continue;
+                    boolean heading=de.quest.quest.QuestRuleText.heading(line);
+                    if (g!=null && heading) JournalV3Visuals.heading(g,font,line.getString(),x+4,y,w-8,.92f,VillageUiTheme.INK);
+                    y+=paragraph(heading?null:g,line,x+4,y,w-8,.92f,VillageUiTheme.INK)+4;
+                }
+            }
             if(!view.progress().isEmpty()) {
                 int cell=(w-12)/view.progress().size();
                 int rowH=40;
@@ -129,6 +157,14 @@ public final class FriendsQuestScreen extends CompatScreen {
         }
         for(var line:view.notices()){y+=paragraph(g,line,x+4,y,w-8,.9f,0xFF586751)+5;}
         return Math.max(y,start+91);
+    }
+
+    private static Identifier artwork(View view) {
+        if (view.name().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents name
+                && name.getKey().equals("quest.village-quest.raphael.notebook")) return QuestArtwork.Motif.RAPHAEL_NOTEBOOK.largeTexture();
+        if (view.title().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents title
+                && title.getKey().equals("quest.village-quest.friends.simon.herbs.title")) return artwork("simon", 1);
+        return artwork(view.who(), view.chapter());
     }
     private void section(GuiGraphics g,String title,int x,int y,int w){if(g==null)return;JournalV3Visuals.heading(g,font,title,x+4,y+2,w,.98f,VillageUiTheme.INK);g.fill(x,y+15,x+w,y+16,0xFFBA9354);}
     private static void drawItem(GuiGraphics g,ItemStack item,int x,int y,int size){var pose=g.pose();pose.pushMatrix();pose.translate(x,y);pose.scale(size/16f,size/16f);g.renderItem(item,0,0);pose.popMatrix();}
@@ -187,7 +223,7 @@ public final class FriendsQuestScreen extends CompatScreen {
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
         int h=panelHeight(),mx=responsiveMouseX(x,W,h),my=responsiveMouseY(y,W,h),left=(width-W)/2,top=(height-h)/2;
-        if(mx>=left+MARGIN && mx<left+W-MARGIN && my>=top+TOP && my<top+bodyBottom(h)){scroll=Math.clamp(scroll-(int)(vertical*24),0,maxScroll);return true;}
+        if(mx>=left+MARGIN && mx<left+W-MARGIN && my>=top+TOP && my<top+bodyBottom(h,view.options().size())){scroll=Math.clamp(scroll-(int)(vertical*24),0,maxScroll);return true;}
         return super.mouseScrolled(x,y,horizontal,vertical);
     }
     @Override public boolean keyPressed(KeyEvent key) {
@@ -200,6 +236,7 @@ public final class FriendsQuestScreen extends CompatScreen {
     }
     @Override public void onClose(){
         if(!UiTestTour.active() && ClientPlayNetworking.canSend(Action.ID))ClientPlayNetworking.send(new Action(view.session(),view.revision(),"close"));
-        super.onClose();
+        if (previous != null && minecraft != null) minecraft.gui.setScreen(previous);
+        else super.onClose();
     }
 }

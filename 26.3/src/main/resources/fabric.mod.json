@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "village-quest",
 	"version": "${version}",
-	"name": "Village Quest",
-	"description": "Village progression through quests, stories, trade routes, visible caravans, guild contracts, village bonds, wayshrines, reputation, projects, relics, and quest parties.",
+	"name": "${display_name}",
+	"description": "Village stories, rune-guided expeditions, living settlements, caravan freight, Crown Councils, Great Hall collections, and shared adventures.",
 	"authors": [
 		"TopasMusic"
 	],

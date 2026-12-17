@@ -53,5 +53,38 @@ public final class NpcSkinCatalog {
             "ambient/wanderer_alva",
             "ambient/nightrunner_ronan",
             "ambient/nightrunner_silas",
-            "ambient/nightrunner_enna");
+            "ambient/nightrunner_enna",
+            "living_kingdoms/specialist_nela_0",
+            "living_kingdoms/specialist_nela_1",
+            "living_kingdoms/specialist_nela_2",
+            "living_kingdoms/specialist_tarin_0",
+            "living_kingdoms/specialist_tarin_1",
+            "living_kingdoms/specialist_tarin_2",
+            "living_kingdoms/specialist_bera_0",
+            "living_kingdoms/specialist_bera_1",
+            "living_kingdoms/specialist_bera_2",
+            "living_kingdoms/worker_carpenter_0",
+            "living_kingdoms/worker_carpenter_1",
+            "living_kingdoms/worker_carpenter_2",
+            "living_kingdoms/worker_mason_0",
+            "living_kingdoms/worker_mason_1",
+            "living_kingdoms/worker_mason_2");
+
+    private static final int NELA = FILES.indexOf("living_kingdoms/specialist_nela_0");
+    private static final int TARIN = FILES.indexOf("living_kingdoms/specialist_tarin_0");
+    private static final int BERA = FILES.indexOf("living_kingdoms/specialist_bera_0");
+
+    public static int worker(boolean mason, long seed) {
+        String role = mason ? "mason" : "carpenter";
+        return FILES.indexOf("living_kingdoms/worker_" + role + "_0") + Math.floorMod(seed, 3);
+    }
+
+    public static int specialist(KingdomPersonRegistry.View person) {
+        int first = switch (person.role().profile) {
+            case NELA -> NELA;
+            case TARIN -> TARIN;
+            case BERA -> BERA;
+        };
+        return first + person.variant();
+    }
 }

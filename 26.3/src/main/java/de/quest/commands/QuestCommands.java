@@ -150,6 +150,7 @@ public final class QuestCommands {
             LiteralArgumentBuilder<CommandSourceStack> questAdminCommand = literal("admin")
                     .requires(AdminCommands::canManageRespawn)
                     .then(ReputationCommands.command())
+                    .then(literal("livingworld").executes(ctx -> de.quest.kingdom.LivingWorldDiagnostics.show(ctx.getSource())))
                     .then(setQuestCommand)
                     .then(literal("resetdaily")
                             .executes(ctx -> resetDailyForPlayer(ctx.getSource(), ctx.getSource().getPlayer()))
@@ -376,6 +377,9 @@ public final class QuestCommands {
                         }
                         return 1;
                     }))
+                    .then(literal("quests").executes(ctx ->
+                            QuestBookHelper.openJournal(ctx.getSource().getServer().overworld(),
+                                    ctx.getSource().getPlayerOrException(), true) ? 1 : 0))
                     .then(literal("close").executes(ctx -> {
                         var player = ctx.getSource().getPlayer();
                         if (player instanceof ServerPlayer sp) {
@@ -458,7 +462,18 @@ public final class QuestCommands {
 
             LiteralArgumentBuilder<CommandSourceStack> routesCommand = literal("routes")
                     .executes(ctx -> openRoutes(ctx.getSource()))
+                    .then(literal("focus").then(argument("route", IntegerArgumentType.integer(1, TradeRouteService.MAX_ROUTES))
+                            .executes(ctx -> {
+                                var player = ctx.getSource().getPlayerOrException();
+                                TradeRouteService.openMap(player.level(), player, IntegerArgumentType.getInteger(ctx, "route") - 1);
+                                return 1;
+                            })))
                     .then(literal("minimap").executes(ctx -> toggleRouteMinimap(ctx.getSource())))
+                    .then(literal("ledger_contracts").executes(ctx -> {
+                        var player = ctx.getSource().getPlayerOrException();
+                        TradeRouteService.openContracts(player.level(),player);
+                        return 1;
+                    }))
                     .then(literal("guild").executes(ctx -> showTradeGuild(ctx.getSource())))
                     .then(literal("approach")
                             .then(argument("route", IntegerArgumentType.integer(1, TradeRouteService.MAX_ROUTES))
@@ -489,6 +504,14 @@ public final class QuestCommands {
                                                     .executes(ctx -> acceptTradeContract(ctx.getSource(),
                                                             IntegerArgumentType.getInteger(ctx, "offer"),
                                                             IntegerArgumentType.getInteger(ctx, "route"))))))
+                            .then(literal("concord")
+                                    .then(argument("offer", IntegerArgumentType.integer(1, 3))
+                                            .then(argument("route", IntegerArgumentType.integer(1, TradeRouteService.MAX_ROUTES))
+                                                    .then(argument("selection", StringArgumentType.word())
+                                                            .executes(ctx -> acceptConcordContract(ctx.getSource(),
+                                                                    IntegerArgumentType.getInteger(ctx, "offer"),
+                                                                    IntegerArgumentType.getInteger(ctx, "route"),
+                                                                    StringArgumentType.getString(ctx, "selection")))))))
                             .then(literal("supply").executes(ctx -> supplyTradeContract(ctx.getSource()))))
                     .then(literal("register").executes(ctx -> registerRoute(ctx.getSource())))
                     .then(literal("yard").executes(ctx -> registerYard(ctx.getSource())))
@@ -512,8 +535,45 @@ public final class QuestCommands {
                             .then(literal("cancel").executes(ctx -> cancelRouteSurvey(ctx.getSource()))));
 
             CommandNode<CommandSourceStack> villageQuestCommand = dispatcher.register(literal("villagequest")
+                    .then(literal("_dialog").then(argument("ticket",StringArgumentType.word())
+                            .then(argument("choice",IntegerArgumentType.integer(0,23)).executes(ctx ->
+                                    de.quest.kingdom.QuestActionDialogs.choose(ctx.getSource().getPlayerOrException(),
+                                            StringArgumentType.getString(ctx,"ticket"),IntegerArgumentType.getInteger(ctx,"choice"))))))
+                    .then(literal("rewards").executes(ctx -> de.quest.reward.StoryRewardService.claim(ctx.getSource().getPlayerOrException())))
+                    .then(literal("discoveries").executes(ctx -> de.quest.ferry.PhaseBAdventure.open(ctx.getSource().getPlayerOrException())))
+                    .then(de.quest.hall.HallService.command())
+                    .then(literal("royal_forge").executes(ctx -> de.quest.ferry.PhaseBAdventure.forgeShop(ctx.getSource().getPlayerOrException(), ""))
+                            .then(argument("offer", StringArgumentType.word()).executes(ctx -> de.quest.ferry.PhaseBAdventure.forgeShop(
+                                    ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx,"offer")))))
+                    .then(literal("crown").executes(ctx -> de.quest.kingdom.StoryRewardViews.openWornCrown(ctx.getSource().getPlayerOrException())))
+                    .then(literal("tradebook_map").executes(ctx -> de.quest.kingdom.StoryRewardViews.showPlanningMap(ctx.getSource().getPlayerOrException())))
                     .then(PersonalResetCommand.command())
                     .then(NpcSkinPreviewService.command())
+                    .then(literal("local_story").then(argument("speaker", StringArgumentType.word()).executes(ctx ->
+                            de.quest.kingdom.LocalStoryConversations.command(ctx.getSource().getPlayer(),
+                                    StringArgumentType.getString(ctx, "speaker")) ? 1 : 0)
+                            .then(argument("topic", StringArgumentType.word()).executes(ctx ->
+                                    de.quest.kingdom.LocalStoryConversations.command(ctx.getSource().getPlayer(),
+                                            StringArgumentType.getString(ctx, "speaker"), StringArgumentType.getString(ctx, "topic")) ? 1 : 0))))
+                    .then(literal("drawing").then(argument("person",StringArgumentType.word()).then(argument("attempt",StringArgumentType.word())
+                            .then(argument("action",StringArgumentType.word()).executes(ctx -> de.quest.kingdom.InnDrawingService.command(ctx.getSource().getPlayer(),
+                                    StringArgumentType.getString(ctx,"person"),StringArgumentType.getString(ctx,"attempt"),StringArgumentType.getString(ctx,"action")) ? 1 : 0)))))
+                    .then(literal("market_day").then(argument("person", StringArgumentType.word())
+                            .then(argument("visit", StringArgumentType.word()).executes(ctx ->
+                                    de.quest.kingdom.MarketDayEncounters.command(ctx.getSource().getPlayer(),
+                                            StringArgumentType.getString(ctx,"person"),StringArgumentType.getString(ctx,"visit")) ? 1 : 0))))
+                    .then(literal("market_story")
+                            .then(literal("ask").then(argument("speaker", StringArgumentType.word()).executes(ctx ->
+                                    de.quest.kingdom.VillageMarketStoryService.discuss(ctx.getSource().getPlayer(),
+                                            StringArgumentType.getString(ctx, "speaker"), false) ? 1 : 0)))
+                            .then(literal("follow").then(argument("speaker", StringArgumentType.word()).executes(ctx ->
+                                    de.quest.kingdom.VillageMarketStoryService.discuss(ctx.getSource().getPlayer(),
+                                            StringArgumentType.getString(ctx, "speaker"), true) ? 1 : 0))))
+                    .then(literal("compact_road").then(argument("action", StringArgumentType.word()).executes(ctx ->
+                            de.quest.kingdom.CrownCompactsRoad.command(ctx.getSource().getPlayer(), StringArgumentType.getString(ctx, "action")))))
+                    .then(literal("compact_rewards")
+                            .then(literal("claim").executes(ctx -> de.quest.kingdom.CrownCompactsRewards.command(ctx.getSource().getPlayer(), false)))
+                            .then(literal("replace").executes(ctx -> de.quest.kingdom.CrownCompactsRewards.command(ctx.getSource().getPlayer(), true))))
                     .then(literal("friends").then(argument("body",StringArgumentType.word()).then(argument("action",StringArgumentType.word()).executes(ctx -> de.quest.quest.special.FriendsQuestService.command(ctx.getSource().getPlayer(),StringArgumentType.getString(ctx,"body"),StringArgumentType.getString(ctx,"action"))))))
                     .then(literal("settings").executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayer();
@@ -1059,6 +1119,12 @@ public final class QuestCommands {
                 source.getServer().overworld(), player) ? 1 : 0;
     }
 
+    private static int acceptConcordContract(CommandSourceStack source, int offer, int routeNumber, String selection) {
+        ServerPlayer player = source.getPlayer();
+        return player != null && TradeGuildService.acceptConcordContract(
+                source.getServer().overworld(), player, offer, routeNumber - 1, selection) ? 1 : 0;
+    }
+
     private static int removeRoute(CommandSourceStack source, int routeNumber) {
         ServerPlayer player = source.getPlayer();
         return player != null && TradeRouteService.removeRoute(
@@ -1275,7 +1341,7 @@ public final class QuestCommands {
         return literal("uitest").executes(ctx -> AdminUiPreviewService.start(ctx.getSource()));
     }
 
-    private static int summonQuestMaster(CommandSourceStack source) {
+    public static int summonQuestMaster(CommandSourceStack source) {
         ServerPlayer player = source.getPlayer();
         if (player == null) {
             source.sendSuccess(() -> Component.translatable("command.village-quest.questadmin.player_required").withStyle(ChatFormatting.RED), false);

@@ -1,6 +1,8 @@
 package de.quest.network;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -13,5 +15,7 @@ final class QuestNetworkingRegistrationTest {
 
     @Test void payloadTypesExistBeforeTheirServerReceiversAreRegistered() {
         assertDoesNotThrow(QuestNetworking::register);
+        assertTrue(ServerPlayNetworking.getGlobalReceivers().contains(OdranDialogPayload.Action.ID.id()),
+                "Odran's action receiver belongs to the network setup after payload registration");
     }
 }

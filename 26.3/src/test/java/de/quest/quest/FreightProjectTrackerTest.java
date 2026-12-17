@@ -44,10 +44,12 @@ final class FreightProjectTrackerTest {
         when(inventory.getItem(0)).thenReturn(new ItemStack(Items.WHEAT,20));
         // No encounter exists in this fixture; Fabric attachment registration requires mixins.
         try(var encounters=mockStatic(de.quest.ambient.EncounterQuestService.class);
+                var kingdoms=mockStatic(de.quest.kingdom.LivingKingdomsState.class);
                 var q=mockStatic(QuestState.class,CALLS_REAL_METHODS);
                 var g=mockStatic(VillageGuildState.class,CALLS_REAL_METHODS);
                 var s=mockStatic(GuildTownSharedState.class,CALLS_REAL_METHODS)) {
             q.when(()->QuestState.get(server)).thenReturn(quests);
+            kingdoms.when(()->de.quest.kingdom.LivingKingdomsState.get(server)).thenReturn(new de.quest.kingdom.LivingKingdomsState());
             g.when(()->VillageGuildState.get(server)).thenReturn(guilds);
             s.when(()->GuildTownSharedState.get(server)).thenReturn(shared);
             var before=Map.copyOf(data.getTradeRouteIntState());

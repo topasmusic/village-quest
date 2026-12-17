@@ -56,6 +56,28 @@ public final class VillageNoticeBoardService {
         return localContext(world, player, pos, false);
     }
 
+    /** A local referral may open the regular board, whose sessions still own all delivery and payment. */
+    public static java.util.Optional<String> referral(ServerLevel world, ServerPlayer player, BlockPos pos, UUID village) {
+        if (!world.getServer().isSameThread() || !validBoard(world, player, pos) || !compatible(player))
+            return java.util.Optional.empty();
+        var target = new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        var hit = world.clip(new net.minecraft.world.level.ClipContext(player.getEyePosition(), target,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+        if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && !hit.getBlockPos().equals(pos))
+            return java.util.Optional.empty();
+        return localContext(world, player, pos).filter(context -> context.villageId().equals(village)).flatMap(context ->
+                offers(world, player.getUUID(), context).stream().findFirst().map(offer -> {
+                    var supply = context.bond().network();
+                    return pos.asLong() + "/" + context.bond().completions() + "/" + (supply == null ? 0 : supply.cyclesCompleted())
+                            + "/" + offer.id() + "/" + offer.amount() + "/" + offer.reward();
+                }));
+    }
+
+    public static boolean openReferral(ServerLevel world, ServerPlayer player, BlockPos pos, UUID village, String expected) {
+        if (referral(world, player, pos, village).filter(expected::equals).isEmpty()) return false;
+        return use(world, player, pos) == InteractionResult.CONSUME;
+    }
+
     static java.util.Optional<VillageNoticeContext> replacementContext(ServerLevel world, ServerPlayer player, BlockPos pos) {
         if (world == null || player == null) return java.util.Optional.empty();
         var data = VillageBondService.data(world, player.getUUID());
@@ -103,11 +125,12 @@ public final class VillageNoticeBoardService {
             return InteractionResult.FAIL;
         }
         if (!compatible(player) || !VillageIntroRequestService.recoverBeforeActions(player)) return InteractionResult.CONSUME;
+        de.quest.kingdom.NoticePostStory.readBoard(world, player, pos);
         var context = localContext(world, player, pos).orElse(null);
         if (context != null && context.bond().network() != null && context.connected())
             VillageAtmosphereService.showBoardState(world, pos, context.bond());
         world.playSound(null, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.65f, 1.05f);
-        sendJourney(world, player, pos);
+        sendJourney(world, player, pos, true);
         return InteractionResult.CONSUME;
     }
 
@@ -126,6 +149,10 @@ public final class VillageNoticeBoardService {
                 .append(hints.conflict()==2 ? Component.literal("\n").append(de.quest.reputation.VillageRelationship.text("conflict")) : Component.empty());
     }
     private static void sendJourney(ServerLevel world, ServerPlayer player, BlockPos pos) {
+        sendJourney(world, player, pos, false);
+    }
+
+    private static void sendJourney(ServerLevel world, ServerPlayer player, BlockPos pos, boolean opening) {
         if (!compatible(player) || !VillageIntroRequestService.recoverBeforeActions(player)) return;
         PlayerQuestData data = QuestState.get(world.getServer()).getPlayerData(player.getUUID());
         ShadowsTradeRoadEncounterService.VillageMarker marker =
@@ -153,7 +180,7 @@ public final class VillageNoticeBoardService {
                                 ? "screen.village-quest.village_life.resettlement_title"
                                 : "screen.village-quest.village_life.recovering_title"),
                         detail, Math.min(populationTarget, progress.adults()), populationTarget,
-                        Math.min(populationTarget, progress.beds()), populationTarget, false, ItemStack.EMPTY, 0, null, false));
+                        Math.min(populationTarget, progress.beds()), populationTarget, false, ItemStack.EMPTY, 0, null, false, opening));
                 return;
             }
         }
@@ -167,7 +194,7 @@ public final class VillageNoticeBoardService {
                         pos.getX(), pos.getY(), pos.getZ(), VillageNetworkPayloads.NoticeJourneyPayload.INTRO,
                         Component.translatable("screen.village-quest.notice_journey.village"),
                         Component.translatable("screen.village-quest.notice_board.title"),
-                        deniedRelationship(data,player,new VillageLifeState.VillageKey(VillageBondService.dimensionKey(world),marker.centerX(),marker.centerZ()),access.reasonKey()), 0, 0, 0, 0, false, ItemStack.EMPTY, 0, null, false));
+                        deniedRelationship(data,player,new VillageLifeState.VillageKey(VillageBondService.dimensionKey(world),marker.centerX(),marker.centerZ()),access.reasonKey()), 0, 0, 0, 0, false, ItemStack.EMPTY, 0, null, false, opening));
                 return;
             }
         }
@@ -280,7 +307,7 @@ public final class VillageNoticeBoardService {
         }
         ServerPlayNetworking.send(player, new VillageNetworkPayloads.NoticeJourneyPayload(
                 pos.getX(), pos.getY(), pos.getZ(), stage, village, title, detail,
-                first, firstTarget, second, secondTarget, sharedTable, delivery, deliveryCount, requests, false));
+                first, firstTarget, second, secondTarget, sharedTable, delivery, deliveryCount, requests, false, opening));
     }
 
     static void handleJourneyAction(ServerPlayer player, VillageNetworkPayloads.NoticeJourneyActionPayload payload) {
@@ -446,8 +473,11 @@ public final class VillageNoticeBoardService {
             nextPerk = Component.translatable("screen.village-quest.notice_board.perk.trusted",
                     VillageBondProgression.snapshot(VillageBondService.data(world,player.getUUID()),view.index()).qualifiedTrades());
             nextThreshold = TRUSTED_REQUESTS;
-            nextPerk=de.quest.quest.QuestGuidanceService.localTrust(VillageBondService.data(world,player.getUUID()),
-                    view.index(),de.quest.kingdom.LivingKingdomsState.get(world.getServer())).action();
+            var personal = VillageBondService.data(world, player.getUUID());
+            var kingdoms = de.quest.kingdom.LivingKingdomsState.get(world.getServer());
+            nextPerk = de.quest.quest.QuestGuidanceService.localTrust(personal, view.index(), kingdoms).action().copy();
+            var detail = de.quest.quest.QuestGuidanceService.localTrustRequirements(personal, view.index(), kingdoms);
+            if (!detail.equals(Component.empty())) nextPerk = nextPerk.copy().append("\n").append(detail);
         } else if (view.level() == VillageBondLevel.TRUSTED) {
             nextLevel = VillageBondLevel.ALLIED.label();
             nextPerk = Component.translatable("screen.village-quest.notice_board.perk.allied");
@@ -515,6 +545,10 @@ public final class VillageNoticeBoardService {
         if (!de.quest.reputation.ReputationAccessService.require(world, player,
                 de.quest.reputation.SocialReputationRules.ServiceKind.NOTICE_ACCEPT,
                 new VillageLifeState.VillageKey(world.dimension().identifier().toString(), view.x(), view.z()))) return false;
+        if (!OrdinaryDeliveryInventory.recover(player)) {
+            player.sendSystemMessage(Component.translatable("message.village-quest.delivery.save_pending"), false);
+            return false;
+        }
         VillageRequestOffer offer = offers(world, player.getUUID(), context).stream()
                 .filter(candidate -> candidate.id() == requestId).findFirst().orElse(null);
         if (offer == null) {
@@ -529,9 +563,21 @@ public final class VillageNoticeBoardService {
                     .withStyle(ChatFormatting.GRAY), false);
             return false;
         }
-        if (!VillageBondService.consume(player, request.item(), offer.amount())) {
+        var transaction = UUID.randomUUID();
+        var effect = context.connected() ? NoticeDeliveryRecovery.prepare(world, player, playerData, context, offer, transaction) : null;
+        if (context.connected() && effect == null) {
+            player.sendSystemMessage(Component.translatable("message.village-quest.delivery.save_pending"), false);
+            return false;
+        }
+        var intake = OrdinaryDeliveryInventory.begin(player, transaction,
+                () -> VillageBondService.consume(player, request.item(), offer.amount()));
+        if (intake == OrdinaryDeliveryInventory.Result.MISSING) {
             player.sendSystemMessage(Component.translatable("message.village-quest.village_bond.request_missing",
                     offer.amount(), new ItemStack(request.item()).getHoverName()).withStyle(ChatFormatting.RED), false);
+            return false;
+        }
+        if (intake == OrdinaryDeliveryInventory.Result.HELD) {
+            player.sendSystemMessage(Component.translatable("message.village-quest.delivery.save_pending"), false);
             return false;
         }
         int completions = playerData.getTradeRouteInt(VillageBondService.villageKey(view.index(), "completions")) + 1;
@@ -544,15 +590,23 @@ public final class VillageNoticeBoardService {
         playerData.setTradeRouteInt(VillageBondService.villageKey(view.index(), "request"),
                 VillageRequestType.nextAfter(view.type(), request).id() + 1);
         CurrencyService.addBalance(world, player.getUUID(), offer.reward());
-        LivingVillageNetworkState.SupportResult result = context.connected()
-                ? LivingVillageNetworkService.recordNoticeDelivery(world, player.getUUID(), view.index(),
-                    view.x(), view.z(), view.type(), request, offer.support()) : null;
-        if (context.connected()) VillageGuildService.recordDelivery(world, player.getUUID(), offer.primaryNeed());
-        var socialVillage = new de.quest.village.VillageLifeState.VillageKey(world.dimension().identifier().toString(), view.x(), view.z());
+        if (effect != null) NoticeDeliveryRecovery.remember(playerData, effect);
+        var socialVillage = new VillageLifeState.VillageKey(context.dimension(), view.x(), view.z());
         de.quest.reputation.SocialReputationService.recordNamedBenefit(world.getServer(), player.getUUID(),
                 de.quest.reputation.SocialReputationRules.BenefitKind.NOTICE,
                 socialVillage + ":" + completions, java.util.List.of(socialVillage));
-        QuestState.get(world.getServer()).setDirty();
+        if (!OrdinaryDeliveryInventory.commit(player, transaction)) {
+            player.sendSystemMessage(Component.translatable("message.village-quest.delivery.save_pending"), false);
+            return false;
+        }
+        var completion = effect == null ? null : NoticeDeliveryRecovery.complete(player);
+        if (effect != null && completion == null) {
+            player.sendSystemMessage(Component.translatable("message.village-quest.delivery.save_pending"), false);
+            return false;
+        }
+        var result = completion == null ? null : completion.support();
+        if (completion != null && completion.regionalReward())
+            de.quest.kingdom.RegionalSupplyStory.rewardDelivery(player);
         player.sendSystemMessage(Component.translatable("message.village-quest.village_bond.request_complete",
                 request.title(), level.label(), CurrencyService.formatDelta(offer.reward()))
                 .withStyle(ChatFormatting.GREEN), false);
@@ -565,8 +619,7 @@ public final class VillageNoticeBoardService {
                     .withStyle(ChatFormatting.AQUA), false);
             if (result.needAdvanced()) {
                 VillageAtmosphereService.celebrateRecovery(world, VillageBondService.posFor(view));
-                int charged = VillageBondService.addWayshrineChargesForVillage(
-                        world, player.getUUID(), view.index(), 1);
+                int charged = completion.charges();
                 if (charged > 0) {
                     player.sendSystemMessage(Component.translatable(
                             "message.village-quest.village_network.project_energy", charged)
@@ -576,7 +629,7 @@ public final class VillageNoticeBoardService {
         }
         world.playSound(null, VillageBondService.posFor(view), SoundEvents.VILLAGER_YES,
                 SoundSource.BLOCKS, 0.8f, 1.15f);
-        VillageBondService.updateStoryBondProgress(world, player);
+        if (effect == null) VillageBondService.updateStoryBondProgress(world, player);
         return true;
     }
 }

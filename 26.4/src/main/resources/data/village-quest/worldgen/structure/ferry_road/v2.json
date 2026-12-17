@@ -1,0 +1,8 @@
+{
+  "type": "village-quest:ferry_trial/v1",
+  "biomes": "#minecraft:is_overworld",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {},
+  "template_revision": 2
+}

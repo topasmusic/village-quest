@@ -13,7 +13,8 @@ import net.minecraft.server.level.ServerPlayer;
 public final class KingdomStoryService {
     private KingdomStoryService() {}
     public static boolean chooseTarget(ServerLevel world,ServerPlayer player,UUID village,boolean explicit) {
-        if (world==null || player==null || !LivingKingdomsState.get(world.getServer()).canManageVillage(player.getUUID(),village)) return false;
+        if (world==null || player==null || StoryQuestService.isPaused(world,player.getUUID(),StoryArcType.LIVING_KINGDOMS)
+                || !LivingKingdomsState.get(world.getServer()).canManageVillage(player.getUUID(),village)) return false;
         boolean bound=QuestPartyService.bindKingdomStoryTarget(world,player,village,explicit);
         if (bound) { QuestState.get(world.getServer()).setDirty(); refresh(world,player); }
         return bound;

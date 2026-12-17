@@ -1303,6 +1303,7 @@ public final class QuestPartyService {
         if (world == null || player == null) {
             return false;
         }
+        if (!QuestState.get(world.getServer()).storyLanesWritable()) return false;
         if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,player.getUUID())) return false;
         ensureLoaded(world.getServer());
         PartyRuntime party = partyFor(player.getUUID());
@@ -1350,6 +1351,7 @@ public final class QuestPartyService {
         if (world == null || player == null) {
             return false;
         }
+        if (!QuestState.get(world.getServer()).storyLanesWritable()) return false;
         ensureLoaded(world.getServer());
         PartyRuntime party = partyFor(player.getUUID());
         StoryLane lane = selectStoryOffer(world, player, party, selectedLane);
@@ -2120,7 +2122,7 @@ public final class QuestPartyService {
         }
 
         clearStoryOffer(party, member.getUUID(), StoryLane.forArc(arcType));
-        if (StoryLane.forArc(arcType)==StoryLane.CORE) data.clearStoryProgress();
+        StoryQuestService.clearChapterAttempt(data, arcType, chapterIndex);
         data.setActiveStoryArc(StoryLane.forArc(arcType),arcType);
         data.setStoryDiscovered(arcType.id(), true);
         data.setStoryChapterProgress(arcType.id(), chapterIndex);
@@ -2933,11 +2935,13 @@ public final class QuestPartyService {
                                              StoryArcType arcType,
                                              int chapterIndex,
                                              boolean notify) {
-        if (world == null || memberId == null || arcType == null || chapterIndex < 0) {
+        if (world == null || memberId == null || arcType == null || chapterIndex < 0
+                || !QuestShareProfiles.isStoryShareable(arcType)) {
             return false;
         }
         PlayerQuestData data = QuestState.get(world.getServer()).getPlayerData(memberId);
         ServerPlayer player = world.getServer().getPlayerList().getPlayer(memberId);
+        if (!data.storyLanesWritable() || data.isStoryPaused(arcType)) return false;
         SharedQuestRuntime session = sharedStorySessionForType(world, memberId, arcType, chapterIndex);
         if (arcType==StoryArcType.LIVING_KINGDOMS && session!=null) {
             UUID shared=kingdomVillageBinding(session), own=de.quest.kingdom.KingdomStoryProgress.target(data);

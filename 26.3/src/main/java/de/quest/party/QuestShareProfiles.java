@@ -417,6 +417,8 @@ public final class QuestShareProfiles {
 
     public static boolean isStoryShareable(StoryArcType type) {
         return type != null
+                && type != StoryArcType.CROWNS_AND_COMPACTS
+                && type != StoryArcType.FERRY_ROAD
                 && type != StoryArcType.SHADOWS_ON_THE_TRADE_ROAD
                 && type != StoryArcType.THE_EMPTY_CARAVAN
                 && type != StoryArcType.ARTIFACT_JOURNEY;

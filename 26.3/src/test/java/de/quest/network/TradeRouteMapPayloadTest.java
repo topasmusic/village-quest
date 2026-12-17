@@ -33,7 +33,9 @@ final class TradeRouteMapPayloadTest {
                 Component.literal("Careful"), Component.literal("Wheels"),
                 "Mira Bellweather", "Elric Fenner", "Torren Ashford", "Cira Wayfarer",
                 List.of(new Payloads.TradeRoutePointData(10, 20, false)),
-                300L, 400L, 900L, 23L, 3, true);
+                300L, 400L, 900L, 23L, 3, true,
+                new Payloads.TradeRouteSurveyEndpoints(new Payloads.TradeRouteEndpointData(-302, 67, -480),
+                        new Payloads.TradeRouteEndpointData(-220, null, -167), true));
         var original = new Payloads.TradeRouteMapPayload(Payloads.TradeRouteMapPayload.ACTION_OPEN,
                 Component.literal("Routes"), Component.literal("One route"),
                 List.of(new Payloads.TradeRouteNodeData(1, Component.literal("Stoneford"),
@@ -55,6 +57,7 @@ final class TradeRouteMapPayloadTest {
         assertEquals("Destination abandoned", restored.routes().getFirst().availabilityLabel().getString());
         assertEquals("Mira Bellweather", restored.routes().getFirst().masterName());
         assertEquals("Cira Wayfarer", restored.routes().getFirst().courierName());
+        assertEquals(route.surveyEndpoints(), restored.routes().getFirst().surveyEndpoints());
         assertEquals(900L, restored.routes().getFirst().estimatedBlocks());
         assertEquals(23L, restored.routes().getFirst().estimatedMinutes());
         assertEquals(3, restored.routes().getFirst().expectedLegs());

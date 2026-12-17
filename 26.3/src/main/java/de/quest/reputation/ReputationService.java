@@ -1,6 +1,5 @@
 package de.quest.reputation;
 
-import net.minecraft.util.Prediction;
 import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import de.quest.data.PlayerQuestData;
@@ -171,15 +170,9 @@ public final class ReputationService {
         if (data.hasMilestoneFlag(ROADWARDEN_HORN_CLAIMED)) {
             return false;
         }
+        if (de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player)) return false;
         boolean alreadyPresent = hasRoadwardenHorn(player);
-        if (!alreadyPresent) {
-            ItemStack horn = GuildArchiveService.issueInitial(world, player, ArchiveItem.ROADWARDEN_HORN,
-                    new ItemStack(ModItems.ROADWARDEN_HORN));
-            if (!player.getInventory().add(horn)) {
-                player.drop(horn, false, Prediction.SERVER_ONLY);
-            }
-            player.inventoryMenu.broadcastChanges();
-        }
+        if (!alreadyPresent && !GuildArchiveService.queueInitial(world, player, ArchiveItem.ROADWARDEN_HORN)) return false;
         data.setMilestoneFlag(ROADWARDEN_HORN_CLAIMED, true);
         QuestState.get(world.getServer()).setDirty();
         if (!alreadyPresent) {

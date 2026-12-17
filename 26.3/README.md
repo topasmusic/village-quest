@@ -18,7 +18,7 @@ Meet memorable characters, uncover stories, help villages grow, and shape a worl
 
 ### Your adventure begins in a village.
 
-Current stable release: `2.6.5` — Living Kingdoms for Minecraft `26.3`.
+Current stable release: `2.7.0` for Minecraft `26.3`.
 
 ## Installation
 
@@ -26,11 +26,20 @@ Minecraft **26.3**, **Fabric Loader 0.19.5+**, **Fabric API 0.161.0+26.3**, **Ja
 Install Village Quest and Fabric API on both client and server. Back up existing
 worlds before updating. Open `/vq questmaster` to begin, then use `/vq journal`.
 
+Village Quest 2.7 includes a complete French translation based on
+Zelephyr's contribution. Select **Français (France)** in Minecraft's language menu.
+
+To begin the Old Ferry Road expedition, ask a
+village innkeeper about Odran and bring one Magic Shard. Wear the Rune Circlet
+after his lesson. Ask for explorer maps and use the Expedition Journal to track
+the clues, answer questions and assemble the vault map. A party can share both
+destinations. Each member solves the puzzles and claims a share personally.
+
 ## Guides and support
 
 - [Getting started](docs/wiki/getting-started.md) · [Wiki](docs/wiki/README.md) · [FAQ](docs/wiki/faq.md)
 - [Version support](../VERSION_SUPPORT.md) · [Report an issue](https://github.com/topasmusic/village-quest/issues)
-- [Latest release](https://github.com/topasmusic/village-quest/releases/tag/v2.6.5-mc26.3)
+- [Release highlights](../docs/release-2.7.0/FEATURES.md) · [Installation and upgrades](../docs/release-2.7.0/INSTALL.md)
 
 ## Licensing
 

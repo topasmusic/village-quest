@@ -80,7 +80,9 @@ public final class MariusQuestService {
   if(!p.complete("marius"))throw new IllegalStateException("Watch quest changed in server turn-in");
   de.quest.data.PersonalResetReceipts.friendPaidThrough(data,"marius",stage+1);
   if(payout && stage<2) {CurrencyService.addBalance(world,player.getUUID(),stage==0?12:20);FriendsQuestService.experience(player,stage==0?2:3);}
-  VanillaRewardService.deliverItems(world,player);return true;
+  FriendsQuestService.presentCompletion(world,player,"marius."+(stage+1),payout || stage==2?goods:List.of(),
+          payout && stage<2?(stage==0?12:20):0,payout && stage<2?(stage==0?2:3):0);
+  return true;
  }
  public static boolean useSeal(ServerLevel world,ServerPlayer player,ItemStack stack) {
   var p=FriendsQuestService.progress(world,player.getUUID());var state=new MariusQuestProgress(p);long now=world.getServer().overworld().getGameTime();

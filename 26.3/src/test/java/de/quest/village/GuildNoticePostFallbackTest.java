@@ -60,6 +60,42 @@ final class GuildNoticePostFallbackTest {
         exercise(false, false, true, true);
     }
 
+    @Test void safeApproachRanksTheVisibleFrontTowardTheVillagePath() throws Exception {
+        var world=mock(ServerLevel.class);
+        var cache=mock(ServerChunkCache.class);
+        when(world.getChunkSource()).thenReturn(cache);
+        when(cache.getChunkNow(anyInt(),anyInt())).thenReturn(mock(LevelChunk.class));
+        var border=mock(WorldBorder.class);
+        when(world.getWorldBorder()).thenReturn(border);
+        when(border.isWithinBounds(any(BlockPos.class))).thenReturn(true);
+        when(world.getMinY()).thenReturn(-64);
+        when(world.getHeight(any(),anyInt(),anyInt())).thenReturn(64);
+        when(world.getBlockState(any())).thenAnswer(call -> {
+            BlockPos pos=call.getArgument(0);
+            if (pos.getY()==63 && pos.getX()==2) return Blocks.DIRT_PATH.defaultBlockState();
+            return pos.getY()<=63 ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+        });
+        var method=GuildCornerPlacementService.class.getDeclaredMethod("routeDistance",ServerLevel.class,
+                ShadowsTradeRoadEncounterService.VillageMarker.class,BlockPos.class,net.minecraft.core.Direction.class,int.class);
+        method.setAccessible(true);
+        assertEquals(1,method.invoke(null,world,marker(),VISITOR,net.minecraft.core.Direction.WEST,1));
+        assertEquals(Integer.MAX_VALUE,method.invoke(null,world,marker(),VISITOR,net.minecraft.core.Direction.EAST,1));
+    }
+
+    @Test void shallowSnowLeavesTheExistingVillageApproachWalkable() throws Exception {
+        var world = mock(ServerLevel.class);
+        var method = GuildCornerPlacementService.class.getDeclaredMethod("walkableApproachFeet",
+                ServerLevel.class, BlockPos.class);
+        method.setAccessible(true);
+        var layers = net.minecraft.world.level.block.SnowLayerBlock.LAYERS;
+        when(world.getBlockState(VISITOR)).thenReturn(Blocks.SNOW.defaultBlockState().setValue(layers, 3));
+        assertEquals(true, method.invoke(null, world, VISITOR));
+        when(world.getBlockState(VISITOR)).thenReturn(Blocks.SNOW.defaultBlockState().setValue(layers, 8));
+        assertEquals(false, method.invoke(null, world, VISITOR));
+        when(world.getBlockState(VISITOR)).thenReturn(Blocks.WATER.defaultBlockState());
+        assertEquals(false, method.invoke(null, world, VISITOR));
+    }
+
     @Test void replacementOrExplosionCannotTurnDroppedBoardsIntoAnAutomaticItemFarm() {
         var world = mock(ServerLevel.class); var server = mock(MinecraftServer.class);
         when(world.getServer()).thenReturn(server); when(world.dimension()).thenReturn(net.minecraft.world.level.Level.OVERWORLD);

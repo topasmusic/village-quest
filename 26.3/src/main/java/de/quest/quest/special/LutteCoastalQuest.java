@@ -107,6 +107,22 @@ public final class LutteCoastalQuest {
 
     public static BlockPos pos(FriendsQuestProgress p,String key) { return new BlockPos(p.number(key+".x"),p.number(key+".y"),p.number(key+".z")); }
     private static void pos(FriendsQuestProgress p,String key,BlockPos pos) { p.number(key+".x",pos.getX());p.number(key+".y",pos.getY());p.number(key+".z",pos.getZ()); }
+    static void resetSurvey(ServerLevel world, UUID owner, FriendsQuestProgress p) {
+        var certificates = verified(world);
+        certificates.removeIf(entry -> entry.player().equals(owner));
+        for (int i = 0; i < 3; i++) {
+            for (String key : List.of("base", "target")) {
+                pos(p, "lutte." + key + "." + i, BlockPos.ZERO);
+                p.number("lutte." + key + "." + i + ".set", 0);
+            }
+            for (int bit = 0; bit < 4; bit++) p.number(part(i,bit),0);
+            p.number("lutte.certified." + i,0);
+        }
+        pos(p,"lutte.origin",BlockPos.ZERO);
+        for (String key : List.of("materials","mapTarget","signals","targets","cursor")) p.number("lutte." + key,0);
+        p.number("lutte.generation", p.number("lutte.generation") + 1);
+    }
+
     public static boolean accept(ServerLevel world,ServerPlayer player,FriendsQuestProgress p) {
         if(world.dimension()!=Level.OVERWORLD || p.number("lutte.materials")==1) return false;
         var data=QuestState.get(world.getServer()).getPlayerData(player.getUUID());

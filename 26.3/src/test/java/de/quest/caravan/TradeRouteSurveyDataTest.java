@@ -29,19 +29,13 @@ final class TradeRouteSurveyDataTest {
     }
 
     @Test
-    void normalizedDraftDropsNearDuplicateEndpoints() {
-        PlayerQuestData data = new PlayerQuestData();
-        data.setTradeRouteInt("home_x", 0);
-        data.setTradeRouteInt("home_z", 0);
-        data.setTradeRouteInt("route_0_x", 100);
-        data.setTradeRouteInt("route_0_z", 0);
-        data.setTradeRouteInt("survey_point_count", 3);
-        TradeRouteSurveyData.setSurveyPoint(data, 0, new RoutePoint(2, 0), false);
-        TradeRouteSurveyData.setSurveyPoint(data, 1, new RoutePoint(50, 0), true);
-        TradeRouteSurveyData.setSurveyPoint(data, 2, new RoutePoint(98, 0), false);
-
-        assertEquals(List.of(new RouteSurveyPoint(new RoutePoint(50, 0), true)),
-                TradeRouteSurveyData.normalizedSurveyPoints(data, 0));
+    void normalizedDraftDropsExactImplicitEndpointsAndKeepsFerryMode() {
+        var home = new RoutePoint(0, 64, 0);
+        var destination = new RoutePoint(100, 64, 0);
+        var ferry = new RouteSurveyPoint(new RoutePoint(50, 63, 0), true);
+        assertEquals(List.of(ferry), TradeRouteSurveyData.normalizedSurveyPoints(
+                List.of(new RouteSurveyPoint(home, false), ferry, new RouteSurveyPoint(destination, false)),
+                home, destination));
     }
 
     @Test
@@ -119,19 +113,11 @@ final class TradeRouteSurveyDataTest {
 
     @Test
     void normalizationKeepsStairMarkerNearEndpointWhenItsElevationDiffers() {
-        PlayerQuestData data = new PlayerQuestData();
-        data.setTradeRouteInt("home_x", 0);
-        data.setTradeRouteInt("home_z", 0);
-        data.setTradeRouteInt("route_0_x", 20);
-        data.setTradeRouteInt("route_0_z", 0);
-        data.setTradeRouteInt("survey_point_count", 2);
-        TradeRouteSurveyData.setSurveyPoint(data, 0, new RoutePoint(2, 36, 0), false);
-        TradeRouteSurveyData.setSurveyPoint(data, 1, new RoutePoint(18, 36, 0), false);
-
-        assertEquals(List.of(
-                new RouteSurveyPoint(new RoutePoint(2, 36, 0), false),
-                new RouteSurveyPoint(new RoutePoint(18, 36, 0), false)),
-                TradeRouteSurveyData.normalizedSurveyPoints(data, 0, 30, 30));
+        var home = new RoutePoint(0, 30, 0);
+        var destination = new RoutePoint(20, 30, 0);
+        var marks = List.of(new RouteSurveyPoint(new RoutePoint(2, 36, 0), false),
+                new RouteSurveyPoint(new RoutePoint(18, 36, 0), false));
+        assertEquals(marks, TradeRouteSurveyData.normalizedSurveyPoints(marks, home, destination));
     }
 
     @Test

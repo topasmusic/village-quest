@@ -8,10 +8,13 @@ Multiplayer needs both mods on the client and server. Village Quest versions mus
 
 ## Your first session
 
+The bakery Daily lists the wheat to harvest, the bread to craft after harvesting,
+and the wheat and bread to hand in. Existing supplies count toward hand-in.
+
 1. Use `/vq questmaster` and choose one of the three short introductory Daily quests.
 2. Complete it and claim its smaller reward, including a choice of eight bread or two Silvermarks. Story quests and Village Welcome now open; new normal Daily offers wait until the next Daily cycle.
 3. Keep helping the village; your first real reputation gain opens Special quests.
-4. Open `/vq journal` for active quests, tools, discoveries, villages and trust.
+4. Open the Journal with J or `/vq journal`. Visit Quests for objectives and records, Journey for your next milestones, World for known settlements, and Chronicle for past events. The Questmaster still offers and receives quests in person.
 5. Accept **A Place at the Table** to begin [Living Kingdoms](living-kingdoms.md).
    You can prepare the Council Seat before earning Trust. For an existing village,
    earn Trusted, select that village at its Council Seat and request a mandate.
@@ -27,6 +30,13 @@ inhabited village's Notice Post. Unknown or unloaded villages are not declared l
 The Journal opens directly. Its golden cog or `/vq settings` opens optional
 [settings](configuration.md); existing preferences and progression are retained.
 World options require owner/operator permission. Personal presentation is yours.
+
+Choose **Journey** on the Journal overview to see the paths through village
+quests, expeditions, kingdoms, guild work and hall projects. Select an active
+entry to open the existing quest details. Locked entries show what you need
+next, and undiscovered expeditions give a hint. You can pause supported personal
+story chapters in the quest details. Resume there before turning in the chapter.
+The chapter keeps its story slot while it is paused.
 
 ## Completing quests
 
@@ -64,7 +74,8 @@ participating inventories. The complete bundle is checked before it is consumed.
 ## Controls and rewards
 
 - `.` toggles the quest tracker; `,` toggles the unlocked minimap.
-- The tracker enables when you accept a quest and rotates pages when needed.
+- Press `J` to open the Journal at Quests. Select a quest in the list and scroll its detail pane independently with the mouse wheel or Page Up and Page Down.
+- The tracker enables when you accept a quest and rotates pages when needed. Gold highlights the current objectives. Bars show counted progress and green ticks mark completed objectives.
 - Independent material requirements appear together, so you can gather them in any order. Completed materials stay marked until the bundle is ready. Sequential actions show the next step. Pin a quest to keep its requirements together when they fit; very small HUDs page through the full list.
 - Click a quest's red X twice to cancel; the first click only arms confirmation.
 - `/vq wallet` shows coins: **10 Silvermarks = 1 Crown**.

@@ -23,18 +23,14 @@ final class NativeKingdomMeetings {
             if(started) discard(world,former); return started;
         }
         if(choice==2) {
+            boolean ownsVisitor = host.equals(guest.get().visit()) && state.people().visitOperation(guest.get().id()).isEmpty();
             boolean cancelled=diplomacy.cancelMeeting(actor.getUUID(),deal.get().id(),revision,host);
-            if(cancelled) discard(world,former); return cancelled;
+            if(cancelled && ownsVisitor) discard(world,former); return cancelled;
         }
-        var local=state.people().ensure(host,KingdomPersonRegistry.Role.LEADER,0); var floor=state.anchors().report(anchor.get().id());
-        if(local.isEmpty() || floor.isEmpty() || local.get().body()==null || former==null
-                || !(world.getEntity(local.get().body()) instanceof KingdomNpcEntity leader)
-                || !(world.getEntity(former) instanceof KingdomNpcEntity visitor)
-                || !leader.isAlive() || !visitor.isAlive() || leader.isSleeping() || visitor.isSleeping()
-                || KingdomNpcService.available(world,leader).isEmpty() || KingdomNpcService.available(world,visitor).isEmpty()
-                || actor.distanceToSqr(leader)>64 || actor.distanceToSqr(visitor)>64 || leader.distanceToSqr(visitor)>36
-                || !actor.hasLineOfSight(leader) || !actor.hasLineOfSight(visitor)
-                || !floor.get().walkable().contains(leader.blockPosition()) || !floor.get().walkable().contains(visitor.blockPosition())) return false;
+        var bodies = bodiesAt(world, actor, state, anchor.get(), former);
+        if (bodies == null) return false;
+        var leader = bodies.leader();
+        var visitor = bodies.visitor();
         boolean repair=diplomacy.repairMeeting(deal.get());
         boolean completed=diplomacy.finishMeeting(actor.getUUID(),deal.get().id(),revision,host,leader.getUUID(),visitor.getUUID(),now);
         if(completed) {
@@ -44,7 +40,24 @@ final class NativeKingdomMeetings {
         }
         return completed;
     }
-    private static void discard(ServerLevel world,UUID body) {
+    record Participants(KingdomNpcEntity leader, KingdomNpcEntity visitor) {}
+
+    static Participants bodiesAt(ServerLevel world, ServerPlayer actor, LivingKingdomsState state,
+                                 KingdomAnchorRegistry.AnchorView anchor, UUID visitingBody) {
+        var local = state.people().staff(anchor.villageId(), KingdomPersonRegistry.Role.LEADER).orElse(null);
+        var floor = state.anchors().report(anchor.id()).orElse(null);
+        if (local == null || local.visit() != null || floor == null || local.body() == null || visitingBody == null
+                || !(world.getEntity(local.body()) instanceof KingdomNpcEntity leader)
+                || !(world.getEntity(visitingBody) instanceof KingdomNpcEntity visitor)
+                || !leader.isAlive() || !visitor.isAlive() || leader.isSleeping() || visitor.isSleeping()
+                || KingdomNpcService.available(world, leader).isEmpty() || KingdomNpcService.available(world, visitor).isEmpty()
+                || actor.distanceToSqr(leader) > 64 || actor.distanceToSqr(visitor) > 64 || leader.distanceToSqr(visitor) > 36
+                || !actor.hasLineOfSight(leader) || !actor.hasLineOfSight(visitor)
+                || !floor.walkable().contains(leader.blockPosition()) || !floor.walkable().contains(visitor.blockPosition())) return null;
+        return new Participants(leader, visitor);
+    }
+
+    static void discard(ServerLevel world,UUID body) {
         if(body!=null && world.getEntity(body) instanceof KingdomNpcEntity npc) npc.discard();
     }
 }

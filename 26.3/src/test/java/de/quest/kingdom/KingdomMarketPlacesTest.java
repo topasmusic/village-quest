@@ -82,6 +82,7 @@ final class KingdomMarketPlacesTest {
     @Test void candidateSelectionDoesNotAssignAnythingAndHasOnlyLocalDistinctResources() {
         var state=state(0); var candidates=state.marketPlaces().candidates(ANCHOR,0);
         assertFalse(candidates.isEmpty()); assertTrue(candidates.size()<=32);
+        assertEquals(5,candidates.stream().limit(5).map(KingdomMarketPlaces.Place::counter).distinct().count());
         assertTrue(state.marketPlaces().assigned(ANCHOR).isEmpty());
         var chosen=candidates.getFirst();
         assertEquals(KingdomMarketPlaces.Result.APPLIED,state.marketPlaces().assign(OWNER,TOWN,0,ANCHOR,0,0,0,

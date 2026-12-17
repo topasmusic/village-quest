@@ -68,6 +68,12 @@ final class UiReview37Test {
         }
     }
     @Test void expertiseAndMapAndFootersFitTheSafeInterior()throws Exception {
+        int contentX=constant(JournalScreen.class,"ATLAS_MAP_X");
+        int contentWidth=constant(JournalScreen.class,"ATLAS_MAP_WIDTH");
+        int listX=constant(JournalScreen.class,"TRUST_LIST_X");
+        int listWidth=constant(JournalScreen.class,"TRUST_LIST_WIDTH");
+        assertTrue(listX-contentX<=8);
+        assertEquals(listX-contentX,contentX+contentWidth-listX-listWidth);
         assertTrue(constant(JournalScreen.class,"TRUST_LIST_Y")+4*constant(JournalScreen.class,"TRUST_ROW_STEP")+
                 constant(JournalScreen.class,"TRUST_ROW_HEIGHT")<=constant(JournalScreen.class,"ATLAS_MAP_Y")+constant(JournalScreen.class,"ATLAS_MAP_HEIGHT"));
         assertTrue(constant(JournalScreen.class,"BUTTON_Y")+constant(JournalScreen.class,"BUTTON_HEIGHT")<=constant(JournalScreen.class,"WINDOW_HEIGHT")-32);

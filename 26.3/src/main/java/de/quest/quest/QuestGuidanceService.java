@@ -44,6 +44,19 @@ public final class QuestGuidanceService {
                 bond.qualifiedTrades());
     }
 
+    public static Component localTrustRequirements(PlayerQuestData data, int index, LivingKingdomsState state) {
+        var village = canonical(data, index, state);
+        if (village == null) return Component.empty();
+        var bond = VillageBondProgression.snapshot(data, index);
+        var trust = VillageBondProgression.trustRequirements(bond.actualCompletions(), bond.qualifiedTrades());
+        var requests = new ProgressionRequirement(trust.twoRequests(),
+                JourneyView.text("require.trust_requests", trust.completions(), VillageBondProgression.TRUSTED_REQUESTS));
+        var trades = new ProgressionRequirement(trust.requestAndTrades(),
+                JourneyView.text("require.trust_trade", trust.completions(), trust.trades(), VillageBondProgression.MAX_TRADES));
+        return JourneyView.text("require.trust_village", village.name()).append("\n").append(requests.line())
+                .append("\n").append(JourneyView.text("require.or")).append("\n").append(trades.line());
+    }
+
     public static QuestNextStep villageJourney(PlayerQuestData data, LivingKingdomsState state, VillageLifeState life) {
         if (FirstDailyChoiceService.canChoose(data)) return step("daily:first",Status.ACTIVE,"choose_daily",0,1,null);
         if (FirstDailyChoiceService.isActive(data)) return step("daily:first",Status.ACTIVE,"finish_daily",0,1,null);
@@ -100,7 +113,12 @@ public final class QuestGuidanceService {
             }
             return step("story:kingdom:living_kingdoms",Status.ACTIVE,"mandate",0,1,village);
         }
-        if (target==null) return step("story:kingdom:living_kingdoms",Status.ACTIVE,"council_bind",0,1,village);
+        if (target==null) {
+            boolean confirmed = state.anchors().official(village.id(), de.quest.kingdom.BuildingScanner.Role.COUNCIL)
+                    .map(de.quest.kingdom.KingdomAnchorRegistry.AnchorView::earned).orElse(false);
+            return step("story:kingdom:living_kingdoms",Status.ACTIVE,
+                    confirmed ? "council_select_target" : "council_bind",0,1,village);
+        }
         Component action=KingdomStoryGuidance.next(data,state,chapter);
         return new QuestNextStep("story:kingdom:living_kingdoms",Status.ACTIVE,action,0,1,target,
                 village.legacyKey().dimension(),village.arrival());
@@ -109,13 +127,16 @@ public final class QuestGuidanceService {
     /** One authored source feeds questmaster objectives and, in AP7, individual journal/trackers. */
     public static QuestNextStep story(ServerLevel world, ServerPlayer player, StoryArcType arc) {
         var data=QuestState.get(world.getServer()).getPlayerData(player.getUUID());
-        String id="story:"+(arc==StoryArcType.LIVING_KINGDOMS?"kingdom:":"core:")+arc.id();
+        String id="story:"+StoryQuestService.laneFor(arc).name().toLowerCase(java.util.Locale.ROOT)+":"+arc.id();
         if (VillageIntroRequestService.blocksActions(world,player.getUUID()))
             return step(id,Status.RECOVERY,"pending_delivery",0,1,null);
-        if (!de.quest.questmaster.QuestMasterProgressionService.isStoryCategoryUnlocked(world,player.getUUID())) return firstStory();
-        if (!StoryQuestService.isActive(world,player.getUUID(),arc))
-            return new QuestNextStep(id,Status.ACTIVE,Component.translatable(TEXT+"accept_story",
-                    StoryQuestService.definition(arc).title()),0,1,null,"",null);
+        if (!StoryQuestService.isActive(world,player.getUUID(),arc)) {
+            var block = StoryQuestService.acceptanceBlock(world, player, arc);
+            return new QuestNextStep(id, block == StoryQuestService.AcceptanceBlock.NONE ? Status.ACTIVE : Status.LOCKED,
+                    StoryQuestService.acceptanceHint(world, player, arc, block), 0, 1, null, "", null);
+        }
+        if (StoryQuestService.isPaused(world, player.getUUID(), arc))
+            return new QuestNextStep(id, Status.LOCKED, StoryQuestService.pauseText("hint"), 0, 1, null, "", null);
         // Consumed party turn-ins remain claimable even if the physical target was lost afterwards.
         if (StoryQuestService.isReadyForClaim(world,player,arc)) return step(id,Status.READY,"claim",1,1,null);
         if (arc==StoryArcType.LIVING_KINGDOMS)
@@ -124,7 +145,9 @@ public final class QuestGuidanceService {
         var chapter=StoryQuestService.chapter(world,player.getUUID(),arc);
         if (chapter==null) return step(id,Status.RECOVERY,"questmaster",0,1,null);
         var lines=chapter.progressLines(world,player.getUUID());
-        return new QuestNextStep(id,Status.ACTIVE,lines.isEmpty()?chapter.offerParagraph1():lines.getFirst(),0,1,null,"",null);
+        Component next = arc == StoryArcType.CROWNS_AND_COMPACTS ? chapter.shortObjective(world, player.getUUID(), lines)
+                : lines.isEmpty() ? chapter.offerParagraph1() : lines.getFirst();
+        return new QuestNextStep(id,Status.ACTIVE,next,0,1,null,"",null);
     }
 
     private static int index(PlayerQuestData data, UUID village) {

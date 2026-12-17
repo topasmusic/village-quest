@@ -3,8 +3,6 @@ package de.quest.content.item;
 import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import de.quest.shrine.VillageBondService;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
@@ -18,10 +16,6 @@ public final class WayfarersSigilItem extends Item {
         super(properties);
     }
 
-    @Override
-    public Component getName(ItemStack stack) {
-        return Component.translatable(getDescriptionId()).withStyle(ChatFormatting.GOLD);
-    }
 
     @Override
     public boolean isFoil(ItemStack stack) {

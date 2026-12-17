@@ -100,6 +100,38 @@ public final class RelicQuestProgressionService {
                 || ReputationService.get(world, playerId, path.track()) >= path.requiredReputation();
     }
 
+    public static java.util.List<de.quest.quest.ProgressionRequirement> requirements(ServerLevel world, UUID owner, SpecialQuestKind kind) {
+        var path = pathFor(kind);
+        if (path == null) return java.util.List.of();
+        var story = StoryQuestService.storyCompletionRequirement(world, owner, path.requiredStoryArc());
+        int current = ReputationService.get(world, owner, path.track());
+        return java.util.List.of(story, new de.quest.quest.ProgressionRequirement(current >= path.requiredReputation(),
+                net.minecraft.network.chat.Component.translatable("screen.village-quest.questmaster.unlock.reputation",
+                        ReputationService.displayName(path.track()), current, path.requiredReputation()),
+                de.quest.quest.JourneyView.text("next.reputation", ReputationService.displayName(path.track()))));
+    }
+
+    public static java.util.List<net.minecraft.network.chat.Component> requirementLines(ServerLevel world, UUID owner, SpecialQuestKind kind) {
+        var lines = new java.util.ArrayList<net.minecraft.network.chat.Component>();
+        requirements(world, owner, kind).forEach(requirement -> lines.add(requirement.line()));
+        lines.addAll(blockers(world, owner, kind));
+        return java.util.List.copyOf(lines);
+    }
+
+    public static java.util.List<net.minecraft.network.chat.Component> blockers(ServerLevel world, UUID owner, SpecialQuestKind kind) {
+        var data = de.quest.data.QuestState.get(world.getServer()).getPlayerData(owner);
+        var lines = new java.util.ArrayList<net.minecraft.network.chat.Component>();
+        if (!de.quest.questmaster.QuestMasterProgressionService.isSpecialCategoryUnlocked(world, owner))
+            lines.add(de.quest.quest.JourneyView.text("require.special_access"));
+        if (data.isPendingSpecialOffer() && data.getPendingSpecialOfferKind() != kind)
+            lines.add(net.minecraft.network.chat.Component.translatable("screen.village-quest.questmaster.special.locked_other"));
+        if (de.quest.quest.daily.DailyQuestService.openQuestStatus(world, owner) != null)
+            lines.add(net.minecraft.network.chat.Component.translatable("screen.village-quest.questmaster.special.locked_daily"));
+        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world, owner))
+            lines.add(net.minecraft.network.chat.Component.translatable("quest.village-quest.guidance.pending_delivery"));
+        return java.util.List.copyOf(lines);
+    }
+
     public static boolean isUnlocked(ServerLevel world, UUID playerId, SpecialQuestKind kind) {
         RelicUnlockPath path = pathFor(kind);
         return path == null || (hasStoryRequirement(world, playerId, kind) && hasReputationRequirement(world, playerId, kind));

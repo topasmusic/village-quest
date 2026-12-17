@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 import de.quest.data.*;
 import de.quest.kingdom.*;
 import de.quest.quest.story.*;
+import de.quest.shrine.OrdinaryDeliveryTestStorage;
 import de.quest.shrine.VillageBondService;
 import de.quest.village.*;
 import java.util.*;
@@ -48,6 +49,7 @@ final class ProvisionalKingdomFreightTest {
         when(world.getServer()).thenReturn(server); when(world.dimension()).thenReturn(Level.OVERWORLD);
         when(server.isSameThread()).thenReturn(true); when(server.getPlayerList()).thenReturn(players);
         when(player.getUUID()).thenReturn(owner);
+        when(player.level()).thenReturn(world);
         // Empty live player list exercises the durable offline story path after a real supplied arrival.
         var inventory = mock(Inventory.class); when(player.getInventory()).thenReturn(inventory);
         var menu = net.minecraft.world.entity.player.Player.class.getField("inventoryMenu");
@@ -57,7 +59,8 @@ final class ProvisionalKingdomFreightTest {
         when(inventory.getItem(anyInt())).thenAnswer(c -> slots[c.getArgument(0, Integer.class)]);
         try (var q = mockStatic(QuestState.class, CALLS_REAL_METHODS); var k = mockStatic(LivingKingdomsState.class);
              var l = mockStatic(VillageLifeState.class); var n = mockStatic(LivingVillageNetworkState.class);
-             var villages = mockStatic(VillageBondService.class)) {
+             var villages = mockStatic(VillageBondService.class);
+             var storage = OrdinaryDeliveryTestStorage.forPlayer(player)) {
             q.when(() -> QuestState.get(server)).thenReturn(quests);
             k.when(() -> LivingKingdomsState.get(server)).thenReturn(kingdom);
             l.when(() -> VillageLifeState.get(server)).thenReturn(life);
@@ -79,7 +82,11 @@ final class ProvisionalKingdomFreightTest {
                 if (Set.of(Items.WHEAT, Items.STONE_BRICKS, Items.COAL, Items.PAPER).contains(offers.get(i).item())) { choice = i; break; }
             assertTrue(choice >= 0, "A first freight offer must not require specialist farms");
             var contract = offers.get(choice);
-            assertTrue(TradeGuildService.acceptContract(world, player, choice + 1, 0));
+            if (charter && homeTarget && !unrelated) {
+                acceptRecommendedFreight(world, player, data, contract, choice + 1, home, destination);
+            } else {
+                assertTrue(TradeGuildService.acceptContract(world, player, choice + 1, 0));
+            }
             TradeGuildService.onRouteArrival(world, owner, 0);
             assertEquals(0, data.getTradeRouteInt("guild_contracts_completed"), "Unsupplied arrival earns nothing");
             slots[0] = new ItemStack(contract.item(), contract.amount() - 1);
@@ -101,6 +108,36 @@ final class ProvisionalKingdomFreightTest {
             assertEquals(!unrelated, KingdomStoryProgress.has(loaded, KingdomStoryProgress.Deed.STORE_DELIVERY));
         }
     }
+
+    private static void acceptRecommendedFreight(ServerLevel world, ServerPlayer player, PlayerQuestData data,
+            TradeContractType contract, int offerNumber, UUID home, UUID destination) {
+        var need = Arrays.stream(VillageNeed.values()).filter(candidate -> candidate.matches(contract.item()))
+                .findFirst().orElseThrow();
+        var route = new KingdomRouteConnections.Connection(player.getUUID(), TradeRouteData.connectionId(data, 0),
+                home, destination, "active");
+        var demand = new KingdomProjectSupply.ConcordDemand(route, Component.literal("Destination"), need,
+                UUID.randomUUID(), 0, 2);
+        long day = de.quest.util.TimeUtil.currentDay();
+        String token = TradeGuildService.concordToken(demand, contract, day, offerNumber, 1).toString();
+
+        try (var supply = mockStatic(KingdomProjectSupply.class, CALLS_REAL_METHODS)) {
+            supply.when(() -> KingdomProjectSupply.concordDemands(world, player.getUUID())).thenReturn(List.of());
+            assertFalse(TradeGuildService.acceptConcordContract(world, player, offerNumber, 0, token));
+            var changedNeed = new KingdomProjectSupply.ConcordDemand(route, demand.destination(), need, demand.needOwner(), 0, 3);
+            supply.when(() -> KingdomProjectSupply.concordDemands(world, player.getUUID())).thenReturn(List.of(changedNeed));
+            assertFalse(TradeGuildService.acceptConcordContract(world, player, offerNumber, 0, token));
+            supply.when(() -> KingdomProjectSupply.concordDemands(world, player.getUUID())).thenReturn(List.of(demand));
+            assertFalse(TradeGuildService.acceptConcordContract(world, player, offerNumber % 3 + 1, 0, token));
+            assertNull(TradeGuildService.activeContract(world, player.getUUID()));
+            assertEquals(0, data.getTradeRouteInt("economy.delivery_accepted"));
+
+            assertTrue(TradeGuildService.acceptConcordContract(world, player, offerNumber, 0, token));
+            assertFalse(TradeGuildService.acceptConcordContract(world, player, offerNumber, 0, token));
+            assertEquals(1, data.getTradeRouteInt("economy.delivery_accepted"));
+            assertEquals(contract, TradeGuildService.activeContract(world, player.getUUID()));
+        }
+    }
+
     private static UUID town(LivingKingdomsState state, UUID owner, int x) {
         UUID id = UUID.randomUUID();
         state.registerCustom(id, owner, VillageLifeState.VillageKey.overworld(x, 0), new BlockPos(x, 64, 0), "Town " + x).orElseThrow();

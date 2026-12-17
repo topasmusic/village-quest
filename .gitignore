@@ -20,6 +20,9 @@
 # fabric run data
 **/run/
 /local-test/
+/.local-maintenance/
+/stats-service/
+/docs/release-2.7.0/evidence/
 
 # platform files
 **/.DS_Store

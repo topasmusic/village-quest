@@ -24,6 +24,8 @@ public final class JournalScreenData {
     public final Payloads.NetworkSummaryData networkSummary;
     public final List<Payloads.NetworkVillageData> networkVillages;
     public final List<Component> networkGuildLines;
+    public final List<Payloads.JournalRealm> realms;
+    public final Payloads.JournalDistinction distinction;
 
     public JournalScreenData(
             int total, int discovered, int completed, int active, long currencyBalance,
@@ -44,7 +46,7 @@ public final class JournalScreenData {
             Component networkNextAction, Payloads.NetworkSummaryData networkSummary,
             List<Payloads.NetworkVillageData> networkVillages,
             List<Component> networkGuildLines) {
-        this(total, discovered, completed, active, currencyBalance, farmingReputation, craftingReputation, animalReputation, tradeReputation, monsterReputation, hasStarreachRing, hasMerchantSeal, hasShepherdFlute, hasApiaristSmoker, hasSurveyorCompass, hasCaravanLedger, dailyActive, dailyTitle, dailyProgress, weeklyActive, weeklyTitle, weeklyProgress, storyActive, storyTitle, storyProgress, pilgrimActive, pilgrimTitle, pilgrimProgress, specialActive, specialTitle, specialProgress, hasVillageLedgerProject, hasApiaryCharterProject, hasForgeCharterProject, hasMarketCharterProject, hasPastureCharterProject, hasWatchBellProject, hasCaravanYardProject, hasWayshrineNetworkProject, guildPathNodes, networkNextAction, networkSummary, networkVillages, networkGuildLines, List.of());
+        this(total, discovered, completed, active, currencyBalance, farmingReputation, craftingReputation, animalReputation, tradeReputation, monsterReputation, hasStarreachRing, hasMerchantSeal, hasShepherdFlute, hasApiaristSmoker, hasSurveyorCompass, hasCaravanLedger, dailyActive, dailyTitle, dailyProgress, weeklyActive, weeklyTitle, weeklyProgress, storyActive, storyTitle, storyProgress, pilgrimActive, pilgrimTitle, pilgrimProgress, specialActive, specialTitle, specialProgress, hasVillageLedgerProject, hasApiaryCharterProject, hasForgeCharterProject, hasMarketCharterProject, hasPastureCharterProject, hasWatchBellProject, hasCaravanYardProject, hasWayshrineNetworkProject, guildPathNodes, networkNextAction, networkSummary, networkVillages, networkGuildLines, List.of(), List.of(), Payloads.JournalDistinction.LOCKED);
     }
 
     public JournalScreenData(
@@ -65,8 +67,11 @@ public final class JournalScreenData {
             List<Payloads.GuildPathNodeData> guildPathNodes,
             Component networkNextAction, Payloads.NetworkSummaryData networkSummary,
             List<Payloads.NetworkVillageData> networkVillages,
-            List<Component> networkGuildLines, List<de.quest.quest.JournalActiveQuest> activeQuests) {
-        this.activeQuests=de.quest.quest.JournalActiveQuest.checked(activeQuests);
+            List<Component> networkGuildLines, List<de.quest.quest.JournalActiveQuest> activeQuests,
+            List<Payloads.JournalRealm> realms, Payloads.JournalDistinction distinction) {
+        this.realms = List.copyOf(realms);
+        this.distinction = distinction;
+        this.activeQuests=de.quest.quest.JournalActiveQuest.checkedSnapshot(activeQuests);
         this.total = total;
         this.discovered = discovered;
         this.completed = completed;

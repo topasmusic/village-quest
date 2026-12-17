@@ -12,7 +12,8 @@ public final class GuildCornerCandidateSearch {
     static final int DEFAULT_STEP = 4;
     static final int MAX_CANDIDATES_PER_SIDE = 7;
     static final int MAX_INTERIOR_SAMPLES_PER_AXIS = 5;
-    private static final int MAX_NEAR_STRUCTURE_CANDIDATES = 96;
+    static final int MAX_NEAR_STRUCTURE_CANDIDATES = 256;
+    private static final int MAX_REFINED_PIECES = 32;
     private static final long MAX_STRUCTURE_DISTANCE_SQR = 10L * 10L;
 
     private GuildCornerCandidateSearch() {}
@@ -49,6 +50,12 @@ public final class GuildCornerCandidateSearch {
                                                  int villageMinZ, int villageMaxZ,
                                                  int templateWidth, int templateDepth,
                                                  List<StructureFootprint> pieces) {
+        return nearStructures(villageMinX,villageMaxX,villageMinZ,villageMaxZ,templateWidth,templateDepth,pieces,pieces);
+    }
+
+    static List<Candidate> nearStructures(int villageMinX, int villageMaxX, int villageMinZ, int villageMaxZ,
+                                         int templateWidth, int templateDepth, List<StructureFootprint> pieces,
+                                         List<StructureFootprint> buildings) {
         if (!valid(villageMinX, villageMaxX, villageMinZ, villageMaxZ, templateWidth, templateDepth))
             return List.of();
         if (pieces == null || pieces.isEmpty()) return insideThenAround(villageMinX, villageMaxX,
@@ -60,22 +67,82 @@ public final class GuildCornerCandidateSearch {
         if (villagePieces.isEmpty()) return List.of();
         Set<Candidate> candidates = new LinkedHashSet<>(insideThenAround(villageMinX, villageMaxX,
                 villageMinZ, villageMaxZ, templateWidth, templateDepth));
-        for (StructureFootprint piece : villagePieces) candidates.addAll(around(piece.minX(), piece.maxX(),
-                piece.minZ(), piece.maxZ(), templateWidth, templateDepth));
         int centerX = midpoint(villageMinX, villageMaxX);
         int centerZ = midpoint(villageMinZ, villageMaxZ);
+        var villageCenter = new Candidate(centerX, centerZ, GuildCornerLandmarkState.CornerFacing.NORTH);
+        var refinedPieces = Set.copyOf(villagePieces.stream()
+                .sorted(Comparator.comparingLong(piece -> distanceSqr(villageCenter, piece)))
+                .limit(MAX_REFINED_PIECES).toList());
+        for (StructureFootprint piece : villagePieces) {
+            for (Candidate edge : around(piece.minX(), piece.maxX(), piece.minZ(), piece.maxZ(), templateWidth, templateDepth)) {
+                boolean northSouth = edge.facing().ordinal() % 2 == 0;
+                int alongLimit = refinedPieces.contains(piece) ? 2 : 0;
+                int setbackLimit = refinedPieces.contains(piece) ? 3 : 0;
+                var opposite = GuildCornerLandmarkState.CornerFacing.byId((edge.facing().id() + 2) % 4);
+                for (int along = -alongLimit; along <= alongLimit; along++) for (int back = 0; back <= setbackLimit; back++) {
+                    if (Math.abs(along) + back > 4) continue;
+                    int dx = northSouth ? along : (edge.facing() == GuildCornerLandmarkState.CornerFacing.EAST ? back : -back);
+                    int dz = northSouth ? (edge.facing() == GuildCornerLandmarkState.CornerFacing.SOUTH ? back : -back) : along;
+                    candidates.add(new Candidate(edge.centerX() + dx, edge.centerZ() + dz, edge.facing()));
+                    candidates.add(new Candidate(edge.centerX() + dx, edge.centerZ() + dz, opposite));
+                }
+            }
+        }
         record Ranked(Candidate candidate, long proximity, long centerDistance) {}
-        return candidates.stream().map(candidate -> {
+        return candidates.stream()
+                .filter(candidate -> !overlapsBuilding(candidate, templateWidth, templateDepth, buildings))
+                .filter(candidate -> nearBuilding(candidate.centerX(), candidate.centerZ(), buildings))
+                .map(candidate -> {
             long nearest = villagePieces.stream().mapToLong(piece -> distanceSqr(candidate, piece)).min().orElseThrow();
             long dx = (long) candidate.centerX() - centerX;
             long dz = (long) candidate.centerZ() - centerZ;
             return new Ranked(candidate, nearest, dx * dx + dz * dz);
-        }).filter(site -> site.proximity() <= MAX_STRUCTURE_DISTANCE_SQR)
+        })
                 .sorted(Comparator.comparingLong(Ranked::proximity).thenComparingLong(Ranked::centerDistance)
                         .thenComparingInt(site -> site.candidate().centerX())
                         .thenComparingInt(site -> site.candidate().centerZ())
                         .thenComparingInt(site -> site.candidate().facing().ordinal()))
                 .limit(MAX_NEAR_STRUCTURE_CANDIDATES).map(Ranked::candidate).toList();
+    }
+
+    /** Sample the gaps directly alongside actual streets and squares with their entrance facing the route. */
+    static List<Candidate> besideRoads(int centerX, int centerZ, int width, int depth,
+                                      List<StructureFootprint> roads, List<StructureFootprint> buildings) {
+        var villageCenter = new Candidate(centerX, centerZ, GuildCornerLandmarkState.CornerFacing.NORTH);
+        Set<Candidate> candidates = new LinkedHashSet<>();
+        for (var road : roads.stream().sorted(Comparator.comparingLong(road -> distanceSqr(villageCenter, road)))
+                .limit(MAX_REFINED_PIECES).toList()) {
+            for (var edge : around(road.minX(), road.maxX(), road.minZ(), road.maxZ(), width, depth)) {
+                boolean northSouth = edge.facing().id() % 2 == 0;
+                int along = northSouth ? edge.centerX() : edge.centerZ();
+                int alongMin = northSouth ? road.minX() : road.minZ();
+                int alongMax = northSouth ? road.maxX() : road.maxZ();
+                for (int shift = -2; shift <= 2; shift++) {
+                    if (along + shift < alongMin || along + shift > alongMax) continue;
+                    var site = new Candidate(edge.centerX() + (northSouth ? shift : 0),
+                            edge.centerZ() + (northSouth ? 0 : shift), edge.facing());
+                    if (nearBuilding(site.centerX(), site.centerZ(), buildings)
+                            && !overlapsBuilding(site, width, depth, buildings)) candidates.add(site);
+                    if (candidates.size() == MAX_NEAR_STRUCTURE_CANDIDATES) return List.copyOf(candidates);
+                }
+            }
+        }
+        return List.copyOf(candidates);
+    }
+
+    private static boolean overlapsBuilding(Candidate candidate, int width, int depth,
+                                             List<StructureFootprint> buildings) {
+        HorizontalFootprint footprint = rotatedFootprint(width, depth, candidate.facing());
+        int minX = candidate.centerX() - footprint.width() / 2;
+        int minZ = candidate.centerZ() - footprint.depth() / 2;
+        int maxX = minX + footprint.width() - 1;
+        int maxZ = minZ + footprint.depth() - 1;
+        return buildings.stream().anyMatch(building -> minX <= building.maxX() && maxX >= building.minX()
+                && minZ <= building.maxZ() && maxZ >= building.minZ());
+    }
+
+    static boolean contains(StructureFootprint piece,int x,int z) {
+        return x>=piece.minX() && x<=piece.maxX() && z>=piece.minZ() && z<=piece.maxZ();
     }
 
     private static long distanceSqr(Candidate candidate, StructureFootprint piece) {

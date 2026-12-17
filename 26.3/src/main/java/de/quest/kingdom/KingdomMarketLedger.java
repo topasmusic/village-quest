@@ -154,6 +154,9 @@ public final class KingdomMarketLedger {
         if(wallet.isEmpty() || inventory.isEmpty() || wallet.get().stage()!=stage || inventory.get().stage()!=stage
                 || !wallet.get().matches(expected) || !inventory.get().matches(expected)) return false;
         if(!receipt.nativeAck) { receipt.nativeAck=true; pendingActors.remove(actor,id); state.setDirty(); }
+        var visit = visits.get(receipt.quote.visit);
+        if (receipt.phase == Phase.COMMITTED && visit != null)
+            state.recognition().contribute(visit.market, KingdomStoryProgress.Deed.MARKET_TRADE, actor, id);
         return true;
     }
     private static CompoundTag transfer(Receipt receipt) {
@@ -229,7 +232,7 @@ public final class KingdomMarketLedger {
         var next=new Visit(UUID.randomUUID(),market);
         var plannedItems=new java.util.HashSet<>(priceFloors.keySet());
         for(var plan:plans) {
-            if(state.village(plan.home).isEmpty() || state.people().person(plan.person).filter(p -> p.role()==KingdomPersonRegistry.Role.MARKET_TRADER && p.village().equals(plan.home)).isEmpty()
+            if(state.village(plan.home).isEmpty() || state.people().person(plan.person).filter(p -> p.role().marketTrader() && p.village().equals(plan.home)).isEmpty()
                     || next.traders.containsKey(plan.person)) return Optional.empty();
             var trader=new Trader(plan.person,plan.home);
             for(var goods:plan.goods) { if(trader.goods.putIfAbsent(goods.sku,new Stock(goods))!=null) return Optional.empty(); plannedItems.add(goods.item); }
@@ -372,7 +375,7 @@ public final class KingdomMarketLedger {
                 visit.retained=v.copy(); visit.open=bool(v,"open");
                 for(var t:rows(v,"traders",5)) {
                     var trader=new Trader(uuid(t,"person"),uuid(t,"home")); trader.retained=t.copy(); trader.budget=integer(t,"budget",0,16);
-                    if(state.village(trader.home).isEmpty() || state.people().person(trader.person).filter(p -> p.role()==KingdomPersonRegistry.Role.MARKET_TRADER && p.village().equals(trader.home)).isEmpty()
+                    if(state.village(trader.home).isEmpty() || state.people().person(trader.person).filter(p -> p.role().marketTrader() && p.village().equals(trader.home)).isEmpty()
                             || visit.traders.containsKey(trader.person)) throw bad();
                     for(var g:rows(t,"goods",8)) {
                         var goods=new Goods(g.getStringOr("sku",""),item(g,"item"),integer(g,"lot",1,64),integer(g,"initialStock",0,128),

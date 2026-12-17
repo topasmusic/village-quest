@@ -197,6 +197,10 @@ public final class QuestMasterUiService {
             return;
         }
 
+        de.quest.kingdom.QuestActionDialogs.withSpeaker(player,questMaster,()->applyAction(world,player,payload));
+    }
+
+    private static void applyAction(ServerLevel world,ServerPlayer player,Payloads.QuestMasterActionPayload payload) {
         if (payload.entryId().startsWith(EarnedQuestRewards.PREFIX)) {
             if (payload.action() == Payloads.QuestMasterActionPayload.ACTION_CLAIM && EarnedQuestRewards.owns(world,player,payload.entryId()))
                 de.quest.reward.VanillaRewardService.claimChoice(world,player,payload.entryId().substring(EarnedQuestRewards.PREFIX.length()));
@@ -736,22 +740,30 @@ public final class QuestMasterUiService {
                 continue;
             }
             StoryArcDefinition arc = StoryQuestService.definition(type);
-            if (type == StoryArcType.LIVING_KINGDOMS && arc != null && arc.isUnlocked(world, playerId)
+            if (StoryQuestService.laneFor(type) == de.quest.quest.story.StoryLane.KINGDOM
+                    && arc != null && arc.isUnlocked(world, playerId)
                     && !StoryQuestService.isCompleted(world, playerId, type)) {
                 addEntry(entries, buildStoryEntry(world, player, type));
                 continue;
             }
             if (arc == null
-                    || !arc.shouldShowLockedEntry(world, playerId)
+                    || !showStoryRequirements(world, playerId, type, arc)
                     || StoryQuestService.isCompleted(world, playerId, type)
-                    || StoryQuestService.isActive(world, playerId, type)
-                    || arc.isUnlocked(world, playerId)) {
+                    || StoryQuestService.isActive(world, playerId, type)) {
                 continue;
             }
             addEntry(entries, buildStoryEntry(world, player, type));
         }
         return List.copyOf(entries);
     }
+    private static boolean showStoryRequirements(ServerLevel world, UUID player, StoryArcType type,
+                                                 StoryArcDefinition definition) {
+        return switch (type) {
+            case SHRINES_BETWEEN_ROADS, SHADOWS_ON_THE_TRADE_ROAD, ARTIFACT_JOURNEY -> true;
+            default -> definition.shouldShowLockedEntry(world, player);
+        };
+    }
+
     private static Payloads.QuestMasterEntryData buildStoryEntry(ServerLevel world, ServerPlayer player, StoryArcType arcType) {
         UUID playerId = player.getUUID();
         StoryArcDefinition arc = StoryQuestService.definition(arcType);
@@ -762,14 +774,11 @@ public final class QuestMasterUiService {
         boolean completed = StoryQuestService.isCompleted(world, playerId, arcType);
         boolean active = StoryQuestService.isActive(world, playerId, arcType);
         boolean unlocked = arc.isUnlocked(world, playerId);
-        if (!completed && !active && !unlocked && arc.shouldShowLockedEntry(world, playerId)) {
-            var next=de.quest.quest.QuestGuidanceService.lockedStory(world,player,arcType);
+        if (!completed && !active && !unlocked && showStoryRequirements(world, playerId, arcType, arc)) {
             return lockedStoryEntry(
                     storyEntryId(arcType),
                     arc.title(),
-                    arc.lockedEntryBody(world, playerId).copy()
-                            .append(next==null?Component.empty():Component.literal("\n").append(next.action()))
-                            .withStyle(ChatFormatting.GRAY)
+                    storyRequirementLines(StoryQuestService.acceptanceRequirements(world, player, arcType))
             );
         }
         if (!completed && !active && !unlocked) {
@@ -799,7 +808,7 @@ public final class QuestMasterUiService {
             return lockedStoryEntry(
                     entryId,
                     arc.title(),
-                    Component.translatable("screen.village-quest.questmaster.story.locked_other").withStyle(ChatFormatting.GRAY)
+                    storyRequirementLines(StoryQuestService.acceptanceRequirements(world, player, arcType))
             );
         }
 
@@ -825,7 +834,10 @@ public final class QuestMasterUiService {
         boolean partyShareable = partyUiEnabled(world) && QuestShareProfiles.isStoryShareable(arcType);
         Component partyStatus = partyShareable ? storyPartyStatus(world, playerId, arcType, chapterIndex) : Component.empty();
 
-        if (active) {
+        if (active && StoryQuestService.isPaused(world, playerId, arcType)) {
+            status = StoryQuestService.pauseText("status").copy().withStyle(ChatFormatting.YELLOW);
+            objectives.addFirst(StoryQuestService.pauseText("hint"));
+        } else if (active) {
             boolean ready = StoryQuestService.isReadyForClaim(world, player, arcType);
             boolean blockedByItems = !ready && chapter.claimBlockedMessage(world, player) != null;
             status = ready
@@ -837,15 +849,16 @@ public final class QuestMasterUiService {
                         Component.translatable("screen.village-quest.questmaster.action.abandon_trail"), true);
             }
         } else {
-            boolean canAccept = chapter.canAccept(world, player);
-            if (canAccept) {
+            var requirements = StoryQuestService.acceptanceRequirements(world, player, arcType);
+            if (requirements.block() == StoryQuestService.AcceptanceBlock.NONE) {
                 status = Component.translatable("screen.village-quest.questmaster.status.available").withStyle(ChatFormatting.YELLOW);
                 primary = new ActionSpec(Payloads.QuestMasterActionPayload.ACTION_ACCEPT, Component.translatable("screen.village-quest.questmaster.action.accept"), true);
             } else {
                 status = Component.translatable("screen.village-quest.questmaster.status.locked").withStyle(ChatFormatting.DARK_GRAY);
                 locked = true;
-                Component blocked = chapter.acceptBlockedMessage(world, player);
-                appendNonEmpty(objectives, blocked == null ? Component.translatable("screen.village-quest.questmaster.story.unavailable").withStyle(ChatFormatting.GRAY) : blocked.copy().withStyle(ChatFormatting.GRAY));
+                objectives.clear();
+                objectives.addAll(storyRequirementLines(requirements));
+                description = List.of();
             }
         }
 
@@ -1105,10 +1118,8 @@ public final class QuestMasterUiService {
                     false
             );
         }
-        if (!RelicQuestProgressionService.hasStoryRequirement(world, playerId, SpecialQuestKind.APIARIST_SMOKER)) {
-            return null;
-        }
-        if (reputation < ApiaristSmokerQuestService.REQUIRED_FARMING_REPUTATION) {
+        if (!RelicQuestProgressionService.isUnlocked(world, playerId, SpecialQuestKind.APIARIST_SMOKER)
+                || otherSpecialActive || dailyActive) {
             return lockedSpecialReputationEntry(
                     world,
                     playerId,
@@ -1120,22 +1131,6 @@ public final class QuestMasterUiService {
             );
         }
 
-        if (otherSpecialActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_SMOKER,
-                    Component.translatable("quest.village-quest.special.apiarist_smoker.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_other").withStyle(ChatFormatting.GRAY),
-                    smokerRewards()
-            );
-        }
-        if (dailyActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_SMOKER,
-                    Component.translatable("quest.village-quest.special.apiarist_smoker.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_daily").withStyle(ChatFormatting.GRAY),
-                    smokerRewards()
-            );
-        }
         if (reputation >= ApiaristSmokerQuestService.REQUIRED_FARMING_REPUTATION) {
             return entry(
                     ENTRY_SPECIAL_SMOKER,
@@ -1294,10 +1289,8 @@ public final class QuestMasterUiService {
                     false
             );
         }
-        if (!RelicQuestProgressionService.hasStoryRequirement(world, playerId, SpecialQuestKind.SURVEYOR_COMPASS)) {
-            return null;
-        }
-        if (reputation < SurveyorCompassQuestService.REQUIRED_CRAFTING_REPUTATION) {
+        if (!RelicQuestProgressionService.isUnlocked(world, playerId, SpecialQuestKind.SURVEYOR_COMPASS)
+                || otherSpecialActive || dailyActive) {
             return lockedSpecialReputationEntry(
                     world,
                     playerId,
@@ -1309,22 +1302,6 @@ public final class QuestMasterUiService {
             );
         }
 
-        if (otherSpecialActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_COMPASS,
-                    Component.translatable("quest.village-quest.special.surveyor_compass.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_other").withStyle(ChatFormatting.GRAY),
-                    compassRewards(data)
-            );
-        }
-        if (dailyActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_COMPASS,
-                    Component.translatable("quest.village-quest.special.surveyor_compass.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_daily").withStyle(ChatFormatting.GRAY),
-                    compassRewards(data)
-            );
-        }
         if (reputation >= SurveyorCompassQuestService.REQUIRED_CRAFTING_REPUTATION) {
             return entry(
                     ENTRY_SPECIAL_COMPASS,
@@ -1399,10 +1376,8 @@ public final class QuestMasterUiService {
                     false
             );
         }
-        if (!RelicQuestProgressionService.hasStoryRequirement(world, playerId, SpecialQuestKind.MERCHANT_SEAL)) {
-            return null;
-        }
-        if (reputation < MerchantSealQuestService.REQUIRED_TRADE_REPUTATION) {
+        if (!RelicQuestProgressionService.isUnlocked(world, playerId, SpecialQuestKind.MERCHANT_SEAL)
+                || otherSpecialActive || dailyActive) {
             return lockedSpecialReputationEntry(
                     world,
                     playerId,
@@ -1414,22 +1389,6 @@ public final class QuestMasterUiService {
             );
         }
 
-        if (otherSpecialActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_MERCHANT,
-                    Component.translatable("quest.village-quest.special.merchant.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_other").withStyle(ChatFormatting.GRAY),
-                    merchantRewards()
-            );
-        }
-        if (dailyActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_MERCHANT,
-                    Component.translatable("quest.village-quest.special.merchant.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_daily").withStyle(ChatFormatting.GRAY),
-                    merchantRewards()
-            );
-        }
         if (reputation >= MerchantSealQuestService.REQUIRED_TRADE_REPUTATION) {
             return entry(
                     ENTRY_SPECIAL_MERCHANT,
@@ -1504,10 +1463,8 @@ public final class QuestMasterUiService {
                     false
             );
         }
-        if (!RelicQuestProgressionService.hasStoryRequirement(world, playerId, SpecialQuestKind.SHEPHERD_FLUTE)) {
-            return null;
-        }
-        if (reputation < ShepherdFluteQuestService.REQUIRED_ANIMAL_REPUTATION) {
+        if (!RelicQuestProgressionService.isUnlocked(world, playerId, SpecialQuestKind.SHEPHERD_FLUTE)
+                || otherSpecialActive || dailyActive) {
             return lockedSpecialReputationEntry(
                     world,
                     playerId,
@@ -1519,22 +1476,6 @@ public final class QuestMasterUiService {
             );
         }
 
-        if (otherSpecialActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_FLUTE,
-                    Component.translatable("quest.village-quest.special.flute.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_other").withStyle(ChatFormatting.GRAY),
-                    fluteRewards()
-            );
-        }
-        if (dailyActive) {
-            return lockedSpecialEntry(
-                    ENTRY_SPECIAL_FLUTE,
-                    Component.translatable("quest.village-quest.special.flute.title"),
-                    Component.translatable("screen.village-quest.questmaster.special.locked_daily").withStyle(ChatFormatting.GRAY),
-                    fluteRewards()
-            );
-        }
         if (reputation >= ShepherdFluteQuestService.REQUIRED_ANIMAL_REPUTATION) {
             return entry(
                     ENTRY_SPECIAL_FLUTE,
@@ -1611,29 +1552,7 @@ public final class QuestMasterUiService {
                                                                               SpecialQuestKind kind,
                                                                               List<Component> descriptionLines,
                                                                               List<Component> rewards) {
-        RelicQuestProgressionService.RelicUnlockPath path = RelicQuestProgressionService.pathFor(kind);
-        int current = path == null ? 0 : ReputationService.get(world, playerId, path.track());
-        int required = path == null ? 0 : path.requiredReputation();
-        List<Component> requirements = new ArrayList<>();
-        if (path != null && path.requiredStoryArc() != null) {
-            StoryArcDefinition requiredStory = StoryQuestService.definition(path.requiredStoryArc());
-            Component storyTitle = requiredStory == null ? Component.literal(path.requiredStoryArc().id()) : requiredStory.title();
-            requirements.add(unlockRequirement(
-                    RelicQuestProgressionService.hasStoryRequirement(world, playerId, kind),
-                    Component.translatable("screen.village-quest.questmaster.unlock.story", storyTitle)
-            ));
-        }
-        if (path != null && path.track() != null) {
-            requirements.add(unlockRequirement(
-                    current >= required,
-                    Component.translatable(
-                            "screen.village-quest.questmaster.unlock.reputation",
-                            ReputationService.displayName(path.track()),
-                            current,
-                            required
-                    )
-            ));
-        }
+        List<Component> requirements = RelicQuestProgressionService.requirementLines(world, playerId, kind);
         return entry(
                 entryId,
                 CATEGORY_SPECIAL,
@@ -1668,7 +1587,18 @@ public final class QuestMasterUiService {
         );
     }
 
+    private static List<Component> storyRequirementLines(StoryQuestService.AcceptanceRequirements requirements) {
+        var lines = new ArrayList<>(requirements.details());
+        if (!requirements.next().equals(Component.empty()) && !lines.contains(requirements.next()))
+            lines.addFirst(requirements.next());
+        return List.copyOf(lines);
+    }
+
     private static Payloads.QuestMasterEntryData lockedStoryEntry(String entryId, Component title, Component bodyLine) {
+        return lockedStoryEntry(entryId, title, List.of(bodyLine));
+    }
+
+    private static Payloads.QuestMasterEntryData lockedStoryEntry(String entryId, Component title, List<Component> requirements) {
         return entry(
                 entryId,
                 CATEGORY_STORY,
@@ -1676,7 +1606,7 @@ public final class QuestMasterUiService {
                 Component.translatable("screen.village-quest.questmaster.subtitle.story"),
                 Component.translatable("screen.village-quest.questmaster.status.locked").withStyle(ChatFormatting.DARK_GRAY),
                 List.of(),
-                List.of(bodyLine.copy().withStyle(ChatFormatting.RED)),
+                requirements,
                 List.of(),
                 ActionSpec.NONE,
                 ActionSpec.NONE,
@@ -1714,6 +1644,15 @@ public final class QuestMasterUiService {
                                           boolean bonus) {
         return de.quest.reward.VanillaRewardService.withSaved(world,playerId,bonus ? "bonus" : "daily", rewardLines(world, playerId,
                 DailyQuestService.previewCompletion(world, playerId, questType, bonus)));
+    }
+
+    public static List<Component> dailyJournalRewards(ServerLevel world,UUID player,
+                                                      DailyQuestService.DailyQuestType type,boolean bonus) {
+        return rewardLines(world,player,type,bonus);
+    }
+
+    public static List<Component> weeklyJournalRewards(ServerLevel world,UUID player,WeeklyQuestService.WeeklyQuestType type) {
+        return weeklyRewards(world,player,WeeklyQuestService.previewCompletion(world,player,type));
     }
 
     private static ActionSpec activeQuestAction(QuestCompletionMode completionMode, boolean ready, boolean blockedByItems) {
@@ -1764,37 +1703,38 @@ public final class QuestMasterUiService {
 
     private static List<Component> starreachRewards() {
         return List.of(
-                Component.translatable("screen.village-quest.questmaster.reward.item", Component.translatable("item.village-quest.starreach_ring")).withStyle(ChatFormatting.GOLD),
+                de.quest.reward.StoryRewardService.itemPreview(new ItemStack(ModItems.STARREACH_RING)),
                 Component.translatable("screen.village-quest.questmaster.reward.effect.starreach").withStyle(ChatFormatting.GRAY)
         );
     }
 
     private static List<Component> merchantRewards() {
         return List.of(
-                Component.translatable("screen.village-quest.questmaster.reward.item", Component.translatable("item.village-quest.merchant_seal")).withStyle(ChatFormatting.GOLD),
+                de.quest.reward.StoryRewardService.itemPreview(new ItemStack(ModItems.MERCHANT_SEAL)),
                 Component.translatable("screen.village-quest.questmaster.reward.effect.merchant").withStyle(ChatFormatting.GRAY)
         );
     }
 
     private static List<Component> fluteRewards() {
         return List.of(
-                Component.translatable("screen.village-quest.questmaster.reward.item", Component.translatable("item.village-quest.shepherd_flute")).withStyle(ChatFormatting.GOLD),
+                de.quest.reward.StoryRewardService.itemPreview(new ItemStack(ModItems.SHEPHERD_FLUTE)),
                 Component.translatable("screen.village-quest.questmaster.reward.effect.flute").withStyle(ChatFormatting.GRAY)
         );
     }
 
     private static List<Component> smokerRewards() {
         return List.of(
-                Component.translatable("screen.village-quest.questmaster.reward.item", Component.translatable("item.village-quest.apiarists_smoker")).withStyle(ChatFormatting.GOLD),
+                de.quest.reward.StoryRewardService.itemPreview(new ItemStack(ModItems.APIARISTS_SMOKER)),
                 Component.translatable("screen.village-quest.questmaster.reward.effect.apiarist_smoker").withStyle(ChatFormatting.GRAY)
         );
     }
 
     private static List<Component> compassRewards(PlayerQuestData data) {
         var rewards=new ArrayList<Component>();
-        rewards.add(Component.translatable("screen.village-quest.questmaster.reward.item", Component.translatable("item.village-quest.surveyors_compass")).withStyle(ChatFormatting.GOLD));
+        rewards.add(de.quest.reward.StoryRewardService.itemPreview(new ItemStack(ModItems.SURVEYORS_COMPASS)));
         if(!de.quest.data.PersonalResetReceipts.has(data,"relic.surveyor"))
-            rewards.add(Component.translatable("screen.village-quest.questmaster.reward.item", Component.translatable("item.minecraft.netherite_ingot").copy().append(Component.literal(" x" + SurveyorCompassQuestService.bonusIngotCount()).withStyle(ChatFormatting.GRAY))).withStyle(ChatFormatting.GOLD));
+            rewards.add(de.quest.reward.StoryRewardService.itemPreview(new ItemStack(net.minecraft.world.item.Items.NETHERITE_INGOT,
+                    SurveyorCompassQuestService.bonusIngotCount())));
         else rewards.add(Component.translatable("message.village-quest.personal_reset.replay").withStyle(ChatFormatting.GRAY));
         rewards.add(Component.translatable("screen.village-quest.questmaster.reward.effect.surveyor_compass").withStyle(ChatFormatting.GRAY));
         return List.copyOf(rewards);
@@ -1918,11 +1858,7 @@ public final class QuestMasterUiService {
         if (stack == null || stack.isEmpty()) {
             return;
         }
-        Component name = stack.getDisplayName().copy();
-        if (stack.getCount() > 1) {
-            name = Component.empty().append(name).append(Component.literal(" x" + stack.getCount()).withStyle(ChatFormatting.GRAY));
-        }
-        rewards.add(Component.translatable("screen.village-quest.questmaster.reward.item", name).withStyle(ChatFormatting.AQUA));
+        rewards.add(de.quest.reward.StoryRewardService.itemPreview(stack));
     }
 
     private static Payloads.QuestMasterEntryData entry(String entryId,

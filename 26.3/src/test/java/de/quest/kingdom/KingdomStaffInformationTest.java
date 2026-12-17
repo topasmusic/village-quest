@@ -62,6 +62,19 @@ final class KingdomStaffInformationTest {
         assertTrue(key(news).endsWith(".arrived")); assertEquals("Other village",args(news)[0]);
         assertEquals(saved,LivingKingdomsState.toNbt(restored));
     }
+    @Test void activePersonalRouteTakesPriorityOverPausedAndForeignRoutes() {
+        var state = market();
+        var town = KingdomMarketPlacesTest.TOWN;
+        var actor = UUID.randomUUID();
+        var partner = UUID.randomUUID();
+        state.registerCustom(partner, actor, VillageKey.overworld(300, 0), new BlockPos(300, 64, 0), "Partner").orElseThrow();
+        var active = new Connection(actor, UUID.fromString("00000000-0000-0000-0000-000000000003"), town, partner, "active");
+        var paused = new Connection(actor, UUID.fromString("00000000-0000-0000-0000-000000000002"), town, partner, "paused");
+        var foreign = new Connection(UUID.randomUUID(), UUID.fromString("00000000-0000-0000-0000-000000000001"), town, partner, "active");
+        assertTrue(key(KingdomStaffInformation.store(state, actor, town, List.of()).orElseThrow()).endsWith(".unknown"));
+        assertTrue(key(KingdomStaffInformation.store(state, actor, town, List.of(paused, foreign)).orElseThrow()).endsWith(".paused"));
+        assertTrue(key(KingdomStaffInformation.store(state, actor, town, List.of(paused, foreign, active)).orElseThrow()).endsWith(".route"));
+    }
     @Test void replacementRouteDoesNotTurnPairHistoryIntoAnArrivalOnTheNewRoute() {
         var state=market(); var town=KingdomMarketPlacesTest.TOWN; var actor=UUID.randomUUID();
         var partner=UUID.randomUUID(); state.registerCustom(partner,actor,VillageKey.overworld(300,0),new BlockPos(300,64,0),"Partner").orElseThrow();
@@ -74,13 +87,12 @@ final class KingdomStaffInformationTest {
         assertEquals(saved,LivingKingdomsState.toNbt(restored));
         assertTrue(key(KingdomStaffInformation.store(restored,UUID.randomUUID(),town,List.of(replacement)).orElseThrow()).endsWith(".unknown"));
     }
-    @Test void knownPausedRouteTakesPriorityWithoutInventingANewArrivalOrRemoteSurvey() {
+    @Test void knownPausedRouteStillExplainsResurveyWhenNoPersonalRouteIsActive() {
         var state=market(); var town=KingdomMarketPlacesTest.TOWN; var actor=UUID.randomUUID();
         var partner=UUID.randomUUID(); state.registerCustom(partner,actor,VillageKey.overworld(300,0),new BlockPos(300,64,0),"Partner").orElseThrow();
-        var active=new Connection(actor,UUID.randomUUID(),town,partner,"active");
         var paused=new Connection(actor,UUID.randomUUID(),partner,town,"anchor_moved");
         var before=LivingKingdomsState.toNbt(state);
-        var news=KingdomStaffInformation.store(state,actor,town,List.of(active,paused)).orElseThrow();
+        var news=KingdomStaffInformation.store(state,actor,town,List.of(paused)).orElseThrow();
         assertTrue(key(news).endsWith(".paused")); assertEquals("Partner",args(news)[0]);
         assertEquals("screen.village-quest.trade_route.availability.anchor_moved",key((Component)args(news)[1]));
         assertEquals(before,LivingKingdomsState.toNbt(state));

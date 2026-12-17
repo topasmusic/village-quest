@@ -18,21 +18,12 @@ final class ReputationPanel {
     static List<JournalCard> trustCards(View view) {
         if (view == null) return List.of(new JournalCard("social_loading", text("title"), text("loading"), List.of(), TEAL, -1));
         List<JournalCard> cards = new ArrayList<>(); List<Component> details = new ArrayList<>();
-        details.add(text("separate"));
+        details.add(text("trust_expertise"));
         if (!view.enabled()) details.add(text("disabled"));
         if (!view.writable()) details.add(text("readonly"));
-        details.add(text("trade_limit", view.buyLimit()));
-        details.add(text("dispatch", text(view.dispatchAllowed()?"desk.logistics.standing_clear":"desk.logistics.standing_blocked")));
-        details.add(text("convoy", text(view.convoyAllowed()?"desk.logistics.standing_clear":"desk.logistics.standing_blocked")));
-        if (view.rewardPercent() > 0) details.add(text("reward_bonus", view.rewardPercent()));
         if (view.enabled() && view.writable()) {
-        if (view.probation() > 0) details.add(text("probation", view.probation()));
-        if (SocialReputationRules.rankFor(view.guildTrust()) != SocialReputationRules.SocialRank.RESPECTED) {
-            int next = progressTarget(view.guildTrust());
-            details.add(text("next_rank", next));
-        }
-        details.add(progressHint(view.guildTrust()));
-        details.add(text("earn")); details.add(text("quest_sources")); details.add(text("mandate_bond")); details.add(text("daily_cap", 8, 8));
+            if (view.probation() > 0) details.add(text("probation", view.probation()));
+            details.add(progressHint(view.guildTrust()));
         }
         cards.add(new JournalCard("social_guild", text("guild"), !view.enabled() ? text("disabled") : !view.writable() ? text("readonly") : standing(view.guildTrust()), details, view.guildTrust() < -19 ? RED : TEAL, -1));
         if (view.reparation() != null) cards.add(caseCard(view.reparation()));
@@ -51,6 +42,30 @@ final class ReputationPanel {
         }
         return List.copyOf(cards);
     }
+
+    record RuleLine(String symbol, Component text, int color) {}
+
+    static List<RuleLine> trustBenefits(View view) {
+        var benefits=new ArrayList<RuleLine>();
+        benefits.add(new RuleLine("◆",text("trust_buy",view.buyLimit()),GOLD));
+        benefits.add(logistics("trust_dispatch",view.dispatchAllowed()));
+        benefits.add(logistics("trust_convoy",view.convoyAllowed()));
+        if (view.rewardPercent()>0) benefits.add(new RuleLine("+",text("trust_bonus",view.rewardPercent()),TEAL));
+        return List.copyOf(benefits);
+    }
+
+    private static RuleLine logistics(String key,boolean allowed) {
+        return new RuleLine(allowed?"✓":"×",text(key,text(allowed?"trust_clear":"trust_held")),allowed?TEAL:RED);
+    }
+
+    static List<RuleLine> trustSources() {
+        return List.of(
+                new RuleLine("+",text("trust_work"),TEAL),
+                new RuleLine("+",text("trust_requests"),TEAL),
+                new RuleLine("+",text("trust_road"),TEAL),
+                new RuleLine("+",text("trust_settlements"),TEAL));
+    }
+
     static Component relationshipText(String key, Object... args) { return de.quest.reputation.VillageRelationship.text(key,args); }
     static Component localStanding(int trust, de.quest.reputation.VillageRelationship.Hints hints) {
         return !hints.enabled() ? relationshipText("disabled") : !hints.available() ? relationshipText("unavailable")

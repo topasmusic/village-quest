@@ -61,26 +61,57 @@ final class KingdomNamingScreenTest {
         }
     }
     @Test void escapeReturnsThroughCouncilPanelsWithoutClosingOrSendingAMutation() throws Exception {
-        for(String panel:List.of("marketEditing","projectEditing","diplomacyEditing","crisisEditing","releasing","travelEditing")) {
+        for(String panel:List.of("places","projectEditing","diplomacyEditing","crisisEditing","releasing","travel")) {
             try(var client=mockStatic(Minecraft.class); var network=mockStatic(ClientPlayNetworking.class)) {
                 client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
                 var screen=naming(view(UUID.randomUUID(),3,UUID.randomUUID()),"Riverbend");
                 set(screen,BuildingScreen.class,"naming",null);
-                set(screen,BuildingScreen.class,panel,true);
+                boolean market=panel.equals("places") || panel.equals("travel");
+                if(market) screen.selectTourPage(panel);
+                else set(screen,BuildingScreen.class,panel,true);
+                if (panel.equals("diplomacyEditing")) {
+                    Class<?> origin=Class.forName(BuildingScreen.class.getName()+"$DiplomacyParent");
+                    Object projects=java.util.Arrays.stream(origin.getEnumConstants())
+                            .filter(choice->choice.toString().equals("PROJECTS")).findFirst().orElseThrow();
+                    set(screen,BuildingScreen.class,"diplomacyParent",projects);
+                }
                 if(panel.equals("crisisEditing")) set(screen,BuildingScreen.class,"diplomacyEditing",true);
-                if(panel.equals("travelEditing")) set(screen,BuildingScreen.class,"marketEditing",true);
                 var options=mock(net.minecraft.client.Options.class);
                 set(options,net.minecraft.client.Options.class,"keyInventory",mock(net.minecraft.client.KeyMapping.class));
                 var mc=mock(Minecraft.class); set(mc,Minecraft.class,"options",options); set(screen,Screen.class,"minecraft",mc);
                 assertTrue(screen.keyPressed(key(InputConstants.KEY_ESCAPE)),panel);
-                assertEquals(false,field(screen,panel),panel); assertEquals(false,field(screen,"closed"),panel);
+                if(market) assertEquals(panel.equals("travel")?"PLACES":"NONE",field(screen,"marketPage").toString(),panel);
+                else assertEquals(false,field(screen,panel),panel);
+                assertEquals(false,field(screen,"closed"),panel);
                 if(panel.equals("diplomacyEditing")) assertEquals(true,field(screen,"projectEditing"));
                 if(panel.equals("crisisEditing")) assertEquals(true,field(screen,"diplomacyEditing"));
-                if(panel.equals("travelEditing")) assertEquals(true,field(screen,"marketEditing"));
                 network.verifyNoInteractions();
             }
         }
     }
+    @Test void escapeFromVillageProjectsReturnsToBuildingsThenCouncilThenGameplay() throws Exception {
+        try(var client=mockStatic(Minecraft.class);var network=mockStatic(ClientPlayNetworking.class)) {
+            var mc=mock(Minecraft.class);
+            var gui=mock(net.minecraft.client.gui.Gui.class);
+            set(mc,Minecraft.class,"gui",gui);
+            client.when(Minecraft::getInstance).thenReturn(mc);
+            var screen=new BuildingScreen(view(UUID.randomUUID(),2,UUID.randomUUID()));
+            set(screen,Screen.class,"minecraft",mc);
+            set(screen,BuildingScreen.class,"councilBuildings",true);
+            set(screen,BuildingScreen.class,"projectEditing",true);
+            var escape=key(InputConstants.KEY_ESCAPE);
+            assertTrue(screen.keyPressed(escape));
+            assertEquals(false,field(screen,"projectEditing"));
+            assertEquals(true,field(screen,"councilBuildings"));
+            assertTrue(screen.keyPressed(escape));
+            assertEquals(false,field(screen,"councilBuildings"));
+            assertEquals(false,field(screen,"closed"));
+            assertTrue(screen.keyPressed(escape));
+            assertEquals(true,field(screen,"closed"));
+            verify(gui).setScreen(null);
+        }
+    }
+
     @Test void enterSavesValidAccentedAndSupplementaryNamesWithCurrentSessionRevision() throws Exception {
         for(String value:List.of("  Peñaluz  ","E\u0301toile","\uD83C\uDF33".repeat(48))) {
             try(var client=mockStatic(Minecraft.class); var network=mockStatic(ClientPlayNetworking.class)) {

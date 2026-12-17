@@ -62,7 +62,18 @@ All Village Quest crafting recipes share a dedicated tab in the vanilla recipe b
 - `Wayfarer's Sigil`: binds and activates Wayshrines; sneak-use it to inspect shrine bindings, milestones, and distance to the nearest surveyed route.
 - `Guild Courier's Satchel`: one dedicated cargo slot for the active freight contract. Use it to pack matching inventory goods; sneak-use to unload. Supplying a contract consumes its cargo first.
 
-Villages can receive one Guild Corner when a fully loaded safe site is available. When the full decorative structure does not fit, a compact Guild Notice Post can use a safe nearby site, including forests and existing villages. `/vq town retrofit` retries local placement and failed reservations. Necessary natural cover may clear, while buildings, containers, edited timber and unloaded areas remain protected. A generated board is not duplicated on revisits or reloads, and normal removal does not automatically regenerate boards; explicit retrofit can restore a missing or deliberately removed board. A fully occupied or unloaded area can still require another safe site or a later retry.
+On a local visit, new and existing villages look for a loaded site for their
+decorative Guild Corner. The placement checks the land beside village
+streets and squares first and looks for a walkable entrance. Shallow snow
+can stay on that approach. Natural grass, soil and solid snow can support
+the structure, including clearings covered with shallow snow. If repeated
+visits find no safe footprint,
+a compact Guild Notice Post can use a smaller site. The same compact fallback
+is available if the preset is missing. `/vq town retrofit` retries local
+placement and failed reservations. Buildings, paths, containers, edited sites
+and unloaded terrain are protected. A generated compact post stays usable
+until the full Guild Corner is ready to replace it. Explicit retrofit can
+restore a missing or deliberately removed board.
 
 ## Testing
 

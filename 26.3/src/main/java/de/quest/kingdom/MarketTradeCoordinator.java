@@ -71,7 +71,12 @@ public final class MarketTradeCoordinator {
         }
         // Persist the existing images before resolving. Missing/mixed effects are never inferred or repaired here.
         if(!checkpoint()) return Result.HELD;
-        var resolved=ledger.resolveNative(id,actor,data.getCurrencyBalance(),bag,wallet.get().toNbt(),inventory.get().toNbt(),registries);
+        if (!data.marketWallet().confirmsBalance(data.getCurrencyBalance())) return Result.HELD;
+        long transferBalance = switch (wallet.get().stage()) {
+            case AFTER, COMMITTED -> expected.afterBalance();
+            case BEFORE, CANCELLED -> expected.beforeBalance();
+        };
+        var resolved=ledger.resolveNative(id,actor,transferBalance,bag,wallet.get().toNbt(),inventory.get().toNbt(),registries);
         if(resolved==KingdomMarketLedger.Resolution.HELD) return Result.HELD;
         var next=resolved==KingdomMarketLedger.Resolution.COMMITTED?MarketTransferMarker.Stage.COMMITTED:MarketTransferMarker.Stage.CANCELLED;
         if(!data.marketWallet().advance(wallet.get().withStage(next))) return Result.HELD;

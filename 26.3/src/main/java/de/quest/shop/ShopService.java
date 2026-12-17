@@ -719,21 +719,20 @@ public final class ShopService {
         }
         ShopOffer offer = offer(offerId);
         if (offer == null) return false;
-        var rewards = de.quest.reward.VanillaRewardService.state(world, player.getUUID());
-        var saved = rewards.snapshot("shop", rewards.currentIdentity("shop"));
-        if (QuestState.get(world.getServer()).getPlayerData(player.getUUID()).hasMilestoneFlag("reward.shop_snapshot")) {
-            if (!rewards.writable() || !saved.getStringOr("key", "").equals("shop:" + offerId) || saved.getBooleanOr("redeemed",true)) return false;
-            de.quest.reward.VanillaRewardService.completeCurrent(world,player,"shop");
-            QuestState.get(world.getServer()).getPlayerData(player.getUUID()).setMilestoneFlag("reward.shop_snapshot",false);
-            recordCompletedPurchase(world,player,offerId); return true;
-        }
-        // Older prepaid supplies retain their historical random bonuses/arrows and steak.
-        ShopOffer.PurchaseResult result = offerId.equals("proviantbeutel") ? deliver(player, createProvisionsSatchelLoot(world))
-                : offerId.equals("hunters_satchel") ? deliver(player,new ItemStack(Items.ARROW,32),new ItemStack(Items.COOKED_BEEF,6))
-                : offer.purchaseHandler().purchase(world, player);
-        if (!result.success()) {
-            player.sendSystemMessage(result.message(), false);
-            return false;
+        var data = QuestState.get(world.getServer()).getPlayerData(player.getUUID());
+        if (data.hasMilestoneFlag("reward.shop_snapshot")) {
+            if (!de.quest.reward.VanillaRewardService.queueCommission(world, player, offerId)) return false;
+            data.setMilestoneFlag("reward.shop_snapshot", false);
+        } else {
+            // Preserve the goods from earlier versions of prepaid commissions.
+            var pack = de.quest.reward.RewardShopCatalog.get(offerId);
+            var goods = switch (offerId) {
+                case "proviantbeutel" -> List.of(createProvisionsSatchelLoot(world));
+                case "hunters_satchel" -> List.of(new ItemStack(Items.ARROW, 32), new ItemStack(Items.COOKED_BEEF, 6));
+                default -> pack != null ? de.quest.reward.RewardItems.create(world, pack.goods())
+                        : offer.purchaseHandler().prepareGoods(world);
+            };
+            if (!de.quest.reward.VanillaRewardService.queueItems(world, player, goods)) return false;
         }
         recordCompletedPurchase(world, player, offerId);
         return true;

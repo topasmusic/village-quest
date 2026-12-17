@@ -2,6 +2,7 @@ package de.quest.quest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
@@ -42,28 +43,42 @@ public final class QuestObjectiveProgress {
         return parts.isEmpty() && source.getSiblings().isEmpty() ? List.of(source) : List.copyOf(result);
     }
 
-    public static boolean complete(Component source) {
-        if (source == null || !source.getSiblings().isEmpty()) return false;
-        var parts = parts(source);
-        if (!parts.isEmpty()) return parts.stream().allMatch(Part::complete);
-        if (!(source.getContents() instanceof TranslatableContents t)) return false;
-        if(t.getKey().equals("quest.village-quest.story.shadows_on_the_trade_road.rescue.progress.wave")
-                || t.getKey().equals("quest.village-quest.story.shadows_on_the_trade_road.rescue.progress.survivors")) return false;
-        Object[] a = t.getArgs();
-        if ((t.getKey().equals("screen.village-quest.ui_review.objective_row")
-                || t.getKey().equals("quest.village-quest.tracker.friend_material")) && a.length == 3)
-            return completedPair(a[1], a[2]);
-        // Only producer-owned progress keys; arbitrary prose containing fractions is not a status.
-        return t.getKey().startsWith("quest.village-quest.")
-                && (t.getKey().contains(".progress") || t.getKey().contains(".stage.")
-                    || java.util.Set.of("quest.village-quest.story.shrines_between_roads.chapter_3.people",
-                        "quest.village-quest.story.shrines_between_roads.chapter_5.trust",
-                        "quest.village-quest.story.shrines_between_roads.chapter_5.shrines").contains(t.getKey()))
-                && a.length == 2 && completedPair(a[0], a[1]);
+    public record Quantity(int current,int target) {
+        public boolean complete() { return current>=target; }
+        public int pixels(int width) { return (int)(Math.min(current,target)*(long)width/target); }
     }
 
-    private static boolean completedPair(Object current, Object target) {
-        return current instanceof Integer n && target instanceof Integer required && required > 0 && n >= required;
+    public static Optional<Quantity> quantity(Component source) {
+        if (source==null || !source.getSiblings().isEmpty()
+                || !(source.getContents() instanceof TranslatableContents t)) return Optional.empty();
+        String key=t.getKey();
+        if (key.equals("quest.village-quest.story.shadows_on_the_trade_road.rescue.progress.wave")
+                || key.equals("quest.village-quest.story.shadows_on_the_trade_road.rescue.progress.survivors")) return Optional.empty();
+        Object[] a=t.getArgs();
+        int index=-1;
+        if (a.length==3 && (key.equals("screen.village-quest.ui_review.objective_row")
+                || key.equals("quest.village-quest.tracker.friend_material"))) index=1;
+        else if (a.length==2 && key.startsWith("quest.village-quest.")
+                && (key.contains(".progress") || key.contains(".stage.")
+                    || java.util.Set.of("quest.village-quest.story.shrines_between_roads.chapter_3.people",
+                        "quest.village-quest.story.shrines_between_roads.chapter_5.trust",
+                        "quest.village-quest.story.shrines_between_roads.chapter_5.shrines",
+                        "quest.village-quest.phase_b.tracker.read",
+                        "quest.village-quest.tracker.calibrate_compass",
+                        "quest.village-quest.tracker.courier",
+                        "quest.village-quest.tracker.deliver_warning",
+                        "quest.village-quest.tracker.convoy_nights",
+                        "quest.village-quest.tracker.encounter_hostiles").contains(key))) index=0;
+        if (index>=0 && a[index] instanceof Integer current && a[index+1] instanceof Integer target
+                && current>=0 && target>0) return Optional.of(new Quantity(current,target));
+        return Optional.empty();
+    }
+
+    public static boolean complete(Component source) {
+        if (source==null || !source.getSiblings().isEmpty()) return false;
+        var parts=parts(source);
+        if (!parts.isEmpty()) return parts.stream().allMatch(Part::complete);
+        return quantity(source).map(Quantity::complete).orElse(false);
     }
 
     private static String[] labels(String key) {

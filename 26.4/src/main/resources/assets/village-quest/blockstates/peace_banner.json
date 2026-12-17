@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "village-quest:block/peace_banner",
+      "y": 180
+    },
+    "facing=south": {
+      "model": "village-quest:block/peace_banner"
+    },
+    "facing=west": {
+      "model": "village-quest:block/peace_banner",
+      "y": 90
+    },
+    "facing=east": {
+      "model": "village-quest:block/peace_banner",
+      "y": 270
+    }
+  }
+}

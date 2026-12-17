@@ -67,7 +67,11 @@ public final class ReputationInteractionService {
     public static void handle(ServerPlayer player, ActionPayload request) {
         var state = QuestState.get(player.level().getServer());
         var session = SESSIONS.current(player.getUUID(), request.session(), state.socialServerTick());
-        if (session == null) return;
+        if (session == null) {
+            if (request.action() == ActionPayload.PAGE)
+                ServerPlayNetworking.send(player, new ClosePayload(request.session()));
+            return;
+        }
         if (request.action() == ActionPayload.CLOSE) { SESSIONS.close(player.getUUID(), session.id()); LAST.remove(player.getUUID()); return; }
         if (!de.quest.network.ProgressionProtocol.require(player) || !allowRequest(player)) return;
         if (!validReadAnchor(player, session.anchor())) { close(player, session); return; }
@@ -76,7 +80,6 @@ public final class ReputationInteractionService {
             if(request.action()==ActionPayload.OPEN_DISPATCH) {
                 var board=session.anchor().kind()==AnchorKind.BOARD?session.anchor().position():null;
                 if(de.quest.caravan.RegionalDispatchService.access(player.level(),player,board).action()==ServiceView.DISPATCH) {
-                    SESSIONS.close(player.getUUID(),session.id()); LAST.remove(player.getUUID());
                     de.quest.caravan.RegionalDispatchService.open(player.level(),player,board);
                     return;
                 }

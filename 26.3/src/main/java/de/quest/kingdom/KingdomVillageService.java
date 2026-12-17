@@ -20,11 +20,22 @@ public final class KingdomVillageService {
         var data=de.quest.data.QuestState.get(world.getServer()).getPlayerData(actor);
         return mapDetails(state,data,actor,key,de.quest.village.VillageLifeState.get(world.getServer()).status(key),world.getGameTime());
     }
+
+    public static int mapEmblem(ServerLevel world, java.util.UUID actor, int x, int z) {
+        var state = LivingKingdomsState.get(world.getServer());
+        var key = new VillageKey(world.dimension().identifier().toString(), x, z);
+        var data = de.quest.data.QuestState.get(world.getServer()).getPlayerData(actor);
+        return state.byLegacy(key).filter(town -> KingdomDiplomacyService.canRead(state, data, actor, town.id()))
+                .flatMap(town -> state.compacts().kingdomFor(town.id())).map(realm -> realm.emblem().ordinal()).orElse(-1);
+    }
     static List<Component> mapDetails(LivingKingdomsState state,de.quest.data.PlayerQuestData data,java.util.UUID actor,
                                       VillageKey key,de.quest.village.VillageLifeState.Status status,long now) {
         var village=state.byLegacy(key);
         if(village.isEmpty() || !KingdomDiplomacyService.canRead(state,data,actor,village.get().id())) return List.of();
         var lines=new java.util.ArrayList<>(lastKnown(state,status,key,now));
+        state.compacts().kingdomFor(village.get().id()).ifPresent(realm ->
+                lines.addFirst(Component.translatable("screen.village-quest.compacts.map_emblem", realm.name(),
+                        CrownCompactsDesk.emblem(realm.emblem()))));
         if(state.tavernGuests().active(village.get().id())>=0)lines.add(Component.translatable("message.village-quest.guest.arrived",village.get().name(),key.anchorX(),key.anchorZ()));
         String prefix="screen.village-quest.building.";
         for(var trip:state.marketTravel().at(village.get().id()).stream().limit(5).toList()) {

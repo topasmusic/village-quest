@@ -74,7 +74,7 @@ power-loss behavior still require manual testing.
   Print a read-only reset, route, caravan, stuck-group, and orphan-entity report. Operators can use `/vq diagnose <player>` for another player.
 
 - `/vq town retrofit`
-  Request a Guild Corner in the village around you. If the decorative preset cannot fit, a compact Notice Post is placed on safe nearby ground. Stand beside your cleared area and retry: the local search checks densely around you, including forest villages. Necessary natural foliage/tree blocks may be cleared; buildings and containers stay protected. Failed old reservations and missing or deliberately removed generated boards can recover through this explicit command. The required area must be loaded; a compact board occupies three blocks of width and two of height, with a clear approach.
+  Request a Guild Corner in the village around you or retry a full structure for an existing generated compact post. A compact Notice Post can use a smaller site if the decorative preset cannot fit. Stand beside a cleared area and retry if needed. The compact search checks around you, including forest villages, and may clear natural vegetation. Buildings and containers stay protected. This command can also recover failed reservations and restore missing or deliberately removed generated boards. Use a loaded area with three blocks of width, two of height and a clear approach for a compact post.
 
 - `/vq routes guild`
   Show trade-guild rank, score, daily income, escrow, route specialization, road length, quality, and solved incidents.

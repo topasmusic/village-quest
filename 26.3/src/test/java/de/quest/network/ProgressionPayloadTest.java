@@ -36,10 +36,11 @@ final class ProgressionPayloadTest {
             assertEquals(991,buf.readInt()); assertEquals(0,buf.readableBytes());
         } finally { buf.release(); }
         assertThrows(IllegalArgumentException.class,() -> new Payloads.QuestTrackerPayload(true,List.of(entry("story:core:a"),entry("story:core:a"))));
-        assertThrows(IllegalArgumentException.class,() -> new Payloads.QuestTrackerPayload(true,Collections.nCopies(33,entry("story:core:a"))));
+        assertThrows(IllegalArgumentException.class,() -> new Payloads.QuestTrackerPayload(true,
+                Collections.nCopies(TrackerEntry.MAX_ENTRIES+1,entry("story:core:a"))));
     }
     @Test void malformedCountsAreRejectedBeforeEntryReadsAndOldChannelsAreNotReused() {
-        for(int count:new int[]{-1,33,Integer.MAX_VALUE}) {
+        for(int count:new int[]{-1,TrackerEntry.MAX_ENTRIES+1,Integer.MAX_VALUE}) {
             var buf=buffer();
             try { buf.writeBoolean(true); buf.writeVarInt(count);
                 assertThrows(IllegalArgumentException.class,() -> Payloads.QuestTrackerPayload.CODEC.decode(buf));
@@ -52,18 +53,25 @@ final class ProgressionPayloadTest {
     @Test void fullJournalRoundTripIncludesBothStoriesLocalAndCommissionBeforeSentinel() throws Exception {
         var quests=List.of("story:core:failing_harvest","story:kingdom:living_kingdoms","story:local:1:shared_table","story:commission:legacy:winter_feed")
                 .stream().map(id -> new JournalActiveQuest(entry(id),List.of(Component.literal("Complete details")),-1)).toList();
+        var realms = List.of(new Payloads.JournalRealm(UUID.randomUUID(), Component.literal("A kingdom"),
+                List.of(Component.literal("Current project and prerequisites")), List.of(Component.literal("A completed project"))));
         var fields=Payloads.JournalPayload.class.getRecordComponents(); var values=new Object[fields.length];
         for(int i=0;i<fields.length;i++) {
             var type=fields[i].getType();
             values[i]=type==int.class?Integer.valueOf(0):type==long.class?Long.valueOf(0):type==boolean.class?Boolean.FALSE
                     :type==Component.class?Component.empty():type==List.class?List.of():null;
             if(fields[i].getName().equals("activeQuests")) values[i]=quests;
+            if(fields[i].getName().equals("realms")) values[i]=realms;
+            if(type==Payloads.JournalDistinction.class) values[i]=Payloads.JournalDistinction.VISIBLE;
         }
         var constructor=Payloads.JournalPayload.class.getDeclaredConstructor(Arrays.stream(fields).map(java.lang.reflect.RecordComponent::getType).toArray(Class<?>[]::new));
         var payload=constructor.newInstance(values); var buf=buffer();
         try {
             Payloads.JournalPayload.CODEC.encode(buf,payload); buf.writeInt(881);
-            assertEquals(quests,Payloads.JournalPayload.CODEC.decode(buf).activeQuests());
+            var decoded = Payloads.JournalPayload.CODEC.decode(buf);
+            assertEquals(quests, decoded.activeQuests());
+            assertEquals(realms, decoded.realms());
+            assertEquals(Payloads.JournalDistinction.VISIBLE, decoded.distinction());
             assertEquals(881,buf.readInt()); assertEquals(0,buf.readableBytes());
         } finally {buf.release();}
     }

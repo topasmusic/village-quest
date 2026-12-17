@@ -1,0 +1,176 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+def buildChannel = providers.gradleProperty("build_channel").getOrElse("stable")
+        .trim()
+        .toLowerCase(Locale.ROOT)
+if (!["unreleased", "stable"].contains(buildChannel)) {
+    throw new GradleException("build_channel must be either 'unreleased' or 'stable'")
+}
+def unreleasedRevision = providers.gradleProperty("unreleased_revision").getOrElse("").trim()
+if (buildChannel == "unreleased" && !(unreleasedRevision ==~ /[1-9]\d*/)) {
+    throw new GradleException("unreleased_revision must be a positive integer for unreleased builds")
+}
+def resolvedModVersion = buildChannel == "stable"
+        ? project.mod_version.toString()
+        : "${project.mod_version}-unreleased.${unreleasedRevision}"
+
+version = resolvedModVersion
+group = project.maven_group
+
+def developerTools = buildChannel == 'unreleased'
+def metadataVersion = resolvedModVersion
+def modDisplayName = "Village Quest"
+if (developerTools) {
+    tasks.matching { it.name.startsWith('publish') }.configureEach {
+        doFirst { throw new GradleException('Unreleased development builds cannot be published') }
+    }
+}
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenCentral()
+    maven { url = "https://maven.fabricmc.net/" }
+}
+
+loom {
+    splitEnvironmentSourceSets()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testImplementation "org.mockito:mockito-core:5.20.0"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
+}
+
+def offlinePreviewTests = ['**/JournalV3RenderPreviewTest.class', '**/VqQaGalleryRenderTest.class']
+tasks.named("test").configure {
+    useJUnitPlatform()
+    // Native registry bootstrap plus the complete adapter suite exceed Gradle's 512 MiB default.
+    maxHeapSize = '1G'
+    exclude offlinePreviewTests
+}
+
+// Screen input regression tests need the split client classes and Minecraft API.
+sourceSets.test.compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+
+apply from: 'tools/localization-quality.gradle'
+
+def offlineQaGallery = tasks.register('offlineQaGallery', Test) {
+    group = 'verification'
+    description = 'Render the offline UI previews with production resources and test fixtures.'
+    dependsOn tasks.named('validateLocalization'), tasks.named('testClasses')
+    mustRunAfter tasks.named('test')
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include offlinePreviewTests
+    useJUnitPlatform()
+    // The four-language journal tour rasterizes hundreds of frames in its own JVM.
+    maxHeapSize = '1536M'
+    forkEvery = 1
+    // Other vanilla languages are optional cached client assets. English is bundled with Minecraft.
+    def minecraftAssets = new File(gradle.gradleUserHomeDir, 'caches/fabric-loom/assets')
+    systemProperty 'vq.preview.minecraftAssets', minecraftAssets.absolutePath
+    systemProperty 'vq.preview.minecraftVersion', project.minecraft_version
+    inputs.dir(new File(minecraftAssets, 'indexes')).optional()
+    ['journal-v3-preview', 'extra-v3-preview', 'family-v3-preview', 'qa-36-preview'].each { preview ->
+        outputs.dir layout.buildDirectory.dir("reports/${preview}")
+    }
+}
+tasks.named('verifyQuality').configure { dependsOn offlineQaGallery }
+tasks.named('check').configure { dependsOn offlineQaGallery }
+
+processResources {
+    inputs.property "version", metadataVersion
+    inputs.property "display_name", modDisplayName
+    filesMatching("fabric.mod.json") { expand "version": metadataVersion, "display_name": modDisplayName }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+def releaseArchivesBaseName = project.archives_base_name
+def releaseVersion = project.version.toString()
+def releaseMinecraftVersion = project.minecraft_version.toString()
+def releaseFileStem = "${releaseArchivesBaseName}-${releaseVersion}-mc${releaseMinecraftVersion}"
+
+// Keep historical templates available to the offline comparison tests.
+def historicalTemplates = [
+        'data/village-quest/structure/ferry_road/v1/**',
+        'data/village-quest/structure/ferry_road/v2/**',
+        'data/village-quest/structure/ferry_road/v3/**',
+        'data/village-quest/worldgen/structure/ferry_road/v2.json',
+        'data/village-quest/structure/forgotten_kingdom/*_unreleased_*.nbt',
+        'data/village-quest/structure/forgotten_kingdom/royal_forge.nbt',
+        'data/village-quest/structure/forgotten_kingdom/royal_castle.nbt',
+        'data/village-quest/structure/forgotten_kingdom/royal_crypt.nbt',
+        'data/village-quest/structure/forgotten_kingdom/last_watch.nbt',
+        'data/village-quest/structure/forgotten_kingdom/lost_cargo.nbt',
+        'data/village-quest/structure/forgotten_kingdom/old_workshop.nbt',
+        'data/village-quest/structure/hall/great_hall_unreleased_41.nbt',
+        'data/village-quest/structure/hall/unreleased_*/**'
+]
+
+tasks.named("jar").configure {
+    exclude historicalTemplates
+    archiveBaseName = releaseFileStem
+    archiveVersion = ""
+}
+
+tasks.named("sourcesJar").configure {
+    exclude historicalTemplates
+    archiveBaseName = releaseFileStem
+    archiveClassifier = "sources"
+    archiveVersion = ""
+
+    // Loom's default sources archive copies source resources verbatim, which
+    // would leave ${version} unresolved in fabric.mod.json.
+    filesMatching("fabric.mod.json") {
+        filter { line -> line.replace('${version}', metadataVersion).replace('${display_name}', modDisplayName) }
+    }
+}
+
+def bundledLicenseFiles = files(
+        "LICENSE",
+        "COPYING",
+        "COPYING.LESSER",
+        "LICENSE-MIT",
+        "THIRD_PARTY_ASSETS.md",
+        "THIRD_PARTY_NOTICES.md"
+)
+
+tasks.withType(Jar).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    inputs.files(bundledLicenseFiles)
+    from(bundledLicenseFiles) {
+        into("META-INF/village-quest")
+    }
+}
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+}

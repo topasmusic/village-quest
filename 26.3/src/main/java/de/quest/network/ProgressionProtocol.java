@@ -13,7 +13,8 @@ public final class ProgressionProtocol {
     private ProgressionProtocol() {}
     public static boolean require(ServerPlayer player) {
         if(player==null) return false;
-        if(ServerPlayNetworking.canSend(player,ExactVersionPayload.ID) && compatible(ServerPlayNetworking.canSend(player,ReputationPayloads.ViewPayload.ID),
+        if(ServerPlayNetworking.canSend(player,ExactVersionPayload.ID) && ServerPlayNetworking.canSend(player,ActiveQuestOverflowPayload.ID)
+                && compatible(ServerPlayNetworking.canSend(player,ReputationPayloads.ViewPayload.ID),
                 ServerPlayNetworking.canSend(player,ReputationPayloads.InteractionPayload.ID),ServerPlayNetworking.canSend(player,Payloads.JournalPayload.ID),
                 ServerPlayNetworking.canSend(player,Payloads.QuestTrackerPayload.ID),
                 ServerPlayNetworking.canSend(player,VillageNetworkPayloads.NoticeBoardPayload.ID),

@@ -15,22 +15,35 @@ public final class KingdomDiplomacyService {
         var server=player.level().getServer(); var state=LivingKingdomsState.get(server);
         var data=de.quest.data.QuestState.get(server).getPlayerData(player.getUUID());
         if(!actFromView(state,data,player.getUUID(),host,hostRevision,snapshot,pairRevision,choice,accept)) return false;
-        if(!accept) {
-            var type=KingdomDiplomacy.Type.values()[choice/3];
-            var person=state.people().ensure(snapshot.village(),KingdomPersonRegistry.Role.LEADER,0);
-            var need=KingdomMarketDemandService.current(player,snapshot.village());
-            var deal=state.diplomacy().between(host,snapshot.village(),type).orElseThrow();
-            var response=person.isEmpty()?new KingdomNegotiation.Answer(KingdomNegotiation.Reaction.UNKNOWN,deal.terms(),null,0):
-                    KingdomNegotiation.answer(person.get().personality(),type,deal.terms(),
-                    need.map(de.quest.village.LivingVillageNetworkState.VillageSnapshot::need).orElse(null),
-                    need.map(de.quest.village.LivingVillageNetworkState.VillageSnapshot::condition).orElse(null));
-            state.diplomacy().respond(deal,response);
-            player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
-                    "screen.village-quest.building.diplomacy_response."+response.personality()+"."+response.reaction().name().toLowerCase(Locale.ROOT),
-                    net.minecraft.network.chat.Component.translatable("screen.village-quest.building.diplomacy_terms."+response.preferred().ordinal()),
-                    response.need()==null?net.minecraft.network.chat.Component.empty():response.need().label()));
-        }
+        if(!accept) respondToOffer(player, state, host, snapshot.village(), KingdomDiplomacy.Type.values()[choice/3]);
         return true;
+    }
+
+    static boolean offerRoadTrade(net.minecraft.server.level.ServerPlayer player, LivingKingdomsState state,
+                                  PlayerQuestData data, UUID host, UUID other) {
+        var home = state.village(host).orElse(null);
+        var partner = state.village(other).orElse(null);
+        int choice = KingdomDiplomacy.Type.TRADE.ordinal() * 3 + KingdomDiplomacy.Terms.BALANCED.ordinal();
+        if (home == null || partner == null || !act(state, data, player.getUUID(), host, home.revision(),
+                other, partner.revision(), -1, choice, false)) return false;
+        respondToOffer(player, state, host, other, KingdomDiplomacy.Type.TRADE);
+        return true;
+    }
+
+    private static void respondToOffer(net.minecraft.server.level.ServerPlayer player, LivingKingdomsState state,
+                                       UUID host, UUID other, KingdomDiplomacy.Type type) {
+        var person=state.people().ensure(other,KingdomPersonRegistry.Role.LEADER,0);
+        var need=KingdomMarketDemandService.current(player,other);
+        var deal=state.diplomacy().between(host,other,type).orElseThrow();
+        var response=person.isEmpty()?new KingdomNegotiation.Answer(KingdomNegotiation.Reaction.UNKNOWN,deal.terms(),null,0):
+                KingdomNegotiation.answer(person.get().personality(),type,deal.terms(),
+                need.map(de.quest.village.LivingVillageNetworkState.VillageSnapshot::need).orElse(null),
+                need.map(de.quest.village.LivingVillageNetworkState.VillageSnapshot::condition).orElse(null));
+        state.diplomacy().respond(deal,response);
+        player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                "screen.village-quest.building.diplomacy_response."+response.personality()+"."+response.reaction().name().toLowerCase(Locale.ROOT),
+                net.minecraft.network.chat.Component.translatable("screen.village-quest.building.diplomacy_terms."+response.preferred().ordinal()),
+                response.need()==null?net.minecraft.network.chat.Component.empty():response.need().label()));
     }
     static List<LivingKingdomsState.VillageView> contacts(LivingKingdomsState state,PlayerQuestData data,UUID host) {
         var known=new TreeMap<UUID,LivingKingdomsState.VillageView>();

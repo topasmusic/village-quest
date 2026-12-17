@@ -28,10 +28,12 @@ public final class ReparationScreen extends CompatScreen {
     private int tab, villagePage, supportPage, logisticsScroll;
     private String focus = "", feedback = "";
     private boolean closeNotified;
+    private boolean dispatchChild;
     private final VillageTooltip tooltip = new VillageTooltip();
     private final List<Hit> hits = new ArrayList<>();
     public ReparationScreen(InteractionPayload data, Screen parent) {
         super(ReputationPanel.text("title")); this.data = data; this.parent = parent;
+        navigationParent(parent);
         tab = data.view().reparation() == null ? 0 : 1;
     }
     public UUID session() { return data.session(); }
@@ -54,8 +56,13 @@ public final class ReparationScreen extends CompatScreen {
         if (minecraft != null) UiTestTour.navigate(parent);
     }
     public void closeFromServer() { closeNotified = true; onClose(); }
+    public void suspendForDispatch() { dispatchChild = true; }
+    void resumeAfterDispatch() {
+        dispatchChild = false;
+        send(ActionPayload.PAGE, ReputationPayloads.NONE, 0, data.view().villagePage());
+    }
     @Override public void removed() {
-        if (!closeNotified && !data.preview()) { closeNotified = true; send(ActionPayload.CLOSE, ReputationPayloads.NONE, 0, 0); }
+        if (!dispatchChild && !closeNotified && !data.preview()) { closeNotified = true; send(ActionPayload.CLOSE, ReputationPayloads.NONE, 0, 0); }
         super.removed();
     }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
@@ -241,7 +248,9 @@ public final class ReparationScreen extends CompatScreen {
     }
     void openLogistics(boolean convoy) {
         logisticsScroll=0;
-        if(!convoy && data.dispatch().action()==ServiceView.DISPATCH && !data.preview()) send(ActionPayload.OPEN_DISPATCH,ReputationPayloads.NONE,0,0);
+        if(!convoy && data.dispatch().action()==ServiceView.DISPATCH && !data.preview())
+            de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.TRUST_DISPATCH,
+                    data.session() + " " + data.view().revision());
         else { tab=convoy?3:4; focus="logistics_back"; }
     }
     private void logisticsService(GuiGraphics g,int x,int y,boolean convoy,ServiceView access,int mx,int my) {

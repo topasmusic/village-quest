@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "village-quest:block/forge_master_plaque"
+    },
+    "facing=west": {
+      "model": "village-quest:block/forge_master_plaque",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "village-quest:block/forge_master_plaque",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "village-quest:block/forge_master_plaque",
+      "y": 270
+    }
+  }
+}

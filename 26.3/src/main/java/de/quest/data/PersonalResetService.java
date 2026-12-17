@@ -66,7 +66,8 @@ public final class PersonalResetService {
     public static boolean restart(ServerPlayer player){
         if(!thread(player) || !player.isAlive() || player.gameMode==null
                 || player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)return false;
-        if(!recoverBeforeActions(player) || !de.quest.shrine.VillageIntroRequestService.recoverBeforeActions(player))return false;
+        if(!recoverBeforeActions(player) || !de.quest.shrine.VillageIntroRequestService.recoverBeforeActions(player)
+                || !de.quest.shrine.OrdinaryDeliveryInventory.recover(player))return false;
         var state=QuestState.get(player.level().getServer());var proof=proof(player);
         try {
             var shared=shared(player);
@@ -76,6 +77,7 @@ public final class PersonalResetService {
             }
             if(!state.storyLanesWritable() || !shared.ready() || de.quest.shrine.VillageIntroRequestService.blocksActions(player.level(),player.getUUID()))return false;
             // Financial and generation preflight must precede even the non-destructive normalization.
+            de.quest.reward.StoryRewardService.capture(player,false);
             state.getPlayerData(player.getUUID()).personalRestart();PersonalResetItems.plan(player);
             PersonalResetItems.normalizeTransient(player);
             if(!PersonalResetSaveBarrier.persist(player,false))return false;

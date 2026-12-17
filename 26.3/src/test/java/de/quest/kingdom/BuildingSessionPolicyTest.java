@@ -9,6 +9,17 @@ import org.junit.jupiter.api.Test;
 final class BuildingSessionPolicyTest {
     private static final UUID ALICE = UUID.randomUUID(), BOB = UUID.randomUUID(), TOWN = UUID.randomUUID();
     private static final String DIM = "minecraft:overworld";
+    @Test void readingAtTheCouncilKeepsTheSessionWithoutChangingAnyRevision() {
+        var session = new BuildingSessionPolicy(ALICE, DIM, BlockPos.ZERO, 100);
+        for (long time = 300; time <= 2500; time += 200)
+            assertTrue(session.keepOpen(ALICE, DIM, BlockPos.ZERO, time));
+        assertEquals(0, session.revision());
+        assertEquals(BuildingSessionPolicy.Access.ALLOWED, session.validate(ALICE,DIM,BlockPos.ZERO,2510,0));
+        assertFalse(session.keepOpen(ALICE, DIM, BlockPos.ZERO.offset(9,0,0), 3500));
+        assertFalse(session.keepOpen(ALICE, DIM, BlockPos.ZERO, 3701));
+        assertEquals(BuildingSessionPolicy.Access.EXPIRED,session.validate(ALICE,DIM,BlockPos.ZERO,3701,0));
+    }
+
     @Test void sessionRejectsAnotherPlayerAnotherDimensionDistantExpiredAndReplayedActions() {
         var session = new BuildingSessionPolicy(ALICE, DIM, BlockPos.ZERO, 100);
         assertEquals(BuildingSessionPolicy.Access.ALLOWED, session.validate(ALICE, DIM, new BlockPos(7, 0, 0), 101, 0));

@@ -51,6 +51,10 @@ public final class GuiGraphics {
         extractor.blitSprite(pipeline, sprite, x, y, width, height);
     }
 
+    public void blitRegion(Identifier texture, int x0, int y0, int x1, int y1, float u0, float u1, float v0, float v1) {
+        extractor.blit(texture, x0, y0, x1, y1, u0, u1, v0, v1);
+    }
+
     public int drawString(Font font, String text, int x, int y, int color) {
         extractor.text(font, text, x, y, color);
         return x;
@@ -104,6 +108,10 @@ public final class GuiGraphics {
 
     public void setTooltipForNextFrame(Font font, List<Component> tooltip, int x, int y) {
         textTooltip.set(tooltip);
+    }
+
+    public void setTooltipNear(List<Component> tooltip, net.minecraft.client.gui.navigation.ScreenRectangle area) {
+        textTooltip.setNear(tooltip, area);
     }
 
     /** VQ text hints draw once, after board transforms, at the physical pointer. */

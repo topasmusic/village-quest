@@ -43,6 +43,7 @@ final class GuildNoticePostProgressionResourceTest {
                 "GuildTownService.java"));
 
         assertTrue(service.contains("grantReward(data, \"guild_waymarker\")"));
-        assertTrue(service.contains("giveNamed(player, ModItems.GUILD_NOTICE_POST"));
+        assertTrue(service.contains("grantWaymarker ? named(ModItems.GUILD_NOTICE_POST"));
+        assertTrue(service.contains("if (VanillaRewardService.queueQuestGoods(world, player,"));
     }
 }

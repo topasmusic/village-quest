@@ -88,6 +88,7 @@ final class VillageNoticeLocalAccessTest {
              var guild = mockStatic(de.quest.guild.VillageGuildService.class);
              var social = mockStatic(de.quest.reputation.SocialReputationService.class);
              var atmosphere = mockStatic(VillageAtmosphereService.class);
+             var storage = OrdinaryDeliveryTestStorage.forPlayer(player);
              var intro = mockStatic(VillageIntroRequestService.class,CALLS_REAL_METHODS);
              var wire = mockStatic(ServerPlayNetworking.class)) {
             intro.when(() -> VillageIntroRequestService.recoverBeforeActions(player)).thenReturn(true);

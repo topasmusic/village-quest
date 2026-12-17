@@ -65,4 +65,34 @@ final class ProgressionDependencyContractTest {
             assertEquals(-1,data.getWeeklyRewardCycle(),"No weekly payout is required by these prerequisites");
         }
     }
+
+    @org.junit.jupiter.api.Test void storyAccessCoexistsWithTheNeedToReplaceAnAbandonedFirstVillage() {
+        var quests=QuestState.TYPE.codec().parse(NbtOps.INSTANCE,new CompoundTag()).getOrThrow();
+        var owner=UUID.randomUUID();
+        var data=quests.getPlayerData(owner);
+        var world=mock(ServerLevel.class);
+        var server=mock(MinecraftServer.class);
+        when(world.getServer()).thenReturn(server);
+        var kingdom=new de.quest.kingdom.LivingKingdomsState();
+        var coordinates=de.quest.village.VillageLifeState.VillageKey.overworld(32,64);
+        var village=kingdom.registerGenerated(coordinates,new net.minecraft.core.BlockPos(32,70,64),"Oak").orElseThrow();
+        data.setTradeRouteFlag("guild_intro.first_daily_completed",true);
+        data.setTradeRouteFlag("guild_intro.welcome_completed",true);
+        data.setTradeRouteInt("guild_intro.welcome_village",1);
+        data.setTradeRouteInt("bond_village_count",1);
+        data.setTradeRouteString(de.quest.shrine.VillageBondService.villageKey(0,"canonical_id"),village.id().toString());
+        data.setTradeRouteString(de.quest.shrine.VillageBondService.villageKey(0,"dimension"),"minecraft:overworld");
+        data.setTradeRouteInt(de.quest.shrine.VillageBondService.villageKey(0,"x"),32);
+        data.setTradeRouteInt(de.quest.shrine.VillageBondService.villageKey(0,"z"),64);
+        var life=mock(de.quest.village.VillageLifeState.class);
+        when(life.status(coordinates)).thenReturn(de.quest.village.VillageLifeState.Status.ABANDONED);
+        when(life.abandonmentCycle(coordinates)).thenReturn(1);
+        try (var quest=mockStatic(QuestState.class,CALLS_REAL_METHODS)) {
+            quest.when(()->QuestState.get(server)).thenReturn(quests);
+            data.setLastRewardDay(1);
+            var guidance=QuestGuidanceService.villageJourney(data,kingdom,life);
+            assertEquals(QuestGuidanceService.Status.RECOVERY,guidance.status());
+            assertTrue(de.quest.questmaster.QuestMasterProgressionService.isStoryCategoryUnlocked(world,owner));
+        }
+    }
 }

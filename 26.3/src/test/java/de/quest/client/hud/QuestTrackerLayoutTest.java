@@ -35,12 +35,15 @@ final class QuestTrackerLayoutTest {
             assertTrue(String.join(" ",rows).contains("Hay"));
         }
     }
-    @Test void shortObjectiveUsesAtMostTwoBodyRowsAt720p1080pAndGuiScalesTwoThroughFour() {
+    @Test void wrappingPreservesTheWholeObjectiveAt720p1080pAndGuiScalesTwoThroughFour() {
         var font=mock(Font.class); when(font.width(anyString())).thenAnswer(c -> ((String)c.getArgument(0)).length()*6);
         for(int viewport:new int[]{1280,1920}) for(int scale:new int[]{2,3,4}) {
             int width=Math.min(220,viewport/scale-36);
-            var rows=QuestTrackerHud.objectiveLines(font,net.minecraft.network.chat.Component.literal("Bring the supplies to the village Questmaster ".repeat(10)),width);
-            assertEquals(2,rows.size()); for(var row:rows) assertTrue(font.width(row)<=width);
+            String objective="Bring the supplies to the village Questmaster ".repeat(4).strip();
+            var rows=QuestTrackerHud.objectiveLines(font,net.minecraft.network.chat.Component.literal(objective),width);
+            assertTrue(rows.size()>2);
+            assertEquals(objective,String.join(" ",rows));
+            for(var row:rows) assertTrue(font.width(row)<=width);
         }
     }
     @Test void longObjectiveIdentifiersFitTheHudWithoutLosingAnyGlyphs() throws Exception {
@@ -52,5 +55,26 @@ final class QuestTrackerLayoutTest {
             assertEquals(original,String.join("",lines));
             for(String line:lines) assertTrue(font.width(line)<=width);
         }
+    }
+
+    @Test void aCompactHudStepKeepsTheJournalsRouteVillageAndCargo() {
+        var goal=net.minecraft.network.chat.Component.translatable("message.village-quest.promise.next.contract",
+                2,net.minecraft.network.chat.Component.literal("Rivermead"),net.minecraft.network.chat.Component.literal("Wheat"));
+        var compact=de.quest.quest.QuestShortObjective.hud(goal);
+        var hud=(net.minecraft.network.chat.contents.TranslatableContents)compact.getContents();
+        var journal=(net.minecraft.network.chat.contents.TranslatableContents)goal.getContents();
+        assertEquals("quest.village-quest.tracker.promise.contract",hud.getKey());
+        assertEquals("message.village-quest.promise.next.contract",journal.getKey());
+        assertArrayEquals(journal.getArgs(),hud.getArgs());
+    }
+
+    @Test void completedStepWrapsWithoutLosingTextOnNarrowHud() {
+        var font=mock(Font.class);
+        when(font.width(anyString())).thenAnswer(call -> ((String)call.getArgument(0)).length()*6);
+        String objective="Lies die Runen an diesem Ort (1/3).";
+        var lines=QuestTrackerHud.recentCompletionLines(font,net.minecraft.network.chat.Component.literal(objective),108);
+        assertTrue(lines.size()>1);
+        assertEquals("✓ "+objective,String.join(" ",lines));
+        assertTrue(lines.stream().allMatch(line->font.width(line)<=108));
     }
 }

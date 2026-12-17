@@ -55,7 +55,13 @@ public final class KingdomMarketUiService {
         var policy=new MarketSessionPolicy(actor.getUUID(),world.dimension().identifier().toString(),current.person.id(),npc.getUUID(),
                 current.person.generation(),current.visit.id(),now);
         var desk=new Desk(policy); desks.put(actor.getUUID(),desk);
-        refresh(actor,current,desk,true,MarketPayloads.Feedback.UPDATED); return true;
+        refresh(actor,current,desk,true,MarketPayloads.Feedback.UPDATED);
+        return desk.last != null;
+    }
+
+    static boolean canOpen(ServerPlayer actor, KingdomNpcEntity trader) {
+        return actor.hasLineOfSight(trader) && ServerPlayNetworking.canSend(actor, MarketPayloads.View.ID)
+                && context(actor, trader).isPresent();
     }
     public static void handle(MinecraftServer server,ServerPlayer actor,MarketPayloads.Action action) {
         if(server==null || actor==null || action==null || !server.isSameThread()) return;
@@ -68,7 +74,13 @@ public final class KingdomMarketUiService {
         var access=policy.validate(actor.getUUID(),action.session(),current.world.dimension().identifier().toString(),
                 current.npc.getUUID(),current.person.generation(),now,action.revision());
         if(access==MarketSessionPolicy.Access.INVALID || access==MarketSessionPolicy.Access.EXPIRED) { close(server,actor,true); return; }
-        if(access==MarketSessionPolicy.Access.STALE) { resend(actor,desk); return; }
+        if(access==MarketSessionPolicy.Access.STALE) { resend(actor,current,desk); return; }
+        if (action.kind()==MarketPayloads.Kind.DIALOG) {
+            if (!actor.hasLineOfSight(current.npc) || actor.distanceToSqr(current.npc)>36) return;
+            close(server,actor,true);
+            KingdomNpcService.showMarketDialogue(current.world,actor,current.npc,current.person);
+            return;
+        }
         var feedback=MarketPayloads.Feedback.UPDATED;
         if(action.kind()==MarketPayloads.Kind.LOTS) policy.setLots(1);
         else if(action.kind()==MarketPayloads.Kind.REFRESH) {
@@ -113,7 +125,7 @@ public final class KingdomMarketUiService {
         if(state==null || policy==null || state.markets().readOnly()) return Optional.empty();
         var ledger=state.markets(); var visit=ledger.visitById(policy.visit()).orElse(null);
         var person=state.people().person(policy.trader()).orElse(null);
-        if(visit==null || !visit.open() || person==null || person.role()!=KingdomPersonRegistry.Role.MARKET_TRADER) return Optional.empty();
+        if(visit==null || !visit.open() || person==null || !person.role().marketTrader()) return Optional.empty();
         var trader=visit.traders().stream().filter(value -> value.person().equals(policy.trader())).findFirst().orElse(null);
         var home=trader==null?null:state.village(trader.home()).orElse(null); var host=state.village(visit.market()).orElse(null);
         if(trader==null || home==null || host==null || trader.goods().size()>8 || !trader.home().equals(person.village())) return Optional.empty();
@@ -155,7 +167,7 @@ public final class KingdomMarketUiService {
         if(!server.isSameThread() || !actor.isAlive() || actor.isRemoved() || actor.isSpectator() || npc.level()!=world
                 || !npc.isAlive() || npc.isRemoved() || actor.distanceToSqr(npc)>64 || !world.hasChunkAt(npc.blockPosition())) return Optional.empty();
         var state=LivingKingdomsState.get(server); if(state.markets().readOnly()) return Optional.empty();
-        var person=KingdomNpcService.available(world,npc).filter(value -> value.role()==KingdomPersonRegistry.Role.MARKET_TRADER).orElse(null);
+        var person=KingdomNpcService.available(world,npc).filter(value -> value.role().marketTrader()).orElse(null);
         if(person==null) return Optional.empty();
         if(!KingdomNpcService.tradeAllowed(world,actor,person.id(),person.visit()==null?person.village():person.visit())) return Optional.empty();
         var market=person.presence()==KingdomPersonRegistry.Presence.VISITING?person.visit():person.village();
@@ -177,16 +189,25 @@ public final class KingdomMarketUiService {
         var host=context.state.village(context.visit.market()).orElseThrow();
         int reputation=personal==null || !de.quest.reputation.SocialReputationService.enabled()?0:
                 MarketPricePolicy.reputation(personal.socialReputation().guildTrust(),personal.socialReputation().localTrust(host.legacyKey()));
-        long leaves=context.state.marketTravel().journey(context.person.id()).filter(j -> j.late()).isPresent()?13000:12000;
-        long departure=Math.max(0,leaves-Math.floorMod(context.world.getOverworldClockTime(),24000));
-        var view=snapshot(context.state,desk.policy,initial,CurrencyService.getBalance(context.world,actor.getUUID()),discount,now,sources && homeNeed,bond,reputation,departure,feedback);
+        var view=snapshot(context.state,desk.policy,initial,CurrencyService.getBalance(context.world,actor.getUUID()),discount,now,sources && homeNeed,bond,reputation,departureTicks(context),feedback);
         if(view.isEmpty()) { close(server,actor,true); return; }
-        desk.last=view.get(); desk.sent=now; ServerPlayNetworking.send(actor,view.get());
+        var snapshot=view.get();
+        desk.last=new MarketPayloads.View(snapshot.session(),snapshot.revision(),snapshot.initial(),snapshot.active(),
+                snapshot.trader(),snapshot.home(),snapshot.market(),snapshot.lots(),snapshot.balance(),snapshot.budget(),
+                snapshot.factor(),snapshot.discount(),snapshot.rows(),snapshot.feedback(),snapshot.departureTicks(),
+                NpcPortrait.texture(context.npc));
+        desk.sent=now;
+        ServerPlayNetworking.send(actor,desk.last);
     }
-    private static void resend(ServerPlayer actor,Desk desk) {
+    private static long departureTicks(Context context) {
+        long leaves=context.state.marketTravel().journey(context.person.id()).filter(j -> j.late()).isPresent()?13000:12000;
+        return Math.max(0,leaves-Math.floorMod(context.world.getOverworldClockTime(),24000));
+    }
+    private static void resend(ServerPlayer actor,Context context,Desk desk) {
         var view=desk.last;
         if(view!=null) ServerPlayNetworking.send(actor,new MarketPayloads.View(view.session(),view.revision(),false,view.active(),view.trader(),view.home(),
-                view.market(),view.lots(),view.balance(),view.budget(),view.factor(),view.discount(),view.rows(),view.feedback(),view.departureTicks()));
+                view.market(),view.lots(),view.balance(),view.budget(),view.factor(),view.discount(),view.rows(),
+                view.feedback(),departureTicks(context),view.portrait()));
     }
     private static void tick(MinecraftServer server) {
         var desks=RUNTIMES.get(server); if(desks==null || desks.isEmpty()) return;

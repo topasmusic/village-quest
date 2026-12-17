@@ -26,6 +26,7 @@ public final class EncounterQuestScreen extends CompatScreen {
         try{
             int x=(width-W)/2,y=(height-H)/2,mx=responsiveMouseX(mouseX,W,H),my=responsiveMouseY(mouseY,W,H);controls.clear();
             KingdomUiAssets.panel(g,x,y,W,H);
+            NpcPortraitView.draw(g,view.portrait(),x+24,y+10,26);
             JournalV3Visuals.titlePlate(g,x+85,y+4,W-170);
             JournalV3Visuals.centeredHeading(g,font,view.name().getString(),x+94,y+12,W-188,1.05f,VillageUiTheme.INK);
             JournalV3Visuals.centeredHeading(g,font,view.title().getString(),x+30,y+47,W-60,1f,VillageUiTheme.INK);
@@ -42,7 +43,10 @@ public final class EncounterQuestScreen extends CompatScreen {
             if(maxScroll>0){int track=BOTTOM-TOP-12,thumb=Math.max(16,track*track/(track+maxScroll));int at=y+TOP+6+(track-thumb)*scroll/maxScroll;g.fill(x+W-29,at,x+W-27,at+thumb,0xFF326D66);}
             JournalV3Visuals.paper(g,x+24,y+BOTTOM+7,W-48,57);
             paragraph(g,view.reward(),x+32,y+BOTTOM+12,W-64,.75f,VillageUiTheme.INK);
-            g.renderItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.EMERALD),x+34,y+BOTTOM+37);
+            var emeralds=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.EMERALD,view.emeralds());
+            g.renderItem(emeralds,x+34,y+BOTTOM+37);
+            if (!emeralds.isEmpty() && mx>=x+34 && mx<x+190 && my>=y+BOTTOM+35 && my<y+BOTTOM+56)
+                g.setTooltipForNextFrame(font,getTooltipFromItem(minecraft,emeralds),mx,my);
             g.renderItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.EXPERIENCE_BOTTLE),x+200,y+BOTTOM+37);
             VillageUiTheme.drawStringScaled(g,font,Component.translatable("quest.village-quest.encounter.reward_items",view.emeralds()).getString(),x+54,y+BOTTOM+41,VillageUiTheme.INK,.8f);
             VillageUiTheme.drawStringScaled(g,font,Component.translatable("quest.village-quest.encounter.reward_levels",view.levels()).getString(),x+220,y+BOTTOM+41,VillageUiTheme.INK,.8f);

@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.*;
 final class StoryLaneDataTest {
     @ParameterizedTest @EnumSource(StoryArcType.class)
     void everyArcHasExactlyOneFixedLane(StoryArcType arc) {
-        assertEquals(arc == StoryArcType.LIVING_KINGDOMS ? StoryLane.KINGDOM : StoryLane.CORE,
+        assertEquals(arc == StoryArcType.LIVING_KINGDOMS || arc == StoryArcType.CROWNS_AND_COMPACTS
+                        ? StoryLane.KINGDOM : StoryLane.CORE,
                 StoryLane.forArc(arc));
     }
 
@@ -33,6 +34,27 @@ final class StoryLaneDataTest {
         data.setActiveStoryArc(StoryLane.CORE, StoryArcType.SILENT_FORGE);
         data.setActiveStoryArc(StoryLane.KINGDOM, null);
         assertEquals(StoryArcType.SILENT_FORGE, data.getActiveStoryArc());
+    }
+
+    @Test void pausingBindsToOneChapterAndKeepsOtherLaneAndProgress() {
+        var data = new PlayerQuestData();
+        var core = StoryArcType.NIGHT_BELLS;
+        var kingdom = StoryArcType.LIVING_KINGDOMS;
+        data.setActiveStoryArc(StoryLane.CORE, core);
+        data.setActiveStoryArc(StoryLane.KINGDOM, kingdom);
+        data.setStoryChapterProgress(core.id(), 1);
+        data.setStoryInt("saved_progress", 7);
+        assertFalse(data.setStoryPaused(core, 0, true));
+        assertTrue(data.setStoryPaused(core, 1, true));
+        assertFalse(data.setStoryPaused(core, 1, true));
+        assertTrue(data.isStoryPaused(core));
+        assertFalse(data.isStoryPaused(kingdom));
+        assertEquals(core, data.getActiveStoryArc(StoryLane.CORE));
+        assertEquals(7, data.getStoryInt("saved_progress"));
+        assertFalse(data.setStoryPaused(core, 0, false));
+        assertTrue(data.setStoryPaused(core, 1, false));
+        assertFalse(data.isStoryPaused(core));
+        assertEquals(7, data.getStoryInt("saved_progress"));
     }
 
     @ParameterizedTest @ValueSource(ints = {0, 1, 2, 3, 4})

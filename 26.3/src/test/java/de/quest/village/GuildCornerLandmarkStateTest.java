@@ -122,6 +122,53 @@ final class GuildCornerLandmarkStateTest {
     }
 
     @Test
+    void oldCompactBoardCanUpgradeOnceAndKeepsItsRootIfReplacementFails() {
+        var original = POST.west(10);
+        var saved = new GuildCornerLandmarkState();
+        saved.reserve(VILLAGE, original, GuildCornerLandmarkState.CornerFacing.EAST,
+                GuildCornerLandmarkState.CornerStyle.SNOWY,
+                GuildNoticePostSite.footprint(original, net.minecraft.core.Direction.EAST));
+        saved.markGenerated(VILLAGE);
+        var tag = GuildCornerLandmarkState.toNbt(saved);
+        tag.getListOrEmpty("landmarks").getCompoundOrEmpty(0).remove("decorated");
+        var state = GuildCornerLandmarkState.fromNbt(tag);
+        var compact = state.snapshot(VILLAGE).orElseThrow();
+
+        assertTrue(state.canUpgradeCompact(compact));
+        assertFalse(state.upgradeCompact(compact, POST, GuildCornerLandmarkState.CornerFacing.NORTH,
+                FOOTPRINT, () -> false));
+        assertEquals(compact, state.snapshot(VILLAGE).orElseThrow());
+        assertTrue(state.upgradeCompact(compact, POST, GuildCornerLandmarkState.CornerFacing.NORTH, FOOTPRINT,
+                () -> !state.markRemovedByPlayer(VILLAGE.dimension(), original)));
+        assertFalse(state.isGeneratedPost(VILLAGE.dimension(), original));
+        assertTrue(state.isGeneratedPost(VILLAGE.dimension(), POST));
+        assertEquals(1, state.size());
+
+        var reloaded = GuildCornerLandmarkState.fromNbt(GuildCornerLandmarkState.toNbt(state));
+        var upgraded = reloaded.snapshot(VILLAGE).orElseThrow();
+        assertEquals(POST, upgraded.cornerPos());
+        assertEquals(compact.style(), upgraded.style());
+        assertFalse(reloaded.canUpgradeCompact(upgraded));
+        assertTrue(reloaded.markRemovedByPlayer(VILLAGE));
+        assertTrue(reloaded.reopenForManualPlacement(VILLAGE));
+        assertTrue(reloaded.relocatePending(VILLAGE, original, compact.facing(), compact.footprint()));
+        assertTrue(reloaded.markGenerated(VILLAGE));
+        assertFalse(reloaded.canUpgradeCompact(reloaded.snapshot(VILLAGE).orElseThrow()));
+    }
+
+    @Test
+    void upgradesDoNotReplaceDeliberatelyRemovedOrPlayerPlacedBoards() {
+        var state = new GuildCornerLandmarkState();
+        state.reserve(VILLAGE, POST, GuildCornerLandmarkState.CornerFacing.NORTH,
+                GuildCornerLandmarkState.CornerStyle.SNOWY, GuildCornerLandmarkState.Footprint.singleBlock(POST));
+        state.markGenerated(VILLAGE);
+        state.markRemovedByPlayer(VILLAGE);
+        assertFalse(state.canUpgradeCompact(state.snapshot(VILLAGE).orElseThrow()));
+        state.recordPlayerPlacedPost(VILLAGE.dimension(), POST);
+        assertFalse(state.canUpgradeCompact(state.snapshot(VILLAGE).orElseThrow()));
+    }
+
+    @Test
     void partialLoadRetriesAreDelayedBoundedAndRemainManuallyRecoverable() {
         GuildCornerLandmarkState state = stateWithReservation();
         assertTrue(state.canAttemptAutomaticPlacement(VILLAGE, 100));

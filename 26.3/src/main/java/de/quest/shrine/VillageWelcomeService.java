@@ -1,6 +1,6 @@
 package de.quest.shrine;
 
-import net.minecraft.util.Prediction;
+import de.quest.reward.VanillaRewardService;
 import de.quest.content.story.ShadowsTradeRoadEncounterService;
 import de.quest.content.story.VillagerDialogueService;
 import de.quest.caravan.TradeRouteService;
@@ -90,6 +90,17 @@ public final class VillageWelcomeService {
                     GREETING_TARGET - 1));
         }
 
+        String greeting = GREETED_PREFIX + villager.getUUID();
+        var note = ItemStack.EMPTY;
+        if (data.hasTradeRouteFlag(ACTIVE) && !data.hasTradeRouteFlag(greeting)
+                && greetingCount(data) >= GREETING_TARGET - 1
+                && !de.quest.data.PersonalResetReceipts.has(data, "welcome")) {
+            note = keepsake(contact.contact().type());
+            if (!VanillaRewardService.queueItems(world, player, java.util.List.of(note))) {
+                player.sendSystemMessage(Component.translatable("quest.village-quest.reward.queue_full"), false);
+                return true;
+            }
+        }
         GreetingResult result = greet(data, villager.getUUID());
         if (result == GreetingResult.REPEATED) {
             VillagerDialogueService.sendDialogue(player, villager, Component.translatable(
@@ -99,17 +110,18 @@ public final class VillageWelcomeService {
 
         QuestState.get(world.getServer()).setDirty();
         if (result == GreetingResult.COMPLETED) {
-            boolean keepsakeIssued = false;
-            if (!de.quest.data.PersonalResetReceipts.has(data,"welcome")) {
-                de.quest.data.PersonalResetReceipts.record(data,"welcome");
-                giveKeepsake(player, contact.contact().type());
-                keepsakeIssued = true;
-            }
+            boolean keepsakeEarned = !note.isEmpty();
+            if (keepsakeEarned) de.quest.data.PersonalResetReceipts.record(data, "welcome");
             VillagerDialogueService.sendDialogue(player, villager, Component.translatable(
                     "message.village-quest.guild_intro.completed", contact.contact().type().label()));
-            if (keepsakeIssued) {
-                player.sendSystemMessage(Component.translatable("message.village-quest.guild_intro.keepsake_received")
-                    .withStyle(ChatFormatting.GOLD), false);
+            if (keepsakeEarned) {
+                VanillaRewardService.deliverItems(world, player);
+                var offeredNote = note;
+                if (VanillaRewardService.queuedItems(world, player).stream()
+                        .noneMatch(stack -> ItemStack.isSameItemSameComponents(stack, offeredNote))) {
+                    player.sendSystemMessage(Component.translatable("message.village-quest.guild_intro.keepsake_received")
+                            .withStyle(ChatFormatting.GOLD), false);
+                }
             }
             world.playSound(null, player.blockPosition(), SoundEvents.VILLAGER_CELEBRATE,
                     SoundSource.PLAYERS, 0.9f, 1.05f);
@@ -209,17 +221,14 @@ public final class VillageWelcomeService {
                 && targetVillage == VillageBondService.findVillage(data, marker.centerX(), marker.centerZ());
     }
 
-    private static void giveKeepsake(ServerPlayer player, VillageBondType type) {
+    private static ItemStack keepsake(VillageBondType type) {
         ItemStack keepsake = new ItemStack(Items.PAPER);
         keepsake.set(DataComponents.CUSTOM_NAME, Component.translatable(
                 "item.village-quest.village_welcome_note").withStyle(ChatFormatting.GOLD));
         keepsake.set(DataComponents.LORE, new ItemLore(java.util.List.of(
                 Component.translatable("item.village-quest.village_welcome_note.lore", type.label())
                         .withStyle(ChatFormatting.DARK_GRAY))));
-        if (!player.getInventory().add(keepsake)) {
-            player.drop(keepsake, false, Prediction.SERVER_ONLY);
-        }
-        player.inventoryMenu.broadcastChanges();
+        return keepsake;
     }
 
     static boolean hasEnoughVillagers(ServerLevel world,

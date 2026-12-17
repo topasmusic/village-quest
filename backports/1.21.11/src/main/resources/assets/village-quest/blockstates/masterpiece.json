@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "village-quest:block/masterpiece"
+    },
+    "facing=west": {
+      "model": "village-quest:block/masterpiece",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "village-quest:block/masterpiece",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "village-quest:block/masterpiece",
+      "y": 270
+    }
+  }
+}

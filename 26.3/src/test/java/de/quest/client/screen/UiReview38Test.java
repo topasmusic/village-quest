@@ -19,22 +19,24 @@ final class UiReview38Test {
     private record Rect(int x,int y,int w,int h) {
         boolean overlaps(Rect other) {return x<other.x+other.w && other.x<x+w && y<other.y+other.h && other.y<y+h;}
     }
-    @Test void routeJournalButtonCannotBeOverpaintedByFooterPaper()throws Exception {
+    @Test void routeBackButtonCannotBeOverpaintedByFooterPaper()throws Exception {
         try(var client=mockStatic(Minecraft.class);var theme=mockStatic(VillageUiTheme.class);
             var surface=mockStatic(de.quest.client.ui.SurfaceMapRenderer.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
-            var screen=UiTestTourScreens.create(new de.quest.commands.UiTestTourSteps.Step("routes","network"));
+            var screen=(TradeRouteMapScreen)UiTestTourScreens.create(new de.quest.commands.UiTestTourSteps.Step("routes","network"));
+            screen.showMap();
+            screen.navigationParent(mock(CompatScreen.class));
             screen.width=700;screen.height=440;
             var font=mock(Font.class);when(font.width(anyString())).thenAnswer(a->((String)a.getArgument(0)).length()*6);
             var field=Screen.class.getDeclaredField("font");field.setAccessible(true);field.set(screen,font);
             var g=mock(GuiGraphics.class);when(g.pose()).thenReturn(new org.joml.Matrix3x2fStack(32));
             var buttons=new ArrayList<Rect>();
-            String journal=Component.translatable("screen.village-quest.trade_route.back").getString();
-            theme.when(()->VillageUiTheme.drawButton(eq(g),eq(font),anyInt(),anyInt(),anyInt(),anyInt(),eq(journal),anyBoolean(),anyBoolean(),anyBoolean()))
+            String back=Component.translatable("gui.back").getString();
+            theme.when(()->VillageUiTheme.drawButton(eq(g),eq(font),anyInt(),anyInt(),anyInt(),anyInt(),eq(back),anyBoolean(),anyBoolean(),anyBoolean()))
                     .thenAnswer(a->{buttons.add(new Rect(a.getArgument(2),a.getArgument(3),a.getArgument(4),a.getArgument(5)));return null;});
             theme.when(()->VillageUiTheme.drawPaper(eq(g),anyInt(),anyInt(),anyInt(),anyInt()))
                     .thenAnswer(a->{var paper=new Rect(a.getArgument(1),a.getArgument(2),a.getArgument(3),a.getArgument(4));
-                        for(var button:buttons)assertFalse(paper.overlaps(button),"Later footer paper covers the Journal target");return null;});
+                        for(var button:buttons)assertFalse(paper.overlaps(button),"Later footer paper covers the Back target");return null;});
             screen.render(g,0,0,0);assertEquals(1,buttons.size());
         }
     }
@@ -52,10 +54,12 @@ final class UiReview38Test {
             var assets=mockStatic(de.quest.client.ui.KingdomUiAssets.class,CALLS_REAL_METHODS)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
             var text=Component.literal("Oakfield");
+            var cargo=mock(net.minecraft.world.item.ItemStack.class);
+            when(cargo.getHoverName()).thenReturn(Component.literal("Bread"));
             var data=new de.quest.network.VillageNetworkPayloads.RegionalDispatchPayload(0,64,0,text,text,text,
                     net.minecraft.world.item.ItemStack.EMPTY,0,false,true,java.util.List.of(
                     new de.quest.network.VillageNetworkPayloads.RegionalDispatchOfferData(10000,text,
-                    net.minecraft.world.item.ItemStack.EMPTY,8,4,8)));
+                    cargo,8,4,8)));
             var screen=new RegionalDispatchScreen(data);screen.width=700;screen.height=440;
             var font=mock(Font.class);when(font.width(anyString())).thenAnswer(a->((String)a.getArgument(0)).length()*6);
             var field=Screen.class.getDeclaredField("font");field.setAccessible(true);field.set(screen,font);

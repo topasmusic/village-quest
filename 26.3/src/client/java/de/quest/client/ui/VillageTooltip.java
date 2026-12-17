@@ -9,10 +9,15 @@ import net.minecraft.network.chat.Component;
 /** Short, wrapped hints drawn after the responsive board transform has ended. */
 public final class VillageTooltip {
     private List<Component> content = List.of();
+    private net.minecraft.client.gui.navigation.ScreenRectangle avoid;
 
-    public void clear() { content = List.of(); }
+    public void clear() { content = List.of(); avoid = null; }
     public void set(Component value) { set(List.of(value)); }
-    public void set(List<Component> values) { content = List.copyOf(values); }
+    public void set(List<Component> values) { content = List.copyOf(values); avoid = null; }
+    public void setNear(List<Component> values, net.minecraft.client.gui.navigation.ScreenRectangle area) {
+        set(values);
+        avoid = area;
+    }
 
     public void draw(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
         if (content.isEmpty()) return;
@@ -42,6 +47,13 @@ public final class VillageTooltip {
         if (y + boxHeight > screenHeight - 4) y = mouseY - boxHeight - 10;
         x = Math.clamp(x, 4, Math.max(4, screenWidth - boxWidth - 4));
         y = Math.clamp(y, 4, Math.max(4, screenHeight - boxHeight - 4));
+        if (avoid != null && x < avoid.right() && x + boxWidth > avoid.left()
+                && y < avoid.bottom() && y + boxHeight > avoid.top()) {
+            if (avoid.bottom() + 6 + boxHeight <= screenHeight - 4) y = avoid.bottom() + 6;
+            else if (avoid.top() - boxHeight - 6 >= 4) y = avoid.top() - boxHeight - 6;
+            else if (avoid.right() + 6 + boxWidth <= screenWidth - 4) x = avoid.right() + 6;
+            else if (avoid.left() - boxWidth - 6 >= 4) x = avoid.left() - boxWidth - 6;
+        }
         VillageUiTheme.drawPaper(graphics,x,y,boxWidth,boxHeight);
         for (int i = 0; i < lines.size(); i++)
             VillageUiTheme.drawStringScaled(graphics, font, lines.get(i), x + 6, y + 5 + i * step, VillageUiTheme.INK, scale);

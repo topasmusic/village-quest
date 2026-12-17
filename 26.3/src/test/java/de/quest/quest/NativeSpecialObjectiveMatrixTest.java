@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import de.quest.data.*;
 import de.quest.quest.special.*;
+import de.quest.registry.ModItems;
 import java.util.*;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.*;
@@ -15,12 +16,31 @@ import org.junit.jupiter.api.*;
 
 /** Actual special-quest journal producers over saved data, without ticks or a world. */
 final class NativeSpecialObjectiveMatrixTest {
+    private static Item oldRing, oldSeal, oldFlute, oldSmoker, oldCompass;
+
     @BeforeAll static void bootstrap() {
         net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();
         for(var item:net.minecraft.core.registries.BuiltInRegistries.ITEM)
             item.builtInRegistryHolder().bindComponents(net.minecraft.core.component.DataComponentMap.builder()
                     .set(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE,64)
                     .set(net.minecraft.core.component.DataComponents.ITEM_NAME,Component.translatable(item.getDescriptionId())).build());
+        oldRing = ModItems.STARREACH_RING;
+        oldSeal = ModItems.MERCHANT_SEAL;
+        oldFlute = ModItems.SHEPHERD_FLUTE;
+        oldSmoker = ModItems.APIARISTS_SMOKER;
+        oldCompass = ModItems.SURVEYORS_COMPASS;
+        ModItems.STARREACH_RING = Items.GOLD_INGOT;
+        ModItems.MERCHANT_SEAL = Items.COPPER_INGOT;
+        ModItems.SHEPHERD_FLUTE = Items.STICK;
+        ModItems.APIARISTS_SMOKER = Items.SMOKER;
+        ModItems.SURVEYORS_COMPASS = Items.COMPASS;
+    }
+    @AfterAll static void restoreRelics() {
+        ModItems.STARREACH_RING = oldRing;
+        ModItems.MERCHANT_SEAL = oldSeal;
+        ModItems.SHEPHERD_FLUTE = oldFlute;
+        ModItems.APIARISTS_SMOKER = oldSmoker;
+        ModItems.SURVEYORS_COMPASS = oldCompass;
     }
     private final UUID id=UUID.randomUUID();
     private final QuestState state=QuestState.TYPE.codec().parse(NbtOps.INSTANCE,new CompoundTag()).getOrThrow();

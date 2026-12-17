@@ -9,7 +9,9 @@ import net.minecraft.network.chat.ComponentSerialization;
 
 /** Presentation identity only; never a reward, permission or progression key. */
 public record TrackerEntry(String id, String category, Component title, Component shortObjective) {
-    public static final int MAX_ENTRIES=32;
+    public static final int MAX_ENTRIES=128;
+    // The registry supports 131,072 NPCs. The remaining slots cover all other independent quest types.
+    public static final int MAX_SNAPSHOT=132_096;
     public static final Set<String> CATEGORIES=Set.of("daily","weekly","story","special","pilgrim");
     public TrackerEntry {
         if (!validId(id) || !CATEGORIES.contains(category) || title==null || shortObjective==null)
@@ -22,6 +24,10 @@ public record TrackerEntry(String id, String category, Component title, Componen
     }
     public static List<TrackerEntry> checked(List<TrackerEntry> entries) {
         if(entries==null || entries.size()>MAX_ENTRIES) throw new IllegalArgumentException("Too many tracker entries");
+        return checkedSnapshot(entries);
+    }
+    public static List<TrackerEntry> checkedSnapshot(List<TrackerEntry> entries) {
+        if(entries==null || entries.size()>MAX_SNAPSHOT) throw new IllegalArgumentException("Too many tracker entries");
         var ids=new HashSet<String>();
         for(var entry:entries) if(entry==null || !ids.add(entry.id())) throw new IllegalArgumentException("Duplicate tracker identity");
         return List.copyOf(entries);

@@ -239,14 +239,21 @@ public final class VillageNetworkPayloads {
                                        Component village, Component title, Component detail,
                                        int first, int firstTarget, int second, int secondTarget,
                                        boolean sharedTable, ItemStack delivery, int deliveryCount,
-                                       NoticeBoardPayload requests, boolean preview) implements CustomPacketPayload {
+                                       NoticeBoardPayload requests, boolean preview, boolean opening) implements CustomPacketPayload {
+        public NoticeJourneyPayload(int worldX, int worldY, int worldZ, int stage, Component village, Component title,
+                                    Component detail, int first, int firstTarget, int second, int secondTarget,
+                                    boolean sharedTable, ItemStack delivery, int deliveryCount,
+                                    NoticeBoardPayload requests, boolean preview) {
+            this(worldX, worldY, worldZ, stage, village, title, detail, first, firstTarget, second, secondTarget,
+                    sharedTable, delivery, deliveryCount, requests, preview, false);
+        }
         public static final int INTRO = 0, AVAILABLE = 1, ACTIVE = 2, CHOOSE = 3,
                 READY = 4, REMEMBERED = 5, PAUSED = 6, AWAY = 7, QUESTMASTER = 8,
                 RESETTLEMENT = 9, RECOVERING = 10,
                 AFTERSTORY_AVAILABLE = 11, AFTERSTORY_ACTIVE = 12,
                 AFTERSTORY_READY = 13, AFTERSTORY_COMPLETE = 14;
         public static final Type<NoticeJourneyPayload> ID = new Type<>(
-                Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "notice_journey_v3"));
+                Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "notice_journey_v4"));
         public static final StreamCodec<RegistryFriendlyByteBuf, NoticeJourneyPayload> CODEC =
                 StreamCodec.of((buf, value) -> {
                     buf.writeInt(value.worldX()); buf.writeInt(value.worldY()); buf.writeInt(value.worldZ());
@@ -263,6 +270,7 @@ public final class VillageNetworkPayloads {
                     buf.writeBoolean(value.requests() != null);
                     if (value.requests() != null) NoticeBoardPayload.CODEC.encode(buf, value.requests());
                     buf.writeBoolean(value.preview());
+                    buf.writeBoolean(value.opening());
                 }, buf -> new NoticeJourneyPayload(buf.readInt(), buf.readInt(), buf.readInt(), buf.readVarInt(),
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
@@ -271,7 +279,7 @@ public final class VillageNetworkPayloads {
                         buf.readBoolean(), buf.readBoolean() ? ItemStack.STREAM_CODEC.decode(buf) : ItemStack.EMPTY,
                         buf.readVarInt(),
                         buf.readBoolean() ? NoticeBoardPayload.CODEC.decode(buf) : null,
-                        buf.readBoolean()));
+                        buf.readBoolean(), buf.readBoolean()));
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
@@ -360,9 +368,15 @@ public final class VillageNetworkPayloads {
                                        Component journey, int progressPercent, int etaSeconds,
                                        int roadQuality, Component roadStatus, Component availability,
                                        Component incident, Component cargo, Component quote,
-                                       boolean canViewRoute) implements CustomPacketPayload {
+                                       boolean canViewRoute, boolean opening) implements CustomPacketPayload {
+        public CaravanMasterPayload(UUID entityId, Component masterName, Component routeName, Component journey,
+                                    int progressPercent, int etaSeconds, int roadQuality, Component roadStatus,
+                                    Component availability, Component incident, Component cargo, Component quote, boolean canViewRoute) {
+            this(entityId, masterName, routeName, journey, progressPercent, etaSeconds, roadQuality, roadStatus,
+                    availability, incident, cargo, quote, canViewRoute, false);
+        }
         public static final Type<CaravanMasterPayload> ID = new Type<>(
-                Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "caravan_master"));
+                Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "caravan_master_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf, CaravanMasterPayload> CODEC =
                 StreamCodec.of((buf, value) -> {
                     buf.writeUUID(value.entityId());
@@ -377,6 +391,7 @@ public final class VillageNetworkPayloads {
                     ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, value.cargo());
                     ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, value.quote());
                     buf.writeBoolean(value.canViewRoute());
+                    buf.writeBoolean(value.opening());
                 }, buf -> new CaravanMasterPayload(buf.readUUID(),
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
@@ -386,7 +401,7 @@ public final class VillageNetworkPayloads {
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
                         ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf),
-                        ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), buf.readBoolean()));
+                        ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), buf.readBoolean(), buf.readBoolean()));
         @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 

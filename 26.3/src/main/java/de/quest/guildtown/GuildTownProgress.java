@@ -109,6 +109,16 @@ public final class GuildTownProgress {
         return true;
     }
 
+    public static boolean abandonStory(PlayerQuestData data) {
+        var story = storyById(activeStoryId(data));
+        if (story == null || !isActiveState(storyState(data, story)) || storyCompleted(data, story)) return false;
+        if (story == GuildTownStory.LONG_DRIVE) clearLongDriveEscort(data, true);
+        for (String part : List.of("state", "variant", "p1", "p2", "village")) data.setStoryInt(storyKey(story, part), 0);
+        data.setStoryInt(ACTIVE_STORY, 0);
+        data.setStoryInt(ACTIVE_STORY_VILLAGE, 0);
+        return true;
+    }
+
     public static boolean completeStory(PlayerQuestData data, GuildTownStory story) {
         if (data == null || story == null || activeStoryId(data) != story.id() || storyState(data, story) != READY) return false;
         data.setStoryInt(storyKey(story, "state"), COMPLETE);

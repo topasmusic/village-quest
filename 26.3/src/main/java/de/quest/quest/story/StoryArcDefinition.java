@@ -1,5 +1,7 @@
 package de.quest.quest.story;
 
+import de.quest.quest.ProgressionRequirement;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -14,7 +16,11 @@ public interface StoryArcDefinition {
     StoryChapterDefinition chapter(int chapterIndex);
 
     default boolean isUnlocked(ServerLevel world, UUID playerId) {
-        return true;
+        return unlockRequirements(world, playerId).stream().allMatch(ProgressionRequirement::satisfied);
+    }
+
+    default List<ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        return List.of();
     }
 
     default boolean shouldShowLockedEntry(ServerLevel world, UUID playerId) {

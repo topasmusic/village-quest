@@ -4,8 +4,6 @@ import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import de.quest.entity.PilgrimEntity;
 import de.quest.quest.special.MerchantSealQuestService;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -21,10 +19,6 @@ public final class MerchantSealItem extends Item {
         super(settings);
     }
 
-    @Override
-    public Component getName(ItemStack stack) {
-        return Component.translatable(this.getDescriptionId()).withStyle(ChatFormatting.GOLD);
-    }
 
     @Override
     public boolean isFoil(ItemStack stack) {

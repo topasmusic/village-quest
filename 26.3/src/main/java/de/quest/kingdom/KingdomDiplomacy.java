@@ -141,6 +141,7 @@ public final class KingdomDiplomacy {
         return !readOnly() && contract!=null && contract.equals(contracts.get(contract.id))
                 && payloads.getOrDefault(contract.id,new CompoundTag()).getBooleanOr("met",false);
     }
+
     List<KingdomPersonRegistry.View> reconcileMeetings() {
         var retired=new ArrayList<KingdomPersonRegistry.View>();
         if(readOnly()) return List.of();
@@ -148,7 +149,8 @@ public final class KingdomDiplomacy {
             UUID guest=host.equals(deal.left)?deal.right:deal.left;
             if(deal.revision<Long.MAX_VALUE && (state.anchors().knownDetached(host,BuildingScanner.Role.COUNCIL)
                     || state.anchors().knownDetached(guest,BuildingScanner.Role.COUNCIL))) {
-                retired.addAll(state.people().visitors(host).stream().filter(p -> p.village().equals(guest)).toList());
+                retired.addAll(state.people().visitors(host).stream().filter(p -> p.village().equals(guest)
+                        && state.people().visitOperation(p.id()).isEmpty()).toList());
                 releaseVisitor(deal,host); clearMeeting(deal.id); revise(deal,repairMeeting(deal)?Status.PAUSED:Status.PREPARED);
             }
         });
@@ -184,6 +186,7 @@ public final class KingdomDiplomacy {
         var local=state.people().ensure(host,KingdomPersonRegistry.Role.LEADER,0).orElseThrow();
         var visitor=state.people().ensure(guest,KingdomPersonRegistry.Role.LEADER,0).orElseThrow();
         if(local.presence()!=KingdomPersonRegistry.Presence.PRESENT || visitor.presence()!=KingdomPersonRegistry.Presence.VISITING
+                || state.people().visitOperation(visitor.id()).isPresent()
                 || !host.equals(visitor.visit()) || !Objects.equals(local.body(),localBody) || !Objects.equals(visitor.body(),visitorBody)
                 || !state.people().available(local.id(),local.generation(),localBody) || !state.people().available(visitor.id(),visitor.generation(),visitorBody)) return false;
         var tag=payloads.get(key).copy(); tag.putBoolean("met",true); payloads.put(key,tag);

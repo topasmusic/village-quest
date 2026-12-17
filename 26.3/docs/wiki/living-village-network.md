@@ -46,7 +46,9 @@ A Guild Notice Post offers three server-authoritative choices. Current need, pre
 
 On local visits, villages first try their decorative Guild Corner; a safe compact
 Notice Post supplies the same requests when the large structure cannot fit.
-This includes forests and older villages. `/vq town retrofit` retries near where
+Later visits can replace a generated compact post with the full structure
+once the village has a safe site. This includes forests and older villages.
+`/vq town retrofit` retries near where
 you stand and can recover a failed placement. Natural vegetation may be cleared;
 existing buildings and containers stay protected. Explicit retrofit also restores a deliberately removed generated board.
 The Journal's Trust page can be opened without a board, but local delivery

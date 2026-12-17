@@ -9,8 +9,13 @@ import org.junit.jupiter.api.Test;
 final class KingdomSkinAssetTest {
     private static final String ROOT="assets/village-quest/textures/entity/living_kingdoms/";
     private static final String[] FILES={"leader_speaker_m","leader_speaker_f","leader_mayor_m","leader_mayor_f",
+            "leader_count_m","leader_count_f","leader_sovereign_m","leader_sovereign_f",
             "tavern_keeper_m","tavern_keeper_f","warehouse_keeper_m","warehouse_keeper_f",
-            "merchant_m_01","merchant_m_02","merchant_m_03","merchant_f_01","merchant_f_02","merchant_f_03","caravan_f_01","guest_lutren","guest_siven","guest_marven","guest_ravel"};
+            "merchant_m_01","merchant_m_02","merchant_m_03","merchant_f_01","merchant_f_02","merchant_f_03","caravan_f_01","guest_lutren","guest_siven","guest_marven","guest_ravel",
+            "specialist_nela_0","specialist_nela_1","specialist_nela_2","specialist_tarin_0","specialist_tarin_1","specialist_tarin_2",
+            "specialist_bera_0","specialist_bera_1","specialist_bera_2",
+            "worker_carpenter_0","worker_carpenter_1","worker_carpenter_2",
+            "worker_mason_0","worker_mason_1","worker_mason_2"};
     private static final int[][] CUBES={{0,0,8,8,8},{16,16,8,12,4},{40,16,4,12,4},{0,16,4,12,4},{32,48,4,12,4},{16,48,4,12,4}};
     private BufferedImage image(String name) throws Exception {
         try(var stream=getClass().getClassLoader().getResourceAsStream(ROOT+name+".png")) {
@@ -33,8 +38,26 @@ final class KingdomSkinAssetTest {
                 int alpha=skin.getRGB(x,y)>>>24;
                 assertTrue(alpha==0 || alpha==255,name+" fractional alpha");
                 boolean headOverlay=x>=32 && y<16;
-                boolean garmentOverlay=name.startsWith("guest_") && x>=16 && x<40 && y>=32 && y<48;
+                boolean garmentOverlay=(name.startsWith("guest_") || name.startsWith("specialist_") || name.startsWith("worker_"))
+                        && x>=16 && x<40 && y>=32 && y<48;
                 if(!mask[x][y] && !headOverlay && !garmentOverlay) assertEquals(0,alpha,name+" unused UV");
+            }
+        }
+    }
+    @Test void specialistVariantsKeepFacesAndAreRegisteredWithDistinctHomeAccents() throws Exception {
+        var files = de.quest.kingdom.NpcSkinCatalog.FILES;
+        for (var profile : new String[]{"nela", "tarin", "bera"}) {
+            String prefix = "specialist_" + profile + "_";
+            var base = image(prefix + 0);
+            for (int variant = 0; variant < 3; variant++) {
+                assertEquals("living_kingdoms/" + prefix + variant,
+                        files.get(files.indexOf("living_kingdoms/" + prefix + 0) + variant));
+                var skin = image(prefix + variant);
+                for (int y = 0; y < 16; y++) for (int x = 0; x < 64; x++)
+                    assertEquals(base.getRGB(x, y), skin.getRGB(x, y), profile);
+                int accentX = profile.equals("tarin") ? 37 : 25;
+                assertEquals(255, skin.getRGB(accentX, 45) >>> 24);
+                if (variant != 0) assertNotEquals(base.getRGB(accentX, 45), skin.getRGB(accentX, 45));
             }
         }
     }
@@ -46,6 +69,22 @@ final class KingdomSkinAssetTest {
             for(int y=16;y<64;y++) for(int x=0;x<64;x++) clothesDiffer|=speaker.getRGB(x,y)!=mayor.getRGB(x,y);
             for(int y=0;y<16;y++) for(int x=32;x<64;x++) hat|=(mayor.getRGB(x,y)>>>24)==255;
             assertTrue(clothesDiffer); assertTrue(hat);
+        }
+    }
+    @Test void countAndSovereignHaveDistinctGarmentsAndKeepTheOriginalHead() throws Exception {
+        for (String sex : new String[]{"m", "f"}) {
+            var speaker = image("leader_speaker_" + sex);
+            var mayor = image("leader_mayor_" + sex);
+            var count = image("leader_count_" + sex);
+            var sovereign = image("leader_sovereign_" + sex);
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 32; x++) {
+                assertEquals(speaker.getRGB(x,y), count.getRGB(x,y));
+                assertEquals(speaker.getRGB(x,y), sovereign.getRGB(x,y));
+            }
+            assertFalse(java.util.Arrays.equals(mayor.getRGB(20,20,8,12,null,0,8), count.getRGB(20,20,8,12,null,0,8)));
+            assertFalse(java.util.Arrays.equals(count.getRGB(20,20,8,12,null,0,8), sovereign.getRGB(20,20,8,12,null,0,8)));
+            assertEquals(0xFFEFc66B, sovereign.getRGB(40,8));
+            assertEquals(0, count.getRGB(40,8) >>> 24);
         }
     }
     @Test void raisedHairLeavesLowerSideOpeningsAndRaphaelsBaldCrownUncovered() throws Exception {

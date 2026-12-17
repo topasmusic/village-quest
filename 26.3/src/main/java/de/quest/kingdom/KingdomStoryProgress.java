@@ -59,6 +59,25 @@ public final class KingdomStoryProgress {
                 (!data.getTradeRouteString("kingdoms.project.receipt."+village+"."+deed.name()).isEmpty()
                 || village.equals(target(data)) && has(data,deed));
     }
+    public static void abandonCurrentChapter(PlayerQuestData data, int chapter) {
+        UUID village = target(data);
+        if (chapter == 0) {
+            data.setTradeRouteString(TARGET,"");
+            data.setTradeRouteString(EPOCH,"");
+        }
+        var deeds = switch (chapter) {
+            case 2 -> java.util.List.of(Deed.MEET_LEADER,Deed.MEET_INNKEEPER,Deed.MEET_STOREKEEPER);
+            case 3 -> java.util.List.of(Deed.MARKET_TRADE,Deed.STORE_DELIVERY);
+            default -> java.util.List.<Deed>of();
+        };
+        for (var deed : deeds) {
+            if (!has(data,deed)) continue;
+            recordProject(data,village,deed,data.getTradeRouteString(RECEIPT+deed.name()),true);
+            data.setTradeRouteString(RECEIPT+deed.name(),"");
+        }
+        if (chapter == 3 && village != null) data.setTradeRouteString(EPOCH,UUID.randomUUID().toString());
+    }
+
     public static boolean earned(PlayerQuestData data, LivingKingdomsState state, BuildingScanner.Role role) {
         UUID target=target(data);
         return target!=null && state!=null && state.village(target).isPresent()
@@ -76,7 +95,8 @@ public final class KingdomStoryProgress {
             case 1 -> earned(data,state,BuildingScanner.Role.INN) && earned(data,state,BuildingScanner.Role.MARKET) && earned(data,state,BuildingScanner.Role.STOREHOUSE) && hasMarketPlace(data,state);
             case 2 -> has(data,Deed.MEET_LEADER) && has(data,Deed.MEET_INNKEEPER) && has(data,Deed.MEET_STOREKEEPER);
             case 3 -> has(data,Deed.MARKET_TRADE) && has(data,Deed.STORE_DELIVERY);
-            case 4 -> has(data,Deed.FIRST_PROJECT);
+            case 4 -> has(data,Deed.FIRST_PROJECT)
+                    || data.getStoryChapterProgress(ARC) >= 4 && state.recognition().level(target(data)) >= 1;
             default -> false;
         };
     }

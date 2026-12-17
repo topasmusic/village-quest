@@ -18,8 +18,44 @@ import net.minecraft.world.phys.Vec3;
 public final class VanillaRewardService {
     private record Pending(ServerLevel world, String identity, boolean admin, ServerLevel location, Vec3 position, long expires) { }
     private static final Map<UUID, Pending> PENDING = new HashMap<>();
+    private record AutomaticDelivery(ServerPlayer player,ListTag claims,int first) {
+        boolean matches(ListTag current) {
+            return claims!=null && current.size()>=claims.size()
+                    && current.subList(0,claims.size()).equals(claims);
+        }
+    }
+    private static final Map<UUID, AutomaticDelivery> AUTO_DELIVERY = new LinkedHashMap<>();
     private static final RewardChoiceSessions SESSIONS = new RewardChoiceSessions();
-    public static void clearPersonalSession(UUID player) { PENDING.remove(player); SESSIONS.clear(player); }
+    public static void register() { RewardItemDelivery.register(); }
+    public static void scheduleDelivery(ServerPlayer player) {
+        AUTO_DELIVERY.putIfAbsent(player.getUUID(),new AutomaticDelivery(player,null,0));
+    }
+
+    private static void scheduleQuestDelivery(ServerPlayer player,ListTag claims,int first) {
+        var previous=AUTO_DELIVERY.get(player.getUUID());
+        if (previous!=null && previous.matches(claims)) first=previous.first();
+        AUTO_DELIVERY.put(player.getUUID(),new AutomaticDelivery(player,claims.copy(),first));
+    }
+
+    /** Check before consuming turn-in items. The server thread keeps the capacity stable until completion. */
+    public static boolean canQueueQuestGoods(ServerLevel world, ServerPlayer player, int stacks, boolean notifyPlayer) {
+        if (stacks == 0) return true;
+        if (!de.quest.shrine.VillageIntroRequestService.blocksActions(world, player.getUUID())
+                && state(world, player.getUUID()).canEnqueue(stacks)) return true;
+        if (notifyPlayer) player.sendSystemMessage(Component.translatable("quest.village-quest.reward.queue_full"), false);
+        return false;
+    }
+
+    /** Do not deliver until the caller has published the completion and any one-time awards. */
+    public static boolean queueQuestGoods(ServerLevel world, ServerPlayer player, ItemStack... goods) {
+        var items = java.util.Arrays.stream(goods).filter(item -> !item.isEmpty()).toList();
+        if (items.isEmpty()) return true;
+        if (!queueItems(world, player, items)) return false;
+        var claims = state(world, player.getUUID()).pending();
+        scheduleQuestDelivery(player, claims, claims.size() - items.size());
+        return true;
+    }
+    public static void clearPersonalSession(UUID player) { PENDING.remove(player); SESSIONS.clear(player); AUTO_DELIVERY.remove(player); }
     public static PlayerRewardState state(ServerLevel world, UUID player) { return QuestState.get(world.getServer()).getPlayerData(player).vanillaRewards(); }
     public static String dailyIdentity(String type) { return type + ":" + de.quest.util.QuestCalendarService.currentDay(); }
     public static String weeklyIdentity(String type) { return type + ":" + de.quest.util.QuestCalendarService.currentWeekCycle(); }
@@ -93,6 +129,22 @@ public final class VanillaRewardService {
         // The client closes the submitted screen; further earned choices reopen through /vq rewards claim.
     }
     public static void onTick(MinecraftServer server) {
+        var deliveries = AUTO_DELIVERY.values().iterator();
+        while (deliveries.hasNext()) {
+            var delivery = deliveries.next();
+            var player = delivery.player();
+            if (player.level().getServer() != server) continue;
+            deliveries.remove();
+            if (server.getPlayerList().getPlayer(player.getUUID()) != player) continue;
+            try {
+                if (delivery.claims()==null) deliverPending(player.level(), player);
+                else if (delivery.matches(state(player.level(),player.getUUID()).pending()))
+                    deliverPending(player.level(),player,true,delivery.first(),delivery.claims().size());
+            } catch (RuntimeException unavailable) {
+                de.quest.VillageQuest.LOGGER.warn("Automatic reward delivery could not finish for {}", player.getUUID(), unavailable);
+            }
+            break;
+        }
         PENDING.entrySet().removeIf(e -> {
             var pending = e.getValue();
             boolean remove = pending.world().getServer() != server || server.getPlayerList().getPlayer(e.getKey()) == null || pending.world().getGameTime() > pending.expires();
@@ -123,7 +175,8 @@ public final class VanillaRewardService {
         long amount = snapshot.getLongOr("currency", 0);
         if (amount > 0) CurrencyService.addBalance(world, player.getUUID(), amount);
         player.sendSystemMessage(Component.translatable("reward.village-quest.earned", snapshotSummary(snapshot)).withStyle(ChatFormatting.GOLD), false);
-        deliverPending(world, player);
+        // Persist after the enclosing quest completion has published its progress and base rewards.
+        if (!items.isEmpty()) scheduleQuestDelivery(player,pending,pending.size()-items.size());
     }
     public static void claimChoice(ServerLevel world, ServerPlayer player, String instance) {
         if (instance == null || instance.isEmpty()) return;
@@ -134,27 +187,70 @@ public final class VanillaRewardService {
     }
     public static int deliverItems(ServerLevel world,ServerPlayer player) {return deliverPending(world,player);}
     private static int deliverPending(ServerLevel world, ServerPlayer player) {
-        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,player.getUUID())) return 0;
-        if (!player.isAlive() || player.isSpectator()) return 0;
-        var state = state(world, player.getUUID()); if (!state.writable()) return 0;
-        var pending = state.pending(); var remaining = new ListTag(); int delivered = 0, rodsDelivered = 0;
-        for (var raw : pending) {
+        return deliverPending(world,player,true).delivered();
+    }
+
+    public record QueuedDelivery(ItemStack stack, int delivered) {}
+
+    /** Deliver and report the current quest's claims. A negative limit selects the whole queue. */
+    public static List<QueuedDelivery> deliverQuestItems(ServerLevel world,ServerPlayer player,int recentClaims) {
+        var claims = state(world, player.getUUID()).pending();
+        if (claims.isEmpty() || recentClaims == 0) return List.of();
+        int first = recentClaims < 0 ? 0 : Math.max(0, claims.size() - recentClaims);
+        var result = deliverPending(world,player,false,first,recentClaims<0?Integer.MAX_VALUE:claims.size());
+        var rows = new ArrayList<QueuedDelivery>();
+        for (int index = first; index < claims.size(); index++) {
             try {
-                var stack = RewardItems.decode(world, raw); int before = stack.getCount();
-                boolean blazeRods = stack.is(net.minecraft.world.item.Items.BLAZE_ROD);
-                player.getInventory().add(stack); int received = before - stack.getCount(); delivered += received;
-                if (blazeRods) rodsDelivered += received;
-                if (!stack.isEmpty()) remaining.add(RewardItems.encode(world, List.of(stack)).getFirst());
-            } catch (RuntimeException unavailableComponent) { remaining.add(raw.copy()); }
+                var stack = RewardItems.decode(world, claims.get(index));
+                if (!stack.isEmpty()) rows.add(new QueuedDelivery(stack, result.deliveredAt(index)));
+            } catch (RuntimeException unavailableComponent) { /* Keep opaque claims in the queue. */ }
         }
-        state.pending(remaining); QuestState.get(world.getServer()).setDirty();
-        // This is an actual owned acquisition, not a mined/mob-drop event. Commit
-        // the remaining entitlement before feedback, so a callback cannot requeue delivered goods.
-        if (rodsDelivered > 0) de.quest.quest.special.ShardRelicQuestService.onTrackedItemPickup(world, player,
-                new ItemStack(net.minecraft.world.item.Items.BLAZE_ROD), rodsDelivered);
-        if (!remaining.isEmpty()) player.sendSystemMessage(Component.translatable("reward.village-quest.pending", remaining.size())
-                .withStyle(style -> style.withColor(ChatFormatting.YELLOW).withClickEvent(new ClickEvent.RunCommand("/vq rewards claim"))), false);
-        return delivered;
+        return List.copyOf(rows);
+    }
+
+    public static List<ItemStack> queuedItems(ServerLevel world,ServerPlayer player) {
+        var result=new ArrayList<ItemStack>();
+        for(var raw:state(world,player.getUUID()).pending()) {
+            try { result.add(RewardItems.decode(world,raw)); }
+            catch(RuntimeException unavailableComponent) { /* Retain the untouched entry for later decoding. */ }
+        }
+        return List.copyOf(result);
+    }
+
+    private static RewardItemDelivery.Result deliverPending(ServerLevel world, ServerPlayer player,boolean announce) {
+        return deliverPending(world,player,announce,0,Integer.MAX_VALUE);
+    }
+
+    private static RewardItemDelivery.Result deliverPending(ServerLevel world,ServerPlayer player,boolean announce,int first,int end) {
+        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,player.getUUID())) return RewardItemDelivery.HELD;
+        if (!player.isAlive() || player.isSpectator()) return RewardItemDelivery.HELD;
+        var state = state(world, player.getUUID()); if (!state.writable()) return RewardItemDelivery.HELD;
+        if (state.pending().isEmpty()) return RewardItemDelivery.NONE;
+        if (!de.quest.shrine.OrdinaryDeliveryInventory.recover(player)
+                || de.quest.kingdom.KingdomMarketTransferService.inventoryAwaitingRecovery(player)) {
+            player.sendSystemMessage(Component.translatable("reward.village-quest.delivery_held"), false);
+            return RewardItemDelivery.HELD;
+        }
+        var quests = QuestState.get(world.getServer());
+        var shard = de.quest.registry.ModItems.MAGIC_SHARD;
+        int shardsBefore = shard == null ? 0 : de.quest.quest.daily.DailyQuestService.countInventoryItem(player, shard);
+        var result = RewardItemDelivery.deliver(player, quests,first,end,
+                count -> de.quest.quest.special.ShardRelicQuestService.onTrackedItemPickup(world, player,
+                        new ItemStack(net.minecraft.world.item.Items.BLAZE_ROD), count));
+        if (result.delivered() > 0 && shard != null) {
+            de.quest.questmaster.QuestMasterProgressionService.onMagicShardCountChanged(world, player, shardsBefore,
+                    de.quest.quest.daily.DailyQuestService.countInventoryItem(player, shard));
+        }
+        int waiting = state.pending().size();
+        if (result.held()) {
+            de.quest.VillageQuest.LOGGER.warn("Reward delivery awaiting recovery for {}", player.getUUID());
+            player.sendSystemMessage(Component.translatable("reward.village-quest.delivery_held"), false);
+        } else if (announce && waiting > 0) {
+            player.sendSystemMessage(Component.translatable("reward.village-quest.pending", waiting)
+                    .withStyle(style -> style.withColor(ChatFormatting.YELLOW)
+                            .withClickEvent(new ClickEvent.RunCommand("/vq rewards claim"))), false);
+        }
+        return result;
     }
     public static void firstBonus(ServerLevel world, ServerPlayer player, String key) {
         if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,player.getUUID())) return;
@@ -184,22 +280,72 @@ public final class VanillaRewardService {
         if(!CurrencyService.removeBalance(world,player.getUUID(),price)) return false;
         state.pending(pending);
         QuestState.get(world.getServer()).setDirty();
-        // Keep the paid claim on delivery problems; returning false here would encourage a refund.
-        try {deliverPending(world,player);}
-        catch(RuntimeException unavailableDelivery) {de.quest.VillageQuest.LOGGER.warn("Paid shop goods remain pending",unavailableDelivery);}
+        // The enclosing purchase can publish its associated quest/collection progress before the save.
+        scheduleDelivery(player);
         return true;
     }
 
     public static boolean enqueue(ServerLevel world, ServerPlayer player, List<ItemStack> items) {
-        var state = state(world, player.getUUID()); if (!state.writable()) return false;
-        var pending = state.pending(); var encoded = RewardItems.encode(world, items);
-        if (!state.canEnqueue(encoded.size())) return false;
+        if (!queueItems(world, player, items)) return false;
+        deliverPending(world, player);
+        return true;
+    }
+
+    /** The caller moves an existing claim into the same QuestState before attempting delivery. */
+    public static boolean queueItems(ServerLevel world, ServerPlayer player, List<ItemStack> items) {
+        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world, player.getUUID())) return false;
+        var state = state(world, player.getUUID());
+        if (!state.writable()) return false;
+        var pending = state.pending();
+        var encoded = RewardItems.encode(world, items);
+        if (encoded.isEmpty() || !state.canEnqueue(encoded.size())) return false;
         for (var item : encoded) pending.add(item.copy());
-        state.pending(pending); QuestState.get(world.getServer()).setDirty(); deliverPending(world,player); return true;
+        state.pending(pending);
+        QuestState.get(world.getServer()).setDirty();
+        return true;
+    }
+
+    public static boolean queueCommission(ServerLevel world, ServerPlayer player, String offerId) {
+        if (de.quest.shrine.VillageIntroRequestService.blocksActions(world, player.getUUID())) return false;
+        var state = state(world, player.getUUID());
+        if (!state.writable()) return false;
+        String identity = state.currentIdentity("shop");
+        var saved = state.snapshot("shop", identity);
+        if (!saved.getStringOr("key", "").equals("shop:" + offerId) || saved.getBooleanOr("redeemed", true)) return false;
+        var pending = state.pending();
+        var goods = saved.getListOrEmpty("items");
+        if (goods.isEmpty() || pending.size() + goods.size() > PlayerRewardState.MAX_PENDING) return false;
+        for (var item : goods) pending.add(item.copy());
+        if (state.redeem("shop", identity).isEmpty()) return false;
+        state.pending(pending);
+        QuestState.get(world.getServer()).setDirty();
+        return true;
     }
     public static List<Component> withSaved(ServerLevel world, UUID player, String slot, List<Component> lines) {
-        var result = new ArrayList<>(lines); var summary = savedSummary(world, player, slot, state(world,player).currentIdentity(slot));
-        if (!summary.getString().isEmpty()) result.add(summary);
+        var result = new ArrayList<>(lines);
+        var state=state(world,player);
+        var snapshot=state.snapshot(slot,state.currentIdentity(slot));
+        if (snapshot.isEmpty() || snapshot.getBooleanOr("redeemed",true)) return List.copyOf(result);
+        if (snapshot.contains("choices")) {
+            // Earned choices have their own preview after turn-in.
+            result.add(Component.translatable("reward.village-quest.after_turn_in"));
+            return List.copyOf(result);
+        }
+        var items=new ArrayList<Component>();
+        try {
+            for (var raw:snapshot.getListOrEmpty("items")) {
+                var stack=RewardItems.decode(world,raw);
+                if (!stack.isEmpty()) items.add(StoryRewardService.itemPreview(stack));
+            }
+        } catch (RuntimeException unavailable) {
+            result.add(Component.translatable("reward.village-quest.extra",snapshotSummary(snapshot)));
+            return List.copyOf(result);
+        }
+        long currency=snapshot.getLongOr("currency",0);
+        if (currency>0) result.add(StoryRewardService.text("preview",CurrencyService.formatBalance(currency)));
+        result.addAll(items);
+        if (currency==0 && items.isEmpty() && !snapshotSummary(snapshot).getString().isBlank())
+            result.add(Component.translatable("reward.village-quest.extra",snapshotSummary(snapshot)));
         return List.copyOf(result);
     }
     public static Component joinLines(List<Component> lines) {

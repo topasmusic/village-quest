@@ -20,8 +20,8 @@ public final class FriendsQuestUiService {
         Session(ServerLevel world,KingdomNpcEntity npc,String visit){body=npc.getUUID();server=world.getServer();dimension=world.dimension().identifier().toString();this.visit=visit;expires=server.overworld().getGameTime()+6000;}
     }
     public static Component ui(String key,Object... args){return Component.translatable("screen.village-quest.friends."+key,args);}
-    public static void disconnected(UUID player){SESSIONS.remove(player);}
-    public static void stopped(MinecraftServer server){SESSIONS.values().removeIf(s->s.server==server);}
+    public static void disconnected(UUID player){SESSIONS.remove(player);RaphaelQuestService.disconnected(player);}
+    public static void stopped(MinecraftServer server){SESSIONS.values().removeIf(s->s.server==server);RaphaelQuestService.stopped(server);}
     public static String who(int guest){return switch(guest){case 0->"lutte";case 1->"simon";case 2->"marius";default->"ravel";};}
     public static void open(ServerLevel world,ServerPlayer player,KingdomNpcEntity npc,String visit) {
         openLore(world,player,npc,visit,null);
@@ -29,9 +29,28 @@ public final class FriendsQuestUiService {
     public static void openLore(ServerLevel world,ServerPlayer player,KingdomNpcEntity npc,String visit,Component lore) {
         if(!ServerPlayNetworking.canSend(player,View.ID))return;
         var session=new Session(world,npc,visit);session.lore=lore==null?null:lore.copy();
-        if(valid(player,session).isEmpty())return;
+        var person = valid(player, session).orElse(null);
+        if (person == null) return;
+        if (person.guest() == 3 && RaphaelQuestService.progress(world,player.getUUID()).ready()) {
+            SESSIONS.remove(player.getUUID());
+            QuestActionDialogs.withSpeaker(player,npc,() -> RaphaelQuestService.turnIn(world,player));
+            return;
+        }
         SESSIONS.put(player.getUUID(),session);send(player,session,true);
     }
+    public static Set<Integer> nearbyGuests(ServerLevel world, ServerPlayer player) {
+        if (player.level() != world || !player.isAlive() || player.isSpectator()
+                || de.quest.shrine.VillageIntroRequestService.blocksActions(world, player.getUUID())) return Set.of();
+        var guests = new HashSet<Integer>();
+        var kingdoms = LivingKingdomsState.get(world.getServer());
+        for (var npc : world.getEntitiesOfClass(KingdomNpcEntity.class, player.getBoundingBox().inflate(8))) {
+            var view = KingdomNpcService.available(world, npc).orElse(null);
+            if (view == null || view.guest() < 0 || view.guest() > 3) continue;
+            if (atVisit(world, player, npc, view, kingdoms)) guests.add(view.guest());
+        }
+        return Set.copyOf(guests);
+    }
+
     private static Optional<KingdomPersonRegistry.View> valid(ServerPlayer player,Session s) {
         if(!player.isAlive() || player.isSpectator() || !(player.level() instanceof ServerLevel world)
                 || world.getServer()!=s.server || !world.dimension().identifier().toString().equals(s.dimension)
@@ -41,9 +60,15 @@ public final class FriendsQuestUiService {
         var person=KingdomNpcService.available(world,npc);if(person.isEmpty() || person.get().guest()<0 || person.get().guest()>3)return Optional.empty();
         var state=LivingKingdomsState.get(world.getServer());var v=person.get();
         if(!s.visit.equals(v.village()+":"+state.tavernGuests().visitToken(v.village())))return Optional.empty();
-        var inn=state.anchors().official(v.village(),BuildingScanner.Role.INN);
-        return inn.isPresent() && state.anchors().mayContinue(inn.get().id(),world.getServer().overworld().getGameTime())
-                && npc.blockPosition().distSqr(inn.get().position())<=64?person:Optional.empty();
+        return atVisit(world, player, npc, v, state) ? person : Optional.empty();
+    }
+
+    private static boolean atVisit(ServerLevel world, ServerPlayer player, KingdomNpcEntity npc,
+                                   KingdomPersonRegistry.View person, LivingKingdomsState state) {
+        if (!npc.isAlive() || npc.isSleeping() || player.distanceToSqr(npc) > 64 || !player.hasLineOfSight(npc)) return false;
+        var inn = state.anchors().official(person.village(), BuildingScanner.Role.INN);
+        return inn.isPresent() && state.anchors().mayContinue(inn.get().id(), world.getServer().overworld().getGameTime())
+                && npc.blockPosition().distSqr(inn.get().position()) <= 64;
     }
     static boolean matches(View shown,Action action,View current) {
         return shown!=null && shown.session().equals(action.session()) && shown.revision()==action.revision()
@@ -52,7 +77,8 @@ public final class FriendsQuestUiService {
                 && current.options().stream().anyMatch(o->o.enabled() && o.action().equals(action.action()));
     }
     public static void handle(ServerPlayer player,Action action) {
-        var s=SESSIONS.get(player.getUUID());if(s==null || !s.id.equals(action.session()))return;
+        var s=SESSIONS.get(player.getUUID());
+        if(s==null || !s.id.equals(action.session())) { RaphaelQuestService.handleNotebook(player, action); return; }
         if(action.action().equals("close")){SESSIONS.remove(player.getUUID());return;}
         var person=valid(player,s);if(person.isEmpty()){close(player,s);return;}
         var world=(ServerLevel)player.level();var current=view(world,player,s,person.get(),false,true);
@@ -62,7 +88,10 @@ public final class FriendsQuestUiService {
         }
         // Consume the displayed revision before executing. Repeated packets cannot repeat an operation.
         s.revision++;
-        FriendsQuestService.command(player,s.body.toString(),action.action());
+        de.quest.kingdom.QuestActionDialogs.withSpeaker(player,world.getEntity(s.body),()->{
+            if (person.get().guest() == 3) RaphaelQuestService.act(world, player, action.action(), false);
+            else FriendsQuestService.command(player,s.body.toString(),action.action());
+        });
         send(player,s,false);
     }
     public static void tick(MinecraftServer server) {
@@ -91,9 +120,10 @@ public final class FriendsQuestUiService {
     }
     private static View view(ServerLevel world,ServerPlayer player,Session s,KingdomPersonRegistry.View person,boolean initial,boolean valid) {
         String who=who(person.guest());var p=FriendsQuestService.progress(world,player.getUUID());
-        if(who.equals("ravel"))return new View(s.id,s.revision,initial,valid,who,0,false,person.displayName(),ui("conversation"),
-                s.lore==null?ui("conversation"):s.lore,List.of(),Component.empty(),List.of(),List.of(),List.of());
-        return snapshot(world,player,s.id,s.revision,initial,valid,who,person.displayName(),p);
+        var portrait=de.quest.kingdom.NpcPortrait.texture(world.getEntity(s.body));
+        if(who.equals("ravel")) return RaphaelQuestService.view(world, player, s.id, s.revision, initial, valid, person.displayName(), s.lore, false)
+                .withPortrait(portrait);
+        return snapshot(world,player,s.id,s.revision,initial,valid,who,person.displayName(),p).withPortrait(portrait);
     }
     static View snapshot(ServerLevel world,ServerPlayer player,UUID session,long revision,boolean initial,boolean valid,String who,Component name,FriendsQuestProgress p) {
         int stage=p.stage(who);boolean active=p.active(who),herbs=who.equals("simon") && stage==3 && p.number("simon.herbs")==1;

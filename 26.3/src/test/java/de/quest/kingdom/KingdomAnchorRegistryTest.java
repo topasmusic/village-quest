@@ -31,6 +31,37 @@ final class KingdomAnchorRegistryTest {
         assertFalse(registry.mayTrade(ANCHOR,120),"A real block change blocks new trades immediately");
         assertFalse(registry.mayContinue(ANCHOR,120),"A real block change revokes continuation immediately");
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs={41,44,47,50,53,56,59,62,65,68,71,74,77,80,83,86,89,92,95,98})
+    void maintainedCouncilAcceptsTheFirstRequestBetweenFullScans(long tick) {
+        var state=state();
+        var registry=state.anchors();
+        assertEquals(KingdomAnchorRegistry.Result.APPLIED,registry.bind(ACTOR,TOWN,0,ANCHOR,-1,POS,
+                Direction.SOUTH,BuildingScanner.Range.BASIC,report(BuildingScanner.Role.COUNCIL,BuildingScanner.Status.VALID,BED),0,0));
+        var world=org.mockito.Mockito.mock(net.minecraft.server.level.ServerLevel.class);
+        var server=org.mockito.Mockito.mock(net.minecraft.server.MinecraftServer.class);
+        var physical=org.mockito.Mockito.mock(net.minecraft.world.level.block.state.BlockState.class);
+        org.mockito.Mockito.when(world.getServer()).thenReturn(server);
+        org.mockito.Mockito.when(server.overworld()).thenReturn(world);
+        org.mockito.Mockito.when(world.getGameTime()).thenReturn(tick);
+        org.mockito.Mockito.when(world.hasChunkAt(POS)).thenReturn(true);
+        org.mockito.Mockito.when(world.hasChunk(org.mockito.ArgumentMatchers.anyInt(),org.mockito.ArgumentMatchers.anyInt())).thenReturn(true);
+        org.mockito.Mockito.when(world.getBlockState(POS)).thenReturn(physical);
+        var block=org.mockito.Mockito.mock(de.quest.content.block.KingdomAnchorBlock.class);
+        org.mockito.Mockito.when(physical.getBlock()).thenReturn(block);
+        org.mockito.Mockito.when(block.role()).thenReturn(BuildingScanner.Role.COUNCIL);
+        org.mockito.Mockito.when(physical.getValue(de.quest.content.block.KingdomAnchorBlock.FACING)).thenReturn(Direction.SOUTH);
+        var council=registry.official(TOWN,BuildingScanner.Role.COUNCIL).orElseThrow();
+        assertTrue(registry.maintainCached(ANCHOR,0,0,tick));
+        assertFalse(registry.maySpawn(ANCHOR,tick));
+        assertTrue(KingdomBuildingService.certifiedCouncil(world,state,council));
+        org.mockito.Mockito.when(world.hasChunkAt(POS)).thenReturn(false);
+        assertFalse(KingdomBuildingService.certifiedCouncil(world,state,council));
+        org.mockito.Mockito.when(world.hasChunkAt(POS)).thenReturn(true);
+        registry.invalidateEvidence(ANCHOR);
+        assertFalse(KingdomBuildingService.certifiedCouncil(world,state,council));
+    }
+
     @Test void aConflictingFullScanCannotBecomeTradeEvidenceThroughCacheMaintenance() {
         var state=state(); bind(state,ACTOR,0,ANCHOR,POS,0);
         UUID other=UUID.randomUUID(), otherAnchor=UUID.randomUUID(); BlockPos otherPos=POS.offset(5,0,0), otherBed=BED.offset(5,0,0);

@@ -31,12 +31,14 @@ final class TrustLogisticsNavigationTest {
         }
     }
     @Test void unlockedDispatchRequestsTheExistingBoardWithoutAcceptingCargo() {
-        try(var client=mockStatic(Minecraft.class); var transport=mockStatic(UiTestTour.class)) {
+        try(var client=mockStatic(Minecraft.class); var transport=mockStatic(UiTestTour.class);
+            var navigation=mockStatic(de.quest.client.network.UiNavigation.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
             var screen=screen(new ServiceView(1,"screen.village-quest.reputation.desk.logistics.ready",List.of()),ServiceView.unknown());
             screen.openLogistics(false);
-            transport.verify(()->UiTestTour.send(argThat(p->p instanceof ActionPayload a && a.action()==ActionPayload.OPEN_DISPATCH)));
-            transport.verifyNoMoreInteractions();
+            navigation.verify(()->de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.TRUST_DISPATCH,
+                    screen.session() + " 1"));
+            transport.verifyNoInteractions();
         }
     }
 }

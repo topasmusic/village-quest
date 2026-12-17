@@ -18,6 +18,7 @@ import net.minecraft.world.item.Items;
 public final class AmbientAdventurerEntityRenderer extends MobRenderer<AmbientAdventurerEntity,AvatarRenderState,QuestNpcPlayerModel> {
     public static final ModelLayerLocation LAYER=new ModelLayerLocation(Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID,"ambient_adventurer"),"main");
     private static final PlayerSkin[] SKINS=NpcNames.ambientProfiles().stream().map(p -> skin(p.texture())).toArray(PlayerSkin[]::new);
+    private static final PlayerSkin WIZARD_SKIN = skin(NpcNames.RUNE_WIZARD.texture());
     private final ItemModelResolver items;
     private final boolean standardHands;
     public AmbientAdventurerEntityRenderer(EntityRendererProvider.Context context) {
@@ -31,7 +32,7 @@ public final class AmbientAdventurerEntityRenderer extends MobRenderer<AmbientAd
         if(standardHands) ArmedEntityRenderState.extractArmedEntityRenderState(entity,state,items,delta);
         else QuestNpcHeldItemStateHelper.extractSafeHeldItemState(entity,state,items);
         if(entity.getMainHandItem().is(Items.TORCH)) state.rightArmPose=HumanoidModel.ArmPose.BLOCK;
-        state.skin=SKINS[entity.profileIndex()];
+        state.skin=entity.isRuneWizard() ? WIZARD_SKIN : SKINS[entity.profileIndex()];
     }
     @Override public Identifier getTextureLocation(AvatarRenderState state) { return (state.skin==null?SKINS[0]:state.skin).body().texturePath(); }
     private static PlayerSkin skin(String file) {

@@ -28,6 +28,10 @@ public final class PersonalResetReceipts {
         captureLegacy(data, data);
     }
     public static void captureLegacy(PlayerQuestData data, PlayerQuestData destination) {
+        de.quest.ferry.FerryWizard.preserveLegacyMapReceipts(data,destination);
+        if (de.quest.ferry.FerryWizard.earnedCirclet(data)) record(destination, "ferry.circlet");
+        for (var exhibit : de.quest.archive.GuildArchiveService.ArchiveItem.values())
+            if (de.quest.archive.GuildArchiveService.wasIssued(data, exhibit)) record(destination, "archive." + exhibit.id());
         for (var arc : StoryArcType.values()) storyPaidThrough(destination, arc,
                 data.getStoryCompleted().contains(arc.id()) ? arc.chapterCount() : data.getStoryChapterProgress(arc.id()));
         for (String who : new String[]{"simon", "lutte", "marius"}) friendPaidThrough(destination, who, data.getTradeRouteInt("friends." + who + ".stage"));

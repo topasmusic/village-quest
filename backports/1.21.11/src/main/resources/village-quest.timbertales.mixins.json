@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "de.quest.mixin.timbertales",
+  "plugin": "de.quest.compat.TimberTalesMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "TimberTalesEventsMixin",
+    "FallingTreeManagerMixin",
+    "CutVisualManagerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

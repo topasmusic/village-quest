@@ -539,6 +539,24 @@ public final class ShardRelicQuestService {
         };
     }
 
+    public static boolean canAbandon(ServerLevel world, ServerPlayer player) {
+        var data = data(world, player.getUUID());
+        return switch (data.getShardRelicQuestStage()) {
+            case TRIAL_ACTIVE, TRIAL_READY -> true;
+            case CACHE_HUNT -> !hasIssuedCacheRing(data) && !hasStarreachRing(player);
+            default -> false;
+        };
+    }
+
+    public static boolean abandon(ServerLevel world, ServerPlayer player) {
+        if (!canAbandon(world, player)) return false;
+        QuestMapHelper.removeOwnedMaps(player, "starreach_cache");
+        data(world, player.getUUID()).resetShardRelicQuest();
+        markDirty(world);
+        refreshQuestUi(world, player);
+        return true;
+    }
+
     public static boolean abandonCacheHunt(ServerLevel world, ServerPlayer player) {
         if (world == null || player == null) return false;
         PlayerQuestData data = data(world, player.getUUID());
@@ -557,9 +575,17 @@ public final class ShardRelicQuestService {
     private static boolean shouldOfferSpecialQuest(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
         return data.getShardRelicQuestStage() == ShardRelicQuestStage.NONE
                 && !data.isPendingSpecialOffer()
-                && ModItems.MAGIC_SHARD != null
-                && DailyQuestService.countInventoryItem(player, ModItems.MAGIC_SHARD) >= REQUIRED_SHARDS
+                && enoughShards(player)
                 && DailyQuestService.openQuestStatus(world, player.getUUID()) == null;
+    }
+
+    public static boolean enoughShards(ServerPlayer player) {
+        return ModItems.MAGIC_SHARD != null && DailyQuestService.countInventoryItem(player, ModItems.MAGIC_SHARD) >= REQUIRED_SHARDS;
+    }
+
+    public static Component shardRequirement(ServerPlayer player) {
+        int count = ModItems.MAGIC_SHARD == null ? 0 : DailyQuestService.countInventoryItem(player, ModItems.MAGIC_SHARD);
+        return Component.translatable("screen.village-quest.questmaster.special.shards.requirement", count, REQUIRED_SHARDS);
     }
 
     private static void showSpecialOffer(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
@@ -713,7 +739,7 @@ public final class ShardRelicQuestService {
         prepareCacheChestIfNearby(world, player, data);
         markDirty(world);
 
-        ItemStack map = createTreasureMap(world, data);
+        ItemStack map = createTreasureMap(world, data, player);
         giveOrDrop(player, map);
 
         Component divider = Component.literal("------------------------------").withStyle(ChatFormatting.GRAY);
@@ -734,7 +760,7 @@ public final class ShardRelicQuestService {
         return true;
     }
 
-    private static ItemStack createTreasureMap(ServerLevel world, PlayerQuestData data) {
+    private static ItemStack createTreasureMap(ServerLevel world, PlayerQuestData data, ServerPlayer owner) {
         int mapY = isCachePositionUnresolved(data) ? world.getSeaLevel() : data.getShardRelicChestY();
         ItemStack stack = MapItem.create(world, data.getShardRelicChestX(), data.getShardRelicChestZ(), (byte) 2, true, true);
         MapItem.renderBiomePreviewMap(world, stack);
@@ -748,7 +774,7 @@ public final class ShardRelicQuestService {
         stack.set(DataComponents.LORE, new ItemLore(List.of(
                 Component.translatable("item.village-quest.starreach_map.lore").withStyle(ChatFormatting.GRAY)
         )));
-        QuestMapHelper.tag(stack, "starreach_cache");
+        QuestMapHelper.tagOwned(stack, "starreach_cache", owner.getUUID());
         return stack;
     }
 
@@ -937,19 +963,23 @@ public final class ShardRelicQuestService {
     }
 
     private static boolean hasStarreachRing(ServerPlayer player) {
+        return !starreachRing(player).isEmpty();
+    }
+
+    private static ItemStack starreachRing(ServerPlayer player) {
         if (player == null || ModItems.STARREACH_RING == null) {
-            return false;
+            return ItemStack.EMPTY;
         }
         ServerLevel world = (ServerLevel) player.level();
         Inventory inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             if (GuildArchiveService.isValidOwnedStack(world, player, inventory.getItem(i),
                     ArchiveItem.STARREACH_RING)) {
-                return true;
+                return inventory.getItem(i);
             }
         }
         return GuildArchiveService.isValidOwnedStack(world, player, player.getOffhandItem(),
-                ArchiveItem.STARREACH_RING);
+                ArchiveItem.STARREACH_RING) ? player.getOffhandItem() : ItemStack.EMPTY;
     }
 
     private static void completeQuest(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
@@ -959,19 +989,10 @@ public final class ShardRelicQuestService {
         de.quest.network.GameplayStatsEvent.send(player, "quest", "completed", "special_relic");
         markDirty(world);
 
-        Component divider = Component.literal("------------------------------").withStyle(ChatFormatting.GRAY);
-        Component body = Component.empty()
-                .append(divider.copy())
-                .append(Component.literal("\n"))
-                .append(Texts.completedTitle(title(), ChatFormatting.AQUA))
-                .append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.shards.completed.1"))
-                .append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.shards.completed.2"))
-                .append(Component.literal("\n"))
-                .append(divider.copy());
-        player.sendSystemMessage(body, false);
-        world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.9f, 0.7f);
+        var ring=starreachRing(player);
+        if (!ring.isEmpty()) RelicQuestCompletion.present(player,title(),"shards",List.of(
+                de.quest.reward.StoryRewardService.rewardRow(ring,Component.translatable(
+                        "quest.village-quest.special.shards.completed.2"),true)));
         refreshQuestUi(world, player);
     }
 

@@ -33,6 +33,7 @@ public final class GameplayStatsSnapshot {
         if (ShepherdFluteQuestService.isActive(world,id)) active(player,"quest","special_shepherd_flute");
         if (ApiaristSmokerQuestService.isActive(world,id)) active(player,"quest","special_apiarist_smoker");
         if (SurveyorCompassQuestService.isActive(world,id)) active(player,"quest","special_surveyor_compass");
+        if (RaphaelQuestService.active(world,id)) active(player,"quest","special_raphael");
         var friends = FriendsQuestService.progress(world,id);
         if (friends.number("simon.herbs")==1) active(player,"quest","special_simon_herbs");
         for (String who : new String[]{"simon","lutte","marius"}) if (friends.active(who))

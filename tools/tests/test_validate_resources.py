@@ -4,6 +4,7 @@ import inspect
 import json
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,39 @@ validator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validator)
 
 class LocaleEncodingTest(unittest.TestCase):
+    def test_french_requires_key_parity_and_rejects_broken_translations(self):
+        tools = validator.ROOT / '26.3/tools'
+        spec = importlib.util.spec_from_file_location('validate_resources_26_3', tools / 'validate_resources.py')
+        standalone = importlib.util.module_from_spec(spec)
+        with patch.object(sys, 'path', [str(tools), *sys.path]):
+            spec.loader.exec_module(standalone)
+
+        translated = 'text.village-quest.test.live'
+        fallback = 'text.village-quest.test.fallback'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lang = root / 'src/main/resources/assets/village-quest/lang'
+            lang.mkdir(parents=True)
+            for locale in ("en_us", "de_de", "es_es"):
+                (lang / f'{locale}.json').write_text(json.dumps({translated: 'Town %s', fallback: 'Quest'}), encoding='utf-8')
+            catalog = lang / 'fr_fr.json'
+            with patch.object(standalone, 'ROOT', root):
+                for value, expected in (
+                    ({translated: 'Village %s', fallback: 'Quête'}, None),
+                    ({translated: 'Village %s'}, 'missing keys'),
+                    ({translated: 'Village', fallback: 'Quête'}, 'placeholder mismatch'),
+                    ({translated: '', fallback: 'Quête'}, 'empty locale text'),
+                    ({translated: 'Ville \u202e%s', fallback: 'Quête'}, 'unexpected control character'),
+                    ({translated: 'Village %s', fallback: 'Quête', 'obsolete.key': 'Ancien'}, 'extra keys'),
+                ):
+                    with self.subTest(value=value):
+                        catalog.write_text(json.dumps(value), encoding='utf-8')
+                        _, errors = standalone.validate()
+                        if expected is None:
+                            self.assertEqual([], errors)
+                        else:
+                            self.assertTrue(any(expected in error for error in errors), errors)
+
     def errors(self, value):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

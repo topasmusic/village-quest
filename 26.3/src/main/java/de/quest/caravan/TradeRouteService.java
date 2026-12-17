@@ -264,7 +264,7 @@ public final class TradeRouteService {
     private static final int CARAVAN_STUCK_SECONDS = 9;
     private static final int CARAVAN_RECOVERY_GRACE_SECONDS = 5;
     private static final int CARAVAN_MAX_RECOVERIES = 2;
-    private static final int FERRY_DOCK_SEARCH_RADIUS = 8;
+    static final int FERRY_DOCK_SEARCH_RADIUS = 8;
     private static final double FERRY_BOARDING_DISTANCE_SQR = 3.5 * 3.5;
     private static final double FERRY_GROUP_READY_DISTANCE_SQR = 12.0 * 12.0;
     private static final int MATERIALIZATION_RETRY_TICKS = 20 * 15;
@@ -288,7 +288,33 @@ public final class TradeRouteService {
     private static final RouteMapActionGate MAP_ACTION_GATE = new RouteMapActionGate();
     private static final Set<UUID> MINIMAP_VIEWERS = new HashSet<>();
     private static final Map<UUID, YardConfirmation> YARD_CONFIRMATIONS = new HashMap<>();
-    private static final Map<UUID, TraderSelection> TRADER_SELECTIONS = new HashMap<>();
+    private static final Map<UUID, TraderSession> TRADER_SESSIONS = new HashMap<>();
+    private static final int MAX_TRACKED_SURVEYS = 32;
+    private static final int SURVEY_OBSERVERS_PER_TICK = 4;
+    private static final Map<UUID, SurveySession> SURVEYS = new java.util.LinkedHashMap<>();
+    private static final Map<UUID, SurveyFeedback> SURVEY_FEEDBACK = new HashMap<>();
+
+    private record SurveyFeedback(ServerLevel world, int route, Component message) {}
+    private static int surveyCursor;
+
+    private record SurveyAnchors(RoutePoint home, RoutePoint destination) {}
+
+    private record SurveyInstall(SurveyAnchors anchors, List<RouteSurveyPoint> raw,
+                                 List<RouteSurveyPoint> waypoints, TradeRouteSurveyValidation validation) {}
+
+    private static final class SurveySession {
+        final ServerLevel world;
+        final int route;
+        final TradeRouteSurveyTerrain terrain;
+        SurveyInstall install;
+
+        SurveySession(ServerLevel world, int route) {
+            this.world = world;
+            this.route = route;
+            terrain = new TradeRouteSurveyTerrain(world);
+        }
+    }
+
     private static int offlineOwnerCursor;
 
     private TradeRouteService() {}
@@ -299,6 +325,7 @@ public final class TradeRouteService {
         }
         ServerLevel world = server.overworld();
         long gameTime = world.getGameTime();
+        tickSurveys(world, gameTime);
         if (gameTime % 20L != 0L) {
             return;
         }
@@ -345,8 +372,63 @@ public final class TradeRouteService {
         MAP_ACTION_GATE.clear();
         MINIMAP_VIEWERS.clear();
         YARD_CONFIRMATIONS.clear();
-        TRADER_SELECTIONS.clear();
+        TRADER_SESSIONS.clear();
         offlineOwnerCursor = 0;
+        SURVEYS.clear();
+        SURVEY_FEEDBACK.clear();
+        surveyCursor = 0;
+    }
+
+    private static SurveySession surveySession(ServerLevel world, UUID owner, int route) {
+        SurveySession current = SURVEYS.get(owner);
+        if (current != null && current.world == world && current.route == route) return current;
+        if (current == null && SURVEYS.size() >= MAX_TRACKED_SURVEYS) return null;
+        SurveySession session = new SurveySession(world, route);
+        SURVEYS.put(owner, session);
+        return session;
+    }
+
+    private static void tickSurveys(ServerLevel world, long tick) {
+        var players = world.getServer().getPlayerList();
+        if (tick % 20 == 0) {
+            SURVEYS.entrySet().removeIf(entry -> {
+                ServerPlayer player = players.getPlayer(entry.getKey());
+                return player == null || player.level() != world
+                        || activeSurveyIndex(data(world, entry.getKey())) != entry.getValue().route;
+            });
+            var saved = QuestState.get(world.getServer()).getPlayersView();
+            for (ServerPlayer player : players.getPlayers()) {
+                PlayerQuestData routeData = saved.get(player.getUUID());
+                int route = routeData == null ? -1 : activeSurveyIndex(routeData);
+                if (route >= 0 && player.level() == world) surveySession(world, player.getUUID(), route);
+            }
+        }
+        if (SURVEYS.isEmpty()) return;
+        var owners = List.copyOf(SURVEYS.keySet());
+        int count = Math.min(SURVEY_OBSERVERS_PER_TICK, owners.size());
+        for (int i = 0; i < count; i++) {
+            UUID owner = owners.get(Math.floorMod(surveyCursor + i, owners.size()));
+            ServerPlayer player = players.getPlayer(owner);
+            SurveySession session = SURVEYS.get(owner);
+            if (player == null || player.level() != world || session == null) continue;
+            session.terrain.observeAround(player.blockPosition(), 28);
+            if (session.install != null) advanceSurveyInstall(world, player, session);
+        }
+        surveyCursor = Math.floorMod(surveyCursor + count, owners.size());
+    }
+
+    public static void onSurveyBlockChanged(ServerLevel world, BlockPos pos) {
+        if (!world.getServer().isSameThread()) {
+            BlockPos changed = pos.immutable();
+            world.getServer().execute(() -> onSurveyBlockChanged(world, changed));
+            return;
+        }
+        if (SURVEYS.isEmpty()) return;
+        for (SurveySession session : SURVEYS.values()) {
+            if (session.world != world) continue;
+            session.terrain.invalidate(pos);
+            if (session.install != null) session.install.validation().terrainChanged(pos);
+        }
     }
 
     private static void tickOwnerRoutes(ServerLevel world,
@@ -416,12 +498,14 @@ public final class TradeRouteService {
     }
 
     public static void handleDisconnect(UUID playerId) {
+        SURVEYS.remove(playerId);
+        SURVEY_FEEDBACK.remove(playerId);
         if (playerId != null) {
             MAP_VIEWERS.remove(playerId);
             MAP_ACTION_GATE.disconnect(playerId);
             MINIMAP_VIEWERS.remove(playerId);
             YARD_CONFIRMATIONS.remove(playerId);
-            TRADER_SELECTIONS.remove(playerId);
+            TRADER_SESSIONS.remove(playerId);
         }
     }
 
@@ -440,6 +524,19 @@ public final class TradeRouteService {
 
     public static int routeCapacity(ServerLevel world, UUID playerId) {
         return hasCaravanYard(world, playerId) ? MAX_ROUTES : hasRouteAccess(world, playerId) ? 1 : 0;
+    }
+
+    public enum FreightOrigin { UNREGISTERED, MATCHING, OTHER }
+
+    public static FreightOrigin freightOrigin(ServerLevel world,UUID owner,VillageLifeState.VillageKey village) {
+        var data=data(world,owner);
+        if (!hasHome(data)) return FreightOrigin.UNREGISTERED;
+        return !isPlayerYard(data) && village.anchorX()==data.getTradeRouteInt(HOME_X)
+                && village.anchorZ()==data.getTradeRouteInt(HOME_Z) ? FreightOrigin.MATCHING : FreightOrigin.OTHER;
+    }
+
+    public static boolean surveyingRoute(ServerLevel world,UUID owner,int route) {
+        return route>=0 && activeSurveyIndex(data(world,owner))==route;
     }
 
     static boolean dispatchReady(ServerLevel world, PlayerQuestData data, int routeIndex) {
@@ -778,6 +875,18 @@ public final class TradeRouteService {
     }
 
     public static void openMap(ServerLevel world, ServerPlayer player) {
+        openMap(world, player, -1);
+    }
+
+    public static void openMap(ServerLevel world, ServerPlayer player, int focusRoute) {
+        openMap(world,player,focusRoute,Payloads.TradeRouteMapPayload.ACTION_OPEN);
+    }
+
+    public static void openContracts(ServerLevel world, ServerPlayer player) {
+        openMap(world,player,-1,Payloads.TradeRouteMapPayload.ACTION_OPEN_CONTRACTS);
+    }
+
+    private static void openMap(ServerLevel world, ServerPlayer player, int focusRoute, int action) {
         if (!canMutateRoute(world, player)) {
             return;
         }
@@ -786,7 +895,15 @@ public final class TradeRouteService {
         MAP_VIEWERS.add(player.getUUID());
         if(routeAccess) MAP_ACTION_GATE.open(player.getUUID(), world.getGameTime());
         else MAP_ACTION_GATE.close(player.getUUID());
-        ServerPlayNetworking.send(player, buildMapPayload(world, player.getUUID(), Payloads.TradeRouteMapPayload.ACTION_OPEN));
+        ServerPlayNetworking.send(player, buildMapPayload(world, player.getUUID(),
+                action, false, focusRoute));
+    }
+
+    public static void openPlanningMap(ServerLevel world, ServerPlayer actor) {
+        if (!canMutateRoute(world, actor) || !ServerPlayNetworking.canSend(actor, Payloads.TradeRouteMapPayload.ID)) return;
+        MAP_VIEWERS.remove(actor.getUUID());
+        MAP_ACTION_GATE.close(actor.getUUID());
+        ServerPlayNetworking.send(actor, buildMapPayload(world, actor.getUUID(), Payloads.TradeRouteMapPayload.ACTION_OPEN, true));
     }
     private static boolean canMutateRoute(ServerLevel world, ServerPlayer player) {
         if (world == null || player == null) {
@@ -847,6 +964,12 @@ public final class TradeRouteService {
         PlayerQuestData data = data(world, player.getUUID());
         int routeIndex = payload.routeIndex();
         int count = Math.min(MAX_ROUTES, data.getTradeRouteInt(ROUTE_COUNT));
+        if (payload.action()==Payloads.TradeRouteActionPayload.ACTION_REGISTER_VILLAGE) {
+            if (ShadowsTradeRoadEncounterService.currentVillage(world,player.blockPosition())!=null)
+                registerCurrentVillage(world,player);
+            refreshUi(world,player);
+            return;
+        }
         if (routeIndex < 0 || routeIndex >= count) {
             return;
         }
@@ -855,9 +978,18 @@ public final class TradeRouteService {
             case Payloads.TradeRouteActionPayload.ACTION_SURVEY_START -> startRouteSurvey(world, player, routeIndex);
             case Payloads.TradeRouteActionPayload.ACTION_SURVEY_FINISH -> finishRouteSurvey(world, player, routeIndex);
             case Payloads.TradeRouteActionPayload.ACTION_SURVEY_CANCEL -> cancelRouteSurvey(world, player, routeIndex);
+            case Payloads.TradeRouteActionPayload.ACTION_SURVEY_MARK -> {
+                if (data.getTradeRouteInt(SURVEY_ROUTE) == routeIndex + 1) markSurveyWaypoint(world, player);
+            }
             case Payloads.TradeRouteActionPayload.ACTION_REMOVE -> removeRoute(world, player, routeIndex);
+            case Payloads.TradeRouteActionPayload.ACTION_LOAD_CONTRACT -> {
+                var contract=TradeGuildService.freightProgress(world,player.getUUID());
+                if (contract!=null && contract.route()==routeIndex) TradeGuildService.supplyContract(world,player);
+            }
             default -> {
-                return;
+                int type=payload.action()-Payloads.TradeRouteActionPayload.ACTION_ACCEPT_CONTRACT_BASE;
+                if (type<0 || type>=TradeContractType.values().length) return;
+                TradeGuildService.acceptMapContract(world,player,type,routeIndex);
             }
         }
         if (MAP_VIEWERS.contains(player.getUUID())) {
@@ -934,8 +1066,15 @@ public final class TradeRouteService {
             return active == routeIndex;
         }
 
+        SurveySession session = surveySession(world, player.getUUID(), routeIndex);
+        if (session == null) {
+            surveyMessage(player, world, routeIndex, "busy");
+            return false;
+        }
         clearSurveyDraft(data);
         data.setTradeRouteInt(SURVEY_ROUTE, routeIndex + 1);
+        SURVEY_FEEDBACK.remove(player.getUUID());
+        session.terrain.observeAround(player.blockPosition(), 28);
         data.setTradeRouteFlag(SURVEY_WAS_STOPPED, isStopped(data, routeIndex));
         data.setTradeRouteFlag(routeKey(routeIndex, STOPPED_SUFFIX.substring(1)), true);
         removeRuntime(world, new RouteKey(player.getUUID(), routeIndex));
@@ -968,10 +1107,7 @@ public final class TradeRouteService {
                     .withStyle(ChatFormatting.RED), false);
             return false;
         }
-        RoutePoint previous = count == 0
-                ? KingdomRouteEndpoints.surveyHome(de.quest.kingdom.LivingKingdomsState.get(world.getServer()),
-                        data, world.dimension().identifier().toString(), activeSurveyIndex(data))
-                : surveyPoint(data, count - 1);
+        RoutePoint previous = previousSurveyPoint(world,data,routeIndex,count);
         RoutePoint point = new RoutePoint(player.getBlockX(), player.getBlockY(), player.getBlockZ());
         if (previous.spatialDistanceSquared(point) < 16.0) {
             player.sendSystemMessage(Component.translatable("message.village-quest.trade_route.survey.too_close")
@@ -987,6 +1123,21 @@ public final class TradeRouteService {
                     .withStyle(ChatFormatting.RED), false);
             return false;
         }
+        SurveySession session = surveySession(world, player.getUUID(), routeIndex);
+        if (session == null) {
+            surveyMessage(player, "busy");
+            return false;
+        }
+        // Older saved drafts have X/Z-only marks. Resolve their original columns before upgrading the draft.
+        List<RouteSurveyPoint> oldPoints = surveyPointsWithModes(data);
+        List<RouteSurveyPoint> elevated = elevatedSurveyPoints(player, session, oldPoints);
+        if (elevated == null) return false;
+        session.install = null;
+        for (int index = 0; index < oldPoints.size(); index++) {
+            var old = oldPoints.get(index);
+            var upgraded = elevated.get(index);
+            if (!old.point().hasElevation()) setSurveyPoint(data, index, upgraded.point(), upgraded.ocean());
+        }
         setSurveyPoint(data, count, point, ocean);
         data.setTradeRouteInt(SURVEY_POINT_COUNT, count + 1);
         QuestState.get(world.getServer()).setDirty();
@@ -995,7 +1146,9 @@ public final class TradeRouteService {
                         : "message.village-quest.trade_route.survey.marked",
                 count + 1, point.x(), point.y(), point.z()).withStyle(ocean
                         ? ChatFormatting.AQUA : ChatFormatting.GREEN), false);
+        SURVEY_FEEDBACK.remove(player.getUUID());
         sendSurveyEstimate(player, data, routeIndex);
+        refreshSurveyMap(world, player);
         return true;
     }
 
@@ -1018,26 +1171,186 @@ public final class TradeRouteService {
         int routeCount = Math.min(MAX_ROUTES, data.getTradeRouteInt(ROUTE_COUNT));
         if (routeIndex >= routeCount) {
             clearSurveyDraft(data);
+            SURVEYS.remove(player.getUUID());
             QuestState.get(world.getServer()).setDirty();
             return false;
         }
 
-        List<RouteSurveyPoint> rawDraft = surveyPointsWithModes(data);
-        int homeY = surveyHomeElevation(world, data, rawDraft);
-        int destinationY = surveyDestinationElevation(world, player, data, routeIndex, rawDraft);
-        var kingdoms = de.quest.kingdom.LivingKingdomsState.get(world.getServer());
-        String dimension = world.dimension().identifier().toString();
-        RoutePoint desiredHome = KingdomRouteEndpoints.surveyHome(kingdoms, data, dimension, routeIndex);
-        RoutePoint desiredEnd = KingdomRouteEndpoints.surveyDestination(kingdoms, data, dimension, routeIndex);
-        RoutePoint home = new RoutePoint(desiredHome.x(), desiredHome.hasElevation() ? desiredHome.y() : homeY, desiredHome.z());
-        RoutePoint destination = new RoutePoint(desiredEnd.x(), desiredEnd.hasElevation() ? desiredEnd.y() : destinationY, desiredEnd.z());
-        List<RouteSurveyPoint> draft = TradeRouteSurveyData.normalizedSurveyPoints(data, home, destination);
-        Component validationError = validateSurveyPath(
-                world, data, routeIndex, draft, home, destination);
-        if (validationError != null) {
-            player.sendSystemMessage(validationError.copy().withStyle(ChatFormatting.RED), false);
+        SurveySession session = surveySession(world, player.getUUID(), routeIndex);
+        if (session == null) {
+            surveyMessage(player, "busy");
             return false;
         }
+        if (session.install != null) {
+            surveyMessage(player, "checking");
+            return false;
+        }
+        SurveyAnchors desired = desiredSurveyAnchors(world, data, routeIndex);
+        RoutePoint home = effectiveSurveyAnchor(session.terrain, desired.home());
+        RoutePoint destination = effectiveSurveyAnchor(session.terrain, desired.destination());
+        if (!home.hasElevation() || !destination.hasElevation()) {
+            RoutePoint unknown = !home.hasElevation() ? home : destination;
+            surveyMessage(player, "missing_elevation", unknown.x(), unknown.z());
+            return false;
+        }
+        List<RouteSurveyPoint> raw = surveyPointsWithModes(data);
+        List<RouteSurveyPoint> elevated = elevatedSurveyPoints(player, session, raw);
+        if (elevated == null) return false;
+        List<RouteSurveyPoint> draft = TradeRouteSurveyData.normalizedSurveyPoints(elevated, home, destination);
+        List<RouteSurveyPoint> path = new ArrayList<>(draft.size() + 2);
+        path.add(new RouteSurveyPoint(home, false));
+        path.addAll(draft);
+        path.add(new RouteSurveyPoint(destination, false));
+        var validation = new TradeRouteSurveyValidation(path, desired.home().hasElevation(),
+                desired.destination().hasElevation(), session.terrain);
+        session.install = new SurveyInstall(new SurveyAnchors(home, destination), raw, draft, validation);
+        surveyMessage(player, "checking");
+        return true;
+    }
+
+    private static Payloads.TradeRouteSurveyEndpoints mapSurveyEndpoints(ServerLevel world, UUID owner,
+                                                                          PlayerQuestData data, int route) {
+        SurveyAnchors desired = desiredSurveyAnchors(world, data, route);
+        SurveySession session = SURVEYS.get(owner);
+        if (session == null || session.world != world || session.route != route) {
+            return new Payloads.TradeRouteSurveyEndpoints(mapEndpoint(desired.home()),
+                    mapEndpoint(desired.destination()), false);
+        }
+        SurveyAnchors current = session.install == null ? new SurveyAnchors(
+                effectiveSurveyAnchor(session.terrain, desired.home()),
+                effectiveSurveyAnchor(session.terrain, desired.destination())) : session.install.anchors();
+        var player=world.getServer().getPlayerList().getPlayer(owner);
+        return new Payloads.TradeRouteSurveyEndpoints(mapEndpoint(current.home()), mapEndpoint(current.destination()),
+                session.install != null,surveyNext(world,player,data,session,current));
+    }
+
+    private static RoutePoint previousSurveyPoint(ServerLevel world,PlayerQuestData data,int route,int count) {
+        return count==0 ? KingdomRouteEndpoints.surveyHome(de.quest.kingdom.LivingKingdomsState.get(world.getServer()),
+                data,world.dimension().identifier().toString(),route) : surveyPoint(data,count-1);
+    }
+
+    private static Payloads.SurveyNext surveyNext(ServerLevel world,ServerPlayer player,PlayerQuestData data,
+                                                   SurveySession session,SurveyAnchors anchors) {
+        if (session.install!=null) return Payloads.SurveyNext.CHECKING;
+        if (player==null || player.level()!=world || !canMutateRoute(world,player)) return Payloads.SurveyNext.TRAVEL;
+        RoutePoint point=new RoutePoint(player.getBlockX(),player.getBlockY(),player.getBlockZ());
+        int count=Math.min(MAX_WAYPOINTS,data.getTradeRouteInt(SURVEY_POINT_COUNT));
+        var feedback=SURVEY_FEEDBACK.get(player.getUUID());
+        boolean needsWork=feedback!=null && feedback.world==world && feedback.route==session.route
+                && feedback.message.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                && switch (text.getKey()) {
+                    case "message.village-quest.trade_route.survey.incomplete", "message.village-quest.trade_route.survey.unsafe_segment",
+                         "message.village-quest.trade_route.survey.unsafe_dock_at", "message.village-quest.trade_route.survey.inland_water_at" -> true;
+                    default -> false;
+                };
+        if (!needsWork && anchors.home().hasElevation() && anchors.destination().hasElevation()
+                && anchors.destination().spatialDistanceSquared(point)<=64
+                && surveyPointsWithModes(data).stream().allMatch(mark -> effectiveSurveyAnchor(session.terrain,mark.point()).hasElevation())) {
+            return Payloads.SurveyNext.INSTALL;
+        }
+        RoutePoint previous=previousSurveyPoint(world,data,session.route,count);
+        if (count>=MAX_WAYPOINTS || previous.spatialDistanceSquared(point)<16) return Payloads.SurveyNext.TRAVEL;
+        boolean water=player.getVehicle() instanceof AbstractBoat || isWaterTravelPoint(world,player.blockPosition());
+        return water && !world.getBiome(player.blockPosition()).is(BiomeTags.IS_OCEAN)
+                ? Payloads.SurveyNext.TRAVEL : Payloads.SurveyNext.MARK;
+    }
+
+    private static Payloads.TradeRouteEndpointData mapEndpoint(RoutePoint point) {
+        return new Payloads.TradeRouteEndpointData(point.x(), point.hasElevation() ? point.y() : null, point.z());
+    }
+
+    private static SurveyAnchors desiredSurveyAnchors(ServerLevel world, PlayerQuestData data, int routeIndex) {
+        var kingdoms = de.quest.kingdom.LivingKingdomsState.get(world.getServer());
+        String dimension = world.dimension().identifier().toString();
+        return new SurveyAnchors(KingdomRouteEndpoints.surveyHome(kingdoms, data, dimension, routeIndex),
+                KingdomRouteEndpoints.surveyDestination(kingdoms, data, dimension, routeIndex));
+    }
+
+    private static RoutePoint effectiveSurveyAnchor(TradeRouteSurveyTerrain terrain, RoutePoint point) {
+        if (point.hasElevation() || terrain == null) return point;
+        Integer y = terrain.surfaceY(point.x(), point.z());
+        return y == null ? point : new RoutePoint(point.x(), y, point.z());
+    }
+
+    private static List<RouteSurveyPoint> elevatedSurveyPoints(ServerPlayer player, SurveySession session,
+                                                                List<RouteSurveyPoint> raw) {
+        List<RouteSurveyPoint> elevated = new ArrayList<>(raw.size());
+        for (RouteSurveyPoint mark : raw) {
+            RoutePoint point = effectiveSurveyAnchor(session.terrain, mark.point());
+            if (!point.hasElevation()) {
+                surveyMessage(player, "missing_elevation", point.x(), point.z());
+                return null;
+            }
+            elevated.add(new RouteSurveyPoint(point, mark.ocean()));
+        }
+        return elevated;
+    }
+
+    private static void advanceSurveyInstall(ServerLevel world, ServerPlayer player, SurveySession session) {
+        SurveyInstall install = session.install;
+        var result = install.validation().advance(24);
+        if (result == null) return;
+        session.install = null;
+        PlayerQuestData data = data(world, player.getUUID());
+        int routeIndex = session.route;
+        if (activeSurveyIndex(data) != routeIndex
+                || routeIndex >= Math.min(MAX_ROUTES, data.getTradeRouteInt(ROUTE_COUNT))
+                || !hasRouteAccess(world, player.getUUID())) return;
+        SurveyAnchors desired = desiredSurveyAnchors(world, data, routeIndex);
+        RoutePoint home = effectiveSurveyAnchor(session.terrain, desired.home());
+        RoutePoint destination = effectiveSurveyAnchor(session.terrain, desired.destination());
+        if (!install.anchors().equals(new SurveyAnchors(home, destination))
+                || !install.raw().equals(surveyPointsWithModes(data))) {
+            surveyMessage(player, "changed");
+            refreshSurveyMap(world, player);
+            return;
+        }
+        RoutePoint at = result.position();
+        RoutePoint target = result.target();
+        switch (result.outcome()) {
+            case CHANGED -> surveyMessage(player, "changed_at", at.x(), at.y(), at.z());
+            case NEEDS_OBSERVATION -> surveyMessage(player, "incomplete", result.segment(), at.x(), at.y(), at.z());
+            case UNSAFE_DOCK -> surveyMessage(player, "unsafe_dock_at", at.x(), at.y(), at.z());
+            case INLAND_WATER -> surveyMessage(player, "inland_water_at", at.x(), at.y(), at.z());
+            case UNSAFE -> {
+                int x = at.x() + Integer.compare(target.x(), at.x());
+                int y = at.y() + Integer.compare(target.y(), at.y());
+                int z = at.z() + Integer.compare(target.z(), at.z());
+                Component hint = Component.translatable(
+                        "message.village-quest.trade_route.survey.obstruction." + result.problem(), x, y, z);
+                surveyMessage(player, "unsafe_segment", result.segment(), at.x(), at.y(), at.z(),
+                        target.x(), target.y(), target.z(), hint);
+            }
+            case OK -> completeSurveyInstall(world, player, data, routeIndex, install.waypoints(), home, destination);
+        }
+        refreshSurveyMap(world, player);
+    }
+
+    private static Component surveyFeedback(ServerLevel world, UUID owner, int route, TradeRouteAvailability.Reason availability) {
+        var feedback = SURVEY_FEEDBACK.get(owner);
+        if (feedback != null && feedback.world == world && feedback.route == route) return feedback.message;
+        return availability == TradeRouteAvailability.Reason.ACTIVE ? Component.empty() : availability.label();
+    }
+
+    private static void surveyMessage(ServerPlayer player, String key, Object... args) {
+        var world = player.level();
+        surveyMessage(player, world, activeSurveyIndex(data(world, player.getUUID())), key, args);
+    }
+
+    private static void surveyMessage(ServerPlayer player, ServerLevel world, int route, String key, Object... args) {
+        var style = switch (key) {
+            case "checking" -> ChatFormatting.AQUA;
+            case "finished" -> ChatFormatting.GREEN;
+            default -> ChatFormatting.YELLOW;
+        };
+        var message = Component.translatable("message.village-quest.trade_route.survey." + key, args);
+        if (route >= 0) SURVEY_FEEDBACK.put(player.getUUID(), new SurveyFeedback(world, route, message));
+        player.sendSystemMessage(message.copy().withStyle(style), false);
+    }
+
+    private static void completeSurveyInstall(ServerLevel world, ServerPlayer player, PlayerQuestData data,
+                                              int routeIndex, List<RouteSurveyPoint> draft,
+                                              RoutePoint home, RoutePoint destination) {
         setRouteWaypointsWithModes(data, routeIndex, draft);
         markRouteGeometryV2(data, routeIndex, home.y(), destination.y());
         KingdomRouteEndpoints.captureValidated(data, routeIndex,
@@ -1047,15 +1360,20 @@ public final class TradeRouteService {
         clearSurveyDraft(data);
         removeRuntime(world, new RouteKey(player.getUUID(), routeIndex));
         QuestState.get(world.getServer()).setDirty();
-        player.sendSystemMessage(Component.translatable("message.village-quest.trade_route.survey.finished",
-                routeName(routeIndex), draft.size()).withStyle(ChatFormatting.GREEN), false);
+        surveyMessage(player, world, routeIndex, "finished", routeName(routeIndex), draft.size());
         long ferryPoints = draft.stream().filter(RouteSurveyPoint::ocean).count();
         if (ferryPoints > 0) {
             player.sendSystemMessage(Component.translatable(
                     "message.village-quest.trade_route.survey.ferry_installed", ferryPoints)
                     .withStyle(ChatFormatting.AQUA), false);
         }
-        return true;
+        SURVEYS.remove(player.getUUID());
+    }
+
+    private static void refreshSurveyMap(ServerLevel world, ServerPlayer player) {
+        if (MAP_VIEWERS.contains(player.getUUID()) && ServerPlayNetworking.canSend(player, Payloads.TradeRouteMapPayload.ID)) {
+            ServerPlayNetworking.send(player, buildMapPayload(world, player.getUUID(), Payloads.TradeRouteMapPayload.ACTION_UPDATE));
+        }
     }
 
     public static boolean cancelRouteSurvey(ServerLevel world, ServerPlayer player, int requestedRouteIndex) {
@@ -1076,9 +1394,9 @@ public final class TradeRouteService {
         }
         restoreSurveyPauseState(data, routeIndex);
         clearSurveyDraft(data);
+        SURVEYS.remove(player.getUUID());
         QuestState.get(world.getServer()).setDirty();
-        player.sendSystemMessage(Component.translatable("message.village-quest.trade_route.survey.cancelled", routeName(routeIndex))
-                .withStyle(ChatFormatting.GRAY), false);
+        surveyMessage(player, world, routeIndex, "cancelled", routeName(routeIndex));
         return true;
     }
 
@@ -1098,11 +1416,13 @@ public final class TradeRouteService {
         if (activeSurvey >= 0) {
             restoreSurveyPauseState(data, activeSurvey);
             clearSurveyDraft(data);
+            SURVEYS.remove(player.getUUID());
         }
         removeOwnerRuntimes(world, player.getUUID());
         RegionalDispatchLedger.Dispatch priorDispatch = RegionalDispatchLedger.read(data);
         UUID removedConnection = TradeRouteData.connectionId(data, routeIndex);
         if (!removeRoute(data, routeIndex)) return false;
+        SURVEY_FEEDBACK.remove(player.getUUID());
         RegionalDispatchLedger.Dispatch afterDispatch = RegionalDispatchLedger.read(data);
         if (priorDispatch != null && afterDispatch != null
                 && priorDispatch.stage() != RegionalDispatchLedger.Stage.CANCELLED_SAFE
@@ -1182,6 +1502,7 @@ public final class TradeRouteService {
         }
         if (!canMutateRoute(world, helper)
                 || helper.distanceToSqr(entity) > 64.0) return InteractionResult.PASS;
+        if (!de.quest.kingdom.NpcSpeechService.allowInteraction(world,helper,merchant)) return InteractionResult.SUCCESS;
         PlayerQuestData ownerData = data(world, key.ownerId());
         if (key.routeIndex() < 0 || key.routeIndex() >= ownerData.getTradeRouteInt(ROUTE_COUNT)) {
             return InteractionResult.PASS;
@@ -1244,7 +1565,7 @@ public final class TradeRouteService {
         int route = key.routeIndex();
         if (merchant.getCrewRole() == CaravanRole.MASTER && !merchant.isCourier()) {
             if (key.ownerId().equals(player.getUUID()) && player.isShiftKeyDown()) {
-                openMap(world, player);
+                openMap(world, player, route);
             } else {
                 sendMasterView(world, player, key, ownerData, merchant);
             }
@@ -1274,6 +1595,11 @@ public final class TradeRouteService {
 
     private static void sendMasterView(ServerLevel world, ServerPlayer player, RouteKey key,
                                        PlayerQuestData ownerData, CaravanMerchantEntity merchant) {
+        sendMasterView(world, player, key, ownerData, merchant, true);
+    }
+
+    private static void sendMasterView(ServerLevel world, ServerPlayer player, RouteKey key,
+                                       PlayerQuestData ownerData, CaravanMerchantEntity merchant, boolean opening) {
         int route = key.routeIndex();
         int progress = clampProgress(routeInt(ownerData, route, "progress"));
         int direction = routeInt(ownerData, route, "direction") < 0 ? -1 : 1;
@@ -1316,7 +1642,7 @@ public final class TradeRouteService {
                 incident == null ? Component.empty() : incident.label(),
                 cargo == null ? Component.translatable("screen.village-quest.caravan_master.no_cargo") : cargo,
                 quote, key.ownerId().equals(player.getUUID())
-                        && hasRouteAccess(world, player.getUUID())));
+                        && hasRouteAccess(world, player.getUUID()), opening));
         de.quest.reputation.ReputationInteractionService.sendJournal(player);
     }
 
@@ -1334,46 +1660,120 @@ public final class TradeRouteService {
         if (key.routeIndex() < 0 || key.routeIndex() >= Math.min(MAX_ROUTES,
                 ownerData.getTradeRouteInt(ROUTE_COUNT))) return;
         if (payload.action() == VillageNetworkPayloads.CaravanMasterActionPayload.REFRESH) {
-            sendMasterView(world, player, key, ownerData, merchant);
+            sendMasterView(world, player, key, ownerData, merchant, false);
         } else if (payload.action() == VillageNetworkPayloads.CaravanMasterActionPayload.VIEW_ROUTE
                 && key.ownerId().equals(player.getUUID())
                 && hasRouteAccess(world, player.getUUID())) {
-            openMap(world, player);
+            openMap(world, player, key.routeIndex());
         }
     }
 
     private static void interactWithTrader(ServerLevel world, ServerPlayer player, RouteKey key,
                                            PlayerQuestData ownerData, CaravanMerchantEntity merchant) {
+        if (player.hasLineOfSight(merchant) && traderAllowed(world, player, key, ownerData, merchant))
+            openTrader(world, player, key, ownerData, merchant, Component.empty());
+    }
+
+    private static boolean traderAllowed(ServerLevel world, ServerPlayer player, RouteKey key,
+                                         PlayerQuestData ownerData, CaravanMerchantEntity merchant) {
         if (!de.quest.reputation.ReputationAccessService.require(world, player,
-                de.quest.reputation.SocialReputationRules.ServiceKind.CARAVAN_TRADE, null)) return;
+                de.quest.reputation.SocialReputationRules.ServiceKind.CARAVAN_TRADE, null)) return false;
         if (de.quest.reputation.SocialReputationService.enabled() && data(world, player.getUUID()).socialReputation().traderWarningActive(
                 CaravanCrewLifecycle.resolve(ownerData, key.routeIndex(), merchant.getCrewRole()).id(), QuestState.get(world.getServer()).socialServerTick())) {
-            player.sendSystemMessage(Component.translatable("message.village-quest.caravan_crew.trader_warning_pause"), false); return;
+            player.sendSystemMessage(Component.translatable("message.village-quest.caravan_crew.trader_warning_pause"), false);
+            return false;
         }
+        return true;
+    }
+
+    private static List<CaravanTraderOffers.Offer> traderOffers(RouteKey key, PlayerQuestData ownerData) {
         int villageIndex = routeInt(ownerData, key.routeIndex(), "village_index") - 1;
-        List<CaravanTraderOffers.Offer> offers = villageIndex < 0
+        return villageIndex < 0
                 ? CaravanTraderOffers.general()
                 : CaravanTraderOffers.forVillage(VillageBondType.byId(
                         ownerData.getTradeRouteInt(VillageBondService.villageKey(villageIndex, "type")) - 1));
+    }
+
+    private static void openTrader(ServerLevel world, ServerPlayer player, RouteKey key, PlayerQuestData ownerData,
+                                   CaravanMerchantEntity merchant, Component feedback) {
+        if (!ServerPlayNetworking.canSend(player, de.quest.network.CaravanTradePayload.ID)) return;
         UUID connection = TradeRouteData.ensureConnectionId(ownerData, key.routeIndex());
-        TraderSelection previous = TRADER_SELECTIONS.get(player.getUUID());
-        int selected = previous != null && previous.connection().equals(connection)
-                ? previous.index() : -1;
-        if (!player.isShiftKeyDown()) {
-            selected = (selected + 1) % offers.size();
-            TRADER_SELECTIONS.put(player.getUUID(), new TraderSelection(connection, selected));
-            CaravanTraderOffers.Offer offer = offers.get(selected);
-            player.sendSystemMessage(Component.translatable("message.village-quest.caravan_crew.trader_offer",
-                    merchant.getDisplayName(), selected + 1, offers.size(), offer.count(),
-                    new ItemStack(offer.item()).getHoverName(),
-                    CurrencyService.formatBalance(offer.silvermarks()))
-                    .withStyle(ChatFormatting.AQUA), false);
+        var offers = traderOffers(key, ownerData);
+        var token = UUID.randomUUID();
+        TRADER_SESSIONS.put(player.getUUID(), new TraderSession(token, connection, merchant.getUUID(), world.getGameTime()+1200, offers));
+        var allowance = traderAllowance(data(world, player.getUUID()), connection);
+        ServerPlayNetworking.send(player, new de.quest.network.CaravanTradePayload(token, merchant.getDisplayName(),
+                CurrencyService.getBalance(world, player.getUUID()), Math.max(0, allowance.limit()-allowance.purchases()),
+                offers.stream().map(offer -> new de.quest.network.CaravanTradePayload.Offer(
+                        new ItemStack(offer.item(), offer.count()), offer.silvermarks())).toList(), feedback,
+                de.quest.kingdom.NpcPortrait.texture(merchant)));
+    }
+
+    public static void buyFromCaravan(ServerPlayer player, de.quest.network.CaravanTradePayload.Buy action) {
+        var world = player.level();
+        var session = TRADER_SESSIONS.get(player.getUUID());
+        if (session == null || !session.token().equals(action.session())) return;
+        TRADER_SESSIONS.remove(player.getUUID());
+        if (action.offer() == de.quest.network.CaravanTradePayload.Buy.CLOSE) return;
+        if (world.getGameTime() > session.expires() || !canMutateRoute(world, player)
+                || !(world.getEntity(session.merchant()) instanceof CaravanMerchantEntity merchant)
+                || !merchant.isAlive() || merchant.isRemoved() || merchant.isCourier() || merchant.getCrewRole()!=CaravanRole.TRADER
+                || player.distanceToSqr(merchant)>64 || !player.hasLineOfSight(merchant)) {
+            closeTrader(player, session);
             return;
         }
-        selected = Math.max(0, selected);
-        TRADER_SELECTIONS.put(player.getUUID(), new TraderSelection(connection, selected));
-        CaravanTraderOffers.Offer offer = offers.get(selected);
+        var key = ENTITY_ROUTES.get(merchant.getUUID());
+        if (key == null) { closeTrader(player, session); return; }
+        var ownerData = data(world, key.ownerId());
+        if (key.routeIndex()<0 || key.routeIndex()>=ownerData.getTradeRouteInt(ROUTE_COUNT)
+                || !session.connection().equals(TradeRouteData.connectionId(ownerData, key.routeIndex()))
+                || event(ownerData, key.routeIndex())!=null || routeAvailability(world, ownerData, key.routeIndex()).suspendsForSettlement()
+                || !traderAllowed(world, player, key, ownerData, merchant)
+                || action.offer()>=session.offers().size() || !session.offers().equals(traderOffers(key, ownerData))) {
+            closeTrader(player, session);
+            return;
+        }
+        var offer = session.offers().get(action.offer());
         PlayerQuestData buyer = data(world, player.getUUID());
+        var allowance = traderAllowance(buyer, session.connection());
+        var stack = new ItemStack(offer.item(), offer.count());
+        var busy = buyer.marketWallet().readOnly() || buyer.marketWallet().marker().filter(marker -> switch(marker.stage()) {
+            case BEFORE, AFTER -> true;
+            default -> false;
+        }).isPresent();
+        Component feedback;
+        if (allowance.purchases() >= allowance.limit()) {
+            feedback = Component.translatable("message.village-quest.caravan_crew.trader_daily_limit", allowance.limit())
+                    .withStyle(ChatFormatting.YELLOW);
+        } else if (busy) {
+            feedback = Component.translatable("message.village-quest.caravan_crew.trader_unavailable").withStyle(ChatFormatting.RED);
+        } else if (!TradeRouteInventory.hasSpace(player.getInventory(), stack)) {
+            feedback = Component.translatable("message.village-quest.caravan_crew.trader_inventory").withStyle(ChatFormatting.RED);
+        } else if (!CurrencyService.canAfford(world, player.getUUID(), offer.silvermarks())) {
+            feedback = Component.translatable("message.village-quest.caravan_crew.trader_funds",
+                    CurrencyService.formatBalance(offer.silvermarks())).withStyle(ChatFormatting.RED);
+        } else if (!de.quest.reward.VanillaRewardService.enqueuePurchase(world,player,List.of(stack),offer.silvermarks())) {
+            feedback = Component.translatable("message.village-quest.caravan_crew.trader_unavailable").withStyle(ChatFormatting.RED);
+        } else {
+            buyer.setTradeRouteInt(allowance.prefix()+"day", allowance.day());
+            buyer.setTradeRouteInt(allowance.prefix()+"count", allowance.purchases()+1);
+            QuestState.get(world.getServer()).setDirty();
+            boolean queued=de.quest.reward.VanillaRewardService.queuedItems(world,player).stream()
+                    .anyMatch(item->ItemStack.isSameItemSameComponents(item,stack));
+            feedback = Component.translatable(queued?"message.village-quest.caravan_crew.trader_purchase_pending"
+                            :"message.village-quest.caravan_crew.trader_bought",
+                    offer.count(), new ItemStack(offer.item()).getHoverName()).withStyle(ChatFormatting.GREEN);
+        }
+        openTrader(world, player, key, ownerData, merchant, feedback);
+    }
+
+    private static void closeTrader(ServerPlayer player, TraderSession session) {
+        if (ServerPlayNetworking.canSend(player, de.quest.network.CaravanTradePayload.ID))
+            ServerPlayNetworking.send(player, new de.quest.network.CaravanTradePayload(session.token(), Component.empty(),
+                    0, 0, List.of(), Component.translatable("message.village-quest.caravan_crew.trader_unavailable")));
+    }
+
+    private static TraderAllowance traderAllowance(PlayerQuestData buyer, UUID connection) {
         String prefix = "caravan_trade_" + connection + "_";
         int day = (int) Math.min(Integer.MAX_VALUE, de.quest.util.TimeUtil.currentDay());
         day = Math.max(day, buyer.getTradeRouteInt(prefix + "day"));
@@ -1381,29 +1781,12 @@ public final class TradeRouteService {
                 ? buyer.getTradeRouteInt(prefix + "count") : 0;
         int limit = de.quest.reputation.SocialReputationRules.decision(
                 de.quest.reputation.SocialReputationRules.ServiceKind.CARAVAN_TRADE, buyer.socialReputation(), null).caravanBuyLimit();
-        if (purchases >= limit) {
-            player.sendSystemMessage(Component.translatable(
-                    "message.village-quest.caravan_crew.trader_daily_limit", limit)
-                    .withStyle(ChatFormatting.YELLOW), false);
-            return;
-        }
-        if (!CurrencyService.removeBalance(world, player.getUUID(), offer.silvermarks())) {
-            player.sendSystemMessage(Component.translatable("message.village-quest.caravan_crew.trader_funds",
-                    CurrencyService.formatBalance(offer.silvermarks()))
-                    .withStyle(ChatFormatting.RED), false);
-            return;
-        }
-        ItemStack stack = new ItemStack(offer.item(), offer.count());
-        if (!player.getInventory().add(stack)) player.drop(stack, false, Prediction.SERVER_ONLY);
-        buyer.setTradeRouteInt(prefix + "day", day);
-        buyer.setTradeRouteInt(prefix + "count", purchases + 1);
-        QuestState.get(world.getServer()).setDirty();
-        player.sendSystemMessage(Component.translatable("message.village-quest.caravan_crew.trader_bought",
-                offer.count(), new ItemStack(offer.item()).getHoverName())
-                .withStyle(ChatFormatting.GREEN), false);
+        return new TraderAllowance(prefix, day, purchases, limit);
     }
 
-    private record TraderSelection(UUID connection, int index) {}
+    private record TraderSession(UUID token, UUID connection, UUID merchant, long expires,
+                                 List<CaravanTraderOffers.Offer> offers) {}
+    private record TraderAllowance(String prefix, int day, int purchases, int limit) {}
 
     public record AttackOpportunity(UUID incident,UUID village,UUID connection,BlockPos position) {}
     /** Read only the owner's existing loaded ambush. No enemy, path task, chunk ticket or incident is created. */
@@ -2443,7 +2826,10 @@ public final class TradeRouteService {
             if (roadTarget != null) {
                 target = roadTarget;
             } else {
-                BlockPos terrainTarget = resolveRouteSurface(world, data, routeIndex, target, 3);
+                BlockPos terrainTarget = hasV2Geometry(data, routeIndex)
+                        ? safeSurfaceNearY(world, target.getX(), target.getY(), target.getZ(), 1)
+                        : null;
+                if (terrainTarget == null) terrainTarget = resolveRouteSurface(world, data, routeIndex, target, 3);
                 if (terrainTarget != null) {
                     target = terrainTarget;
                 } else if (hasV2Geometry(data, routeIndex)) {
@@ -3366,6 +3752,10 @@ public final class TradeRouteService {
                 : routeName(routeIndex);
     }
 
+    static Component freightDestination(ServerLevel world, UUID owner, int route) {
+        return villageName(data(world,owner),route);
+    }
+
     public static TradeRouteIncidentApproach incidentApproach(ServerLevel world, UUID playerId, int routeIndex) {
         return validRoute(world, playerId, routeIndex)
                 ? incidentApproach(data(world, playerId), routeIndex) : TradeRouteIncidentApproach.CAREFUL;
@@ -3552,12 +3942,30 @@ public final class TradeRouteService {
     }
 
     private static Payloads.TradeRouteMapPayload buildMapPayload(ServerLevel world, UUID ownerId, int action) {
+        return buildMapPayload(world, ownerId, action, false);
+    }
+
+    private static Payloads.TradeRouteMapPayload buildMapPayload(ServerLevel world, UUID ownerId, int action, boolean planning) {
+        return buildMapPayload(world, ownerId, action, planning, -1);
+    }
+
+    private static Payloads.TradeRouteMapPayload buildMapPayload(ServerLevel world, UUID ownerId, int action,
+                                                                boolean planning, int focusRoute) {
         PlayerQuestData data = data(world, ownerId);
         List<Payloads.TradeRouteNodeData> nodes = new ArrayList<>();
         List<Payloads.TradeRouteLineData> routes = new ArrayList<>();
         List<Payloads.TradeRouteCaravanData> caravans = new ArrayList<>();
-        VillageLifeState life = VillageLifeState.get(world.getServer());
+        var server = world.getServer();
+        VillageLifeState life = VillageLifeState.get(server);
         String dimension = world.dimension().identifier().toString();
+        var kingdom = de.quest.kingdom.LivingKingdomsState.get(server);
+        var projects = QuestState.get(server).kingdomProjects();
+        var recognised = new java.util.HashSet<UUID>();
+        if (dimension.equals("minecraft:overworld")) {
+            KingdomRouteConnections.read(kingdom, life, ownerId, data).stream()
+                    .filter(route -> projects.recognisesRoad(kingdom, route))
+                    .map(KingdomRouteConnections.Connection::id).forEach(recognised::add);
+        }
         if (hasHome(data)) {
             boolean playerYard = isPlayerYard(data);
             nodes.add(new Payloads.TradeRouteNodeData(0,
@@ -3579,10 +3987,10 @@ public final class TradeRouteService {
                             routeInt(data, i, "x"), routeInt(data, i, "z"))).ordinal()));
             TradeRouteEventType event = event(data, i);
             TradeRouteAvailability.Reason availability = routeAvailability(world, data, i);
-            if (!CaravanCrewData.isComplete(data, i)) {
+            if (!planning && !CaravanCrewData.isComplete(data, i)) {
                 QuestState.get(world.getServer()).setDirty();
             }
-            CaravanCrewData.Crew crew = CaravanCrewData.ensure(data, i);
+            CaravanCrewData.Crew crew = planning ? CaravanCrewData.readOnly(data, i) : CaravanCrewData.ensure(data, i);
             boolean surveying = activeSurveyIndex(data) == i;
             List<Payloads.TradeRoutePointData> mapWaypoints = (surveying
                     ? surveyPointsWithModes(data)
@@ -3591,17 +3999,19 @@ public final class TradeRouteService {
                             point.point().x(), point.point().z(), point.ocean()))
                     .toList();
             TradeRouteSurveyMetrics.Estimate estimate = surveyEstimate(world, data, i, surveying);
+            UUID connection = TradeRouteData.connectionId(data, i);
+            Component mapName = routeName(data, i);
+            if (recognised.contains(connection))
+                mapName = Component.translatable("screen.village-quest.trade_route.concord_name", mapName);
+            if (GuildConvoyService.currentLeg(world, ownerId, connection))
+                mapName = Component.translatable("screen.village-quest.convoy.route_name", mapName);
             routes.add(new Payloads.TradeRouteLineData(
                     i,
                     storedLivery(data, i),
-                    GuildConvoyService.currentLeg(world, ownerId,
-                            TradeRouteData.connectionId(data, i))
-                            ? Component.translatable("screen.village-quest.convoy.route_name", routeName(data, i))
-                            : routeName(data, i),
+                    mapName,
                     status(data, i).id(),
                     status(data, i).label(),
-                    availability == TradeRouteAvailability.Reason.ACTIVE
-                            ? Component.empty() : availability.label(),
+                    surveyFeedback(world, ownerId, i, availability),
                     quality(data, i),
                     clampProgress(routeInt(data, i, "progress")),
                     routeInt(data, i, "direction") < 0,
@@ -3619,7 +4029,8 @@ public final class TradeRouteService {
                     estimate.straightBlocks(),
                     surveying ? estimate.surveyedBlocks() : estimate.estimatedBlocks(),
                     estimate.estimatedBlocks(), estimate.estimatedMinutes(),
-                    estimate.expectedLegs(), estimate.unusuallyLong()
+                    estimate.expectedLegs(), estimate.unusuallyLong(),
+                    surveying ? mapSurveyEndpoints(world, ownerId, data, i) : null
             ));
             RouteKey key = new RouteKey(ownerId, i);
             int direction = routeInt(data, i, "direction") < 0 ? -1 : 1;
@@ -3639,6 +4050,7 @@ public final class TradeRouteService {
                     ferry.secondsRemaining()
             ));
         }
+        ServerPlayer owner = world.getServer().getPlayerList().getPlayer(ownerId);
         return new Payloads.TradeRouteMapPayload(
                 action,
                 Component.translatable("screen.village-quest.trade_route.title"),
@@ -3649,10 +4061,13 @@ public final class TradeRouteService {
                 List.copyOf(nodes),
                 List.copyOf(routes),
                 List.copyOf(caravans),
-                VillageBondService.bondPayloads(world, ownerId),
-                VillageBondService.shrinePayloads(world, ownerId, -1),
-                VillageBondService.decorationPayloads(world, ownerId),
-                hasRouteAccess(world,ownerId)
+                planning ? List.of() : VillageBondService.bondPayloads(world, ownerId),
+                planning ? List.of() : VillageBondService.shrinePayloads(world, ownerId, -1),
+                planning ? List.of() : VillageBondService.decorationPayloads(world, ownerId),
+                !planning && hasRouteAccess(world,ownerId), focusRoute,
+                !planning && (action==Payloads.TradeRouteMapPayload.ACTION_OPEN || action==Payloads.TradeRouteMapPayload.ACTION_UPDATE)
+                        && owner != null && hasRouteAccess(world,ownerId)
+                        ? TradeGuildService.freightView(world,owner) : Payloads.FreightView.EMPTY
         );
     }
 
@@ -4030,8 +4445,9 @@ public final class TradeRouteService {
         if (world == null || player == null || ModItems.CARAVAN_LEDGER == null) {
             return false;
         }
+        if (de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player)) return false;
         boolean alreadyPresent = hasLedger(player);
-        giveLedger(player);
+        if (!alreadyPresent && !GuildArchiveService.queueInitial(world, player, ArchiveItem.CARAVAN_LEDGER)) return false;
         PlayerQuestData data = data(world, player.getUUID());
         data.setMilestoneFlag(LEDGER_GRANT_RECORDED, true);
         QuestState.get(world.getServer()).setDirty();
@@ -4050,21 +4466,6 @@ public final class TradeRouteService {
         return false;
     }
 
-    private static void giveLedger(ServerPlayer player) {
-        if (player == null || ModItems.CARAVAN_LEDGER == null) {
-            return;
-        }
-        if (hasLedger(player)) {
-            return;
-        }
-        ServerLevel world = (ServerLevel) player.level();
-        ItemStack ledger = GuildArchiveService.issueInitial(world, player, ArchiveItem.CARAVAN_LEDGER,
-                new ItemStack(ModItems.CARAVAN_LEDGER));
-        if (!player.getInventory().add(ledger)) {
-            player.drop(ledger, false, Prediction.SERVER_ONLY);
-        }
-        player.inventoryMenu.broadcastChanges();
-    }
 
     private static void giveTestWayfinder(ServerPlayer player) {
         if (player == null || ModItems.SURVEYORS_COMPASS == null) {
@@ -4092,177 +4493,6 @@ public final class TradeRouteService {
             }
         }
         return false;
-    }
-
-    private static Component validateSurveyPath(ServerLevel world,
-                                                PlayerQuestData data,
-                                                int routeIndex,
-                                                List<RouteSurveyPoint> waypoints,
-                                                RoutePoint home,
-                                                RoutePoint destination) {
-        List<RouteSurveyPoint> path = new ArrayList<>();
-        path.add(new RouteSurveyPoint(home, false));
-        path.addAll(waypoints);
-        path.add(new RouteSurveyPoint(destination, false));
-        boolean newPhysicalTarget = KingdomRouteEndpoints.requiresResurvey(
-                de.quest.kingdom.LivingKingdomsState.get(world.getServer()), data,
-                world.dimension().identifier().toString(), routeIndex);
-
-        for (int node = 0; node < path.size(); node++) {
-            RouteSurveyPoint point = path.get(node);
-            boolean ferryDock = !point.ocean()
-                    && (node > 0 && TradeRouteGeometry.isFerrySegment(path.get(node - 1), point)
-                    || node < path.size() - 1 && TradeRouteGeometry.isFerrySegment(point, path.get(node + 1)));
-            if (!ferryDock) {
-                continue;
-            }
-            BlockPos probe = point.point().hasElevation()
-                    ? new BlockPos(point.point().x(), point.point().y(), point.point().z())
-                    : new BlockPos(point.point().x(), 64, point.point().z());
-            if (world.hasChunkAt(probe)
-                    && (point.point().hasElevation()
-                            ? findCaravanSurfaceNearY(world, probe, FERRY_DOCK_SEARCH_RADIUS, 3)
-                            : findCaravanSurface(world, probe, FERRY_DOCK_SEARCH_RADIUS)) == null) {
-                return Component.translatable("message.village-quest.trade_route.survey.unsafe_dock");
-            }
-        }
-
-        for (int segment = 1; segment < path.size(); segment++) {
-            RouteSurveyPoint from = path.get(segment - 1);
-            RouteSurveyPoint to = path.get(segment);
-            boolean ferrySegment = from.ocean() || to.ocean();
-            double distance = TradeRouteGeometry.segmentTraversalDistance(from, to);
-            int samples = Math.max(1, (int) Math.ceil(distance / 8.0));
-            if (!ferrySegment && from.point().hasElevation() && to.point().hasElevation()) {
-                boolean loaded = true;
-                for (int sample = 0; sample <= samples; sample++) {
-                    double t = sample / (double) samples;
-                    int x = (int) Math.round(from.point().x()
-                            + (to.point().x() - from.point().x()) * t);
-                    int y = (int) Math.round(from.point().y()
-                            + (to.point().y() - from.point().y()) * t);
-                    int z = (int) Math.round(from.point().z()
-                            + (to.point().z() - from.point().z()) * t);
-                    if (!world.hasChunkAt(new BlockPos(x, y, z))) {
-                        if (newPhysicalTarget) return Component.translatable("message.village-quest.kingdom.survey_unloaded");
-                        loaded = false;
-                        break;
-                    }
-                }
-                if (loaded && !TradeRouteSurveyPathPolicy.hasSafeLandSegment(
-                        from.point(), to.point(),
-                        (x, y, z) -> safeSurfaceNearY(world, x, y, z, 0) != null)) {
-                    return Component.translatable("message.village-quest.trade_route.survey.unsafe_land",
-                            from.point().x(), from.point().y(), from.point().z(),
-                            to.point().x(), to.point().y(), to.point().z());
-                }
-            }
-            for (int sample = 0; sample <= samples; sample++) {
-                double t = sample / (double) samples;
-                int x = (int) Math.round(from.point().x() + (to.point().x() - from.point().x()) * t);
-                int z = (int) Math.round(from.point().z() + (to.point().z() - from.point().z()) * t);
-                int y = from.point().hasElevation() && to.point().hasElevation()
-                        ? (int) Math.round(from.point().y() + (to.point().y() - from.point().y()) * t)
-                        : 64;
-                BlockPos probe = new BlockPos(x, y, z);
-                if (!world.hasChunkAt(probe)) {
-                    if (newPhysicalTarget) return Component.translatable("message.village-quest.kingdom.survey_unloaded");
-                    continue;
-                }
-                if (!ferrySegment && from.point().hasElevation() && to.point().hasElevation()) {
-                    continue;
-                }
-                int topY = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-                BlockPos surface = new BlockPos(x, topY - 1, z);
-                BlockState surfaceState = world.getBlockState(surface);
-                if (surfaceState.getFluidState().isEmpty()
-                        && !surfaceState.getCollisionShape(world, surface).isEmpty()) {
-                    // A constructed bridge remains a valid ordinary road even when
-                    // a river or lake lies directly below it.
-                    continue;
-                }
-                BlockPos water = null;
-                for (int offset = 0; offset <= 2; offset++) {
-                    BlockPos candidate = new BlockPos(x, topY - offset, z);
-                    if (world.getFluidState(candidate).is(FluidTags.WATER)) {
-                        water = candidate;
-                        break;
-                    }
-                }
-                if (water == null) {
-                    continue;
-                }
-                boolean ocean = world.getBiome(water).is(BiomeTags.IS_OCEAN);
-                if (!ocean) {
-                    return Component.translatable("message.village-quest.trade_route.survey.inland_water");
-                }
-                if (!ferrySegment) {
-                    return Component.translatable("message.village-quest.trade_route.survey.ocean_unmarked");
-                }
-            }
-        }
-        return null;
-    }
-
-    private static int surveyHomeElevation(ServerLevel world,
-                                           PlayerQuestData data,
-                                           List<RouteSurveyPoint> draft) {
-        BlockPos anchor = physicalHomeAnchor(data);
-        if (anchor != null) {
-            return anchor.getY();
-        }
-        Integer surveyed = surveyedElevationNear(draft,
-                data.getTradeRouteInt(HOME_X), data.getTradeRouteInt(HOME_Z), 12);
-        return surveyed == null
-                ? legacyEndpointElevation(world,
-                        data.getTradeRouteInt(HOME_X), data.getTradeRouteInt(HOME_Z))
-                : surveyed;
-    }
-
-    private static int surveyDestinationElevation(ServerLevel world,
-                                                  ServerPlayer player,
-                                                  PlayerQuestData data,
-                                                  int routeIndex,
-                                                  List<RouteSurveyPoint> draft) {
-        int x = routeInt(data, routeIndex, "x");
-        int z = routeInt(data, routeIndex, "z");
-        Integer surveyed = surveyedElevationNear(draft, x, z, 12);
-        if (surveyed != null) {
-            return surveyed;
-        }
-        long dx = (long) player.getBlockX() - x;
-        long dz = (long) player.getBlockZ() - z;
-        return dx * dx + dz * dz <= 12L * 12L
-                ? player.getBlockY()
-                : legacyEndpointElevation(world, x, z);
-    }
-
-    private static Integer surveyedElevationNear(List<RouteSurveyPoint> points,
-                                                  int x,
-                                                  int z,
-                                                  int radius) {
-        Integer bestY = null;
-        long bestDistance = (long) radius * radius + 1L;
-        for (RouteSurveyPoint routed : points) {
-            RoutePoint point = routed.point();
-            if (!point.hasElevation() || routed.ocean()) {
-                continue;
-            }
-            long dx = (long) point.x() - x;
-            long dz = (long) point.z() - z;
-            long distance = dx * dx + dz * dz;
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                bestY = point.y();
-            }
-        }
-        return bestY;
-    }
-
-    private static int legacyEndpointElevation(ServerLevel world, int x, int z) {
-        BlockPos surface = findCaravanSurface(
-                world, new BlockPos(x, 64, z), CARAVAN_SPAWN_SEARCH_RADIUS);
-        return surface == null ? 64 : surface.getY();
     }
 
     private static String routeTag(int routeIndex) {

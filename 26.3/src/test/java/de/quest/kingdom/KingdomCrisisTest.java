@@ -8,6 +8,29 @@ import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 
 final class KingdomCrisisTest {
+    @Test void anotherAdministratorsPauseInvalidatesAnOlderPersonalDecisionWithoutAssigningBlame() {
+        var f=fixture(); var second=UUID.randomUUID();
+        f.state.setDelegate(f.actor,f.host,f.state.village(f.host).orElseThrow().revision(),second,true);
+        var first=start(f);
+        var other=f.state.crises().start(second,f.host,f.other,VillageNeed.GRANARY_PANTRY,3,1,true).orElseThrow();
+        assertTrue(f.state.crises().choose(f.actor,first.id(),first.revision(),KingdomCrisis.Choice.KEEP_HOME));
+        assertFalse(f.state.crises().choose(second,other.id(),other.revision(),KingdomCrisis.Choice.SUPPORT));
+        assertEquals(KingdomCrisis.Phase.LAPSED,f.state.crises().current(second).orElseThrow().phase());
+        assertEquals("agreement_changed",f.state.crises().ending(second));
+        assertEquals(KingdomCrisis.Phase.WITHDRAWN,f.state.crises().current(f.actor).orElseThrow().phase());
+        assertFalse(f.state.relations().hasAid(f.host));
+        var restored=LivingKingdomsState.fromNbt(LivingKingdomsState.toNbt(f.state));
+        assertEquals("agreement_changed",restored.crises().ending(second));
+    }
+    @Test void aidNaturalRecoveryAndNeutralDeferralKeepDistinctSavedExplanations() {
+        var natural=fixture(); start(natural); natural.state.crises().settleNaturally(natural.actor);
+        assertEquals("natural",natural.state.crises().ending(natural.actor));
+        var deferred=fixture(); var c=start(deferred);
+        assertTrue(deferred.state.crises().choose(deferred.actor,c.id(),c.revision(),KingdomCrisis.Choice.DEFER));
+        assertEquals("deferred",deferred.state.crises().ending(deferred.actor));
+        assertEquals(KingdomDiplomacy.Status.SIGNED,deferred.state.diplomacy().between(deferred.host,deferred.other,KingdomDiplomacy.Type.SUPPLY).orElseThrow().status());
+        assertFalse(deferred.state.relations().hasAid(deferred.host));
+    }
     private record Fixture(LivingKingdomsState state,UUID actor,UUID host,UUID other) {}
     private static Fixture fixture() {
         var state=new LivingKingdomsState(); var actor=UUID.randomUUID(); var host=UUID.randomUUID(); var other=UUID.randomUUID();
@@ -39,6 +62,15 @@ final class KingdomCrisisTest {
         for(int i=0;i<1201;i++) restored.crises().advance(f.actor,20,true);
         assertEquals(KingdomCrisis.Phase.LAPSED,restored.crises().current(f.actor).orElseThrow().phase());
         assertEquals(KingdomDiplomacy.Status.SIGNED,restored.diplomacy().between(f.host,f.other,KingdomDiplomacy.Type.SUPPLY).orElseThrow().status());
+    }
+    @Test void aDecisionShownBeforeAClockTickRemainsValidUntilTheStageChanges() {
+        var f=fixture(); var shown=start(f); var crisis=f.state.crises();
+        crisis.advance(f.actor,20,true);
+        var current=crisis.current(f.actor).orElseThrow();
+        assertEquals(shown.remaining()-20,current.remaining());
+        assertEquals(shown.revision(),current.revision());
+        assertTrue(crisis.choose(f.actor,shown.id(),shown.revision(),KingdomCrisis.Choice.SUPPORT));
+        assertFalse(crisis.choose(f.actor,shown.id(),shown.revision(),KingdomCrisis.Choice.DEFER));
     }
     @Test void explicitLocalRefusalPausesOnlyThisSupplyAndPersonalApologyNeedsTheActualOtherSpeaker() {
         var f=fixture(); var first=start(f); var c=f.state.crises();

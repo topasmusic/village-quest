@@ -107,7 +107,7 @@ final class VillageIntroJournalPort implements VillageIntroDeliveryCoordinator.P
         if (!progress.complete(tx.type())) return false;
         next.setTradeRouteInt(VillageBondService.villageKey(index, "completions"), tx.completionsAfter());
         next.setTradeRouteInt(VillageBondService.villageKey(index, "level"), VillageBondProgression.snapshot(next, index).level().id() + 1);
-        next.setCurrencyBalance(tx.balanceAfter()); next.setPilgrimInt(EARNED, tx.prosperityAfter());
+        next.changeCurrencyBalance(tx.balanceAfter()); next.setPilgrimInt(EARNED, tx.prosperityAfter());
         if (!effectsBefore()) return false;
         return state.commitIntroEffects(actor, original, journal, next,
                 tx.withStage(VillageIntroDeliveryCoordinator.Stage.EFFECTS_COMMITTED).toNbt()) && effectsAfter();

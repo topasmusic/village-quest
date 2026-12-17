@@ -11,10 +11,14 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 public final class ModBlockEntities {
     public static BlockEntityType<GuildWayshrineBlockEntity> GUILD_WAYSHRINE;
     public static BlockEntityType<de.quest.content.block.KingdomAnchorBlockEntity> KINGDOM_ANCHOR;
+    public static BlockEntityType<de.quest.content.block.StoryTrophyBlock.Memory> STORY_TROPHY;
 
     private ModBlockEntities() {}
 
     public static void register() {
+        STORY_TROPHY = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE,
+                Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "story_trophy"),
+                new BlockEntityType<>(de.quest.content.block.StoryTrophyBlock.Memory::new, ModBlocks.trophyBlocks()));
         GUILD_WAYSHRINE = Registry.register(
                 BuiltInRegistries.BLOCK_ENTITY_TYPE,
                 Identifier.fromNamespaceAndPath(VillageQuest.MOD_ID, "guild_wayshrine"),

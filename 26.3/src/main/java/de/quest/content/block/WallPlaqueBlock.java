@@ -17,7 +17,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-public final class WallPlaqueBlock extends HorizontalDirectionalBlock {
+public class WallPlaqueBlock extends HorizontalDirectionalBlock {
     private static final double CORE_MIN = 2.0d;
     private static final double CORE_MAX = 14.0d;
     private static final double CAP_MIN = 0.75d;

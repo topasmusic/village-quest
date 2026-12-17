@@ -51,6 +51,7 @@ public final class QuestAvailabilityNotifier {
             boolean daily = notifyDaily(world, player, data);
             boolean weekly = notifyWeekly(world, player, data);
             boolean story = notifyStory(world, player, data);
+            if (server.getTickCount() % 100 == 0) changed |= JourneyOpportunityNotifier.observe(world, player, data);
             boolean playerChanged = daily || weekly || story;
             if (playerChanged) {
                 String key = switch ((daily ? 1 : 0) | (weekly ? 2 : 0) | (story ? 4 : 0)) {
@@ -113,7 +114,8 @@ public final class QuestAvailabilityNotifier {
 
     private static boolean rememberStoryOffer(ServerLevel world, ServerPlayer player, PlayerQuestData data,
                                                StoryArcType story, boolean kingdom) {
-        if (story == null) return false;
+        if (story == null || JourneyOpportunityNotifier.manages(story)
+                || StoryQuestService.acceptanceBlock(world, player, story) != StoryQuestService.AcceptanceBlock.NONE) return false;
         int chapterIndex = StoryQuestService.chapterIndex(world, player.getUUID(), story);
         StoryChapterDefinition chapter = StoryQuestService.chapter(world, player.getUUID(), story);
         if (chapter == null || !chapter.canAccept(world, player)) return false;

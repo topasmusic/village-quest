@@ -139,10 +139,17 @@ public final class ShadowsTradeRoadEncounterService {
     public record VillageMarker(String key, int centerX, int centerZ,
                                 int minX, int maxX, int minZ, int maxZ,
                                 List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> pieces,
-                                List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> buildings) {
+                                List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> buildings,
+                                List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> roads) {
         public VillageMarker {
             pieces = pieces == null ? List.of() : List.copyOf(pieces);
             buildings = buildings == null ? List.of() : List.copyOf(buildings);
+            roads = roads == null ? List.of() : List.copyOf(roads);
+        }
+        public VillageMarker(String key, int centerX, int centerZ, int minX, int maxX, int minZ, int maxZ,
+                             List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> pieces,
+                             List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> buildings) {
+            this(key, centerX, centerZ, minX, maxX, minZ, maxZ, pieces, buildings, List.of());
         }
         public VillageMarker(String key, int centerX, int centerZ, int minX, int maxX, int minZ, int maxZ,
                              List<de.quest.village.GuildCornerCandidateSearch.StructureFootprint> pieces) {
@@ -271,10 +278,19 @@ public final class ShadowsTradeRoadEncounterService {
     }
 
     public static boolean hasUnlockPrerequisites(ServerLevel world, UUID playerId) {
-        return world != null
-                && playerId != null
-                && VillageProjectService.isUnlocked(world, playerId, VillageProjectType.WATCH_BELL)
-                && PilgrimContractService.completedCombatContractCount(world, playerId) >= RUMOR_UNLOCK_TARGET;
+        return world != null && playerId != null && unlockRequirements(world, playerId).stream()
+                .allMatch(de.quest.quest.ProgressionRequirement::satisfied);
+    }
+
+    static List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        boolean bell = world != null && playerId != null
+                && VillageProjectService.isUnlocked(world, playerId, VillageProjectType.WATCH_BELL);
+        int rumors = world == null || playerId == null ? 0 : completedRumorCount(world, playerId);
+        return List.of(new de.quest.quest.ProgressionRequirement(bell, de.quest.quest.JourneyView.text("require.watch_bell"),
+                        de.quest.quest.JourneyView.text("next.watch_bell")),
+                new de.quest.quest.ProgressionRequirement(rumors >= RUMOR_UNLOCK_TARGET,
+                        de.quest.quest.JourneyView.text("require.rumors", rumors, RUMOR_UNLOCK_TARGET),
+                        de.quest.quest.JourneyView.text("repeatable_info.pilgrim")));
     }
 
     public static int completedRumorCount(ServerLevel world, UUID playerId) {
@@ -364,7 +380,25 @@ public final class ShadowsTradeRoadEncounterService {
                             BoundingBox footprint = piece.getBoundingBox();
                             return new de.quest.village.GuildCornerCandidateSearch.StructureFootprint(
                                     footprint.minX(), footprint.maxX(), footprint.minZ(), footprint.maxZ());
+                        }).toList(),start.getPieces().stream()
+                        .filter(piece -> piece instanceof net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece pool
+                                && isVillageRoad(pool.getElement()))
+                        .map(piece -> {
+                            BoundingBox footprint=piece.getBoundingBox();
+                            return new de.quest.village.GuildCornerCandidateSearch.StructureFootprint(
+                                    footprint.minX(),footprint.maxX(),footprint.minZ(),footprint.maxZ());
                         }).toList());
+    }
+
+    static boolean isVillageRoad(net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement element) {
+        if (element instanceof net.minecraft.world.level.levelgen.structure.pools.ListPoolElement list)
+            return list.getElements().stream().anyMatch(ShadowsTradeRoadEncounterService::isVillageRoad);
+        if (!(element instanceof net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement single)) return false;
+        Identifier location = single.getTemplateLocation();
+        if (location == null) return false;
+        String path = location.getPath();
+        return path.contains("/streets/") || path.contains("/street/") || path.contains("/roads/")
+                || path.contains("/paths/") || path.contains("/town_centers/") || path.contains("/town_center/");
     }
 
     static boolean isVillageBuilding(net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement element) {
@@ -602,7 +636,7 @@ public final class ShadowsTradeRoadEncounterService {
             return false;
         }
         if (StoryQuestService.getQuestInt(world, player.getUUID(), StoryQuestKeys.SHADOWS_LETTER_RECEIVED) <= 0) {
-            giveOrDrop(player, createGuildWarningLetter());
+            if (!hasGuildWarningLetter(player)) giveOrDrop(player, createGuildWarningLetter());
             StoryQuestService.setQuestInt(world, player.getUUID(), StoryQuestKeys.SHADOWS_LETTER_RECEIVED, 1);
             player.sendSystemMessage(Component.translatable("message.village-quest.story.shadows_on_the_trade_road.courier.1").withStyle(ChatFormatting.GOLD), false);
             player.sendSystemMessage(Component.translatable("message.village-quest.story.shadows_on_the_trade_road.courier.2").withStyle(ChatFormatting.GRAY), false);
@@ -711,6 +745,11 @@ public final class ShadowsTradeRoadEncounterService {
     public static void adminResetPlayer(ServerLevel world, UUID playerId) {
         cleanupPlayerRuntime(world, playerId, false);
         clearCourier(world, playerId);
+    }
+
+    public static void abandonChapter(ServerLevel world, ServerPlayer player, int chapter) {
+        if (chapter == 2 || chapter == 3 || chapter == 5) cleanupPlayerRuntime(world, player.getUUID(), true);
+        if (chapter == 4) clearCourier(world, player.getUUID());
     }
 
     private static boolean setCombatRumorTestFlags(ServerLevel world, UUID playerId) {

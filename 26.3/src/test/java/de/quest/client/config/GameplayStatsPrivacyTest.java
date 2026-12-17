@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 final class GameplayStatsPrivacyTest {
     @TempDir Path dir;
+    @org.junit.jupiter.api.BeforeEach void stableClientAvailable() throws Exception { set("available", true); }
+    @org.junit.jupiter.api.AfterEach void clearAvailability() throws Exception { set("available", false); }
     private static Field field(String name) throws Exception {var f=GameplayStats.class.getDeclaredField(name);f.setAccessible(true);return f;}
     private static void set(String name,Object value)throws Exception{field(name).set(null,value);}
     private static void call(String name,Class<?>[] types,Object...args)throws Exception{var m=GameplayStats.class.getDeclaredMethod(name,types);m.setAccessible(true);m.invoke(null,args);}
@@ -20,7 +22,7 @@ final class GameplayStatsPrivacyTest {
         try {
             assertFalse(GameplayStats.enabled());
             assertTrue(GameplayStats.choose(true));drain();
-            assertEquals("yes-v3-adult",Files.readString(dir.resolve("choice")));
+            assertEquals("yes-v4-adult",Files.readString(dir.resolve("choice")));
             call("record",new Class<?>[]{String.class},"quest.completed.daily_honey");
             call("record",new Class<?>[]{String.class},"quest.started.player_alice");
             call("flush",new Class<?>[]{});drain();
@@ -89,5 +91,12 @@ final class GameplayStatsPrivacyTest {
     @Test void optionalTextIsBoundedAndNeverImplicitlySent() {
         assertFalse(GameplayStats.validFeedbackText(" "));assertFalse(GameplayStats.validFeedbackText("x".repeat(501)));
         assertFalse(GameplayStats.validFeedbackText("hello\u0001"));assertTrue(GameplayStats.validFeedbackText("Quest balance could improve."));
+    }
+    @Test void onlyStableBuildUsesPublicCollection() {
+        assertTrue(GameplayStats.supportsVersion("2.7.0", false));
+        for (String version : List.of("2.7.0-unreleased.17", "2.7.0+testing", "2.7.0-unreleased.17+testing")) {
+            assertFalse(GameplayStats.supportsVersion(version, false));
+            assertTrue(GameplayStats.supportsVersion(version, true));
+        }
     }
 }

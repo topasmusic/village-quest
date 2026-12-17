@@ -13,6 +13,20 @@ import org.junit.jupiter.api.Test;
 
 final class LivingVillageNetworkStateTest {
     private static final UUID OWNER = UUID.fromString("b95a13ea-97f1-40a0-8aa5-8f2154677d13");
+
+    @Test
+    void savedDefaultNetworkBelongsToTheOwnerWithoutCountingAsProgress() {
+        var state = new LivingVillageNetworkState();
+        state.network(OWNER);
+        var loaded = LivingVillageNetworkState.fromNbt(LivingVillageNetworkState.toNbt(state));
+
+        assertTrue(loaded.hasOwner(OWNER));
+        assertFalse(loaded.hasProgress(OWNER));
+
+        loaded.ensureVillage(OWNER, 0, 120, -40, VillageBondType.FORGE);
+        assertTrue(loaded.hasProgress(OWNER));
+    }
+
     @Test void unsupportedNetworkKeepsRawOwnerRecordsAndRefusesPersonalRemoval() {
         for(int variant=0;variant<4;variant++) {
             var original=new LivingVillageNetworkState();original.ensureVillage(OWNER,0,120,30,VillageBondType.FORGE);

@@ -5,6 +5,6 @@ public enum StoryLane {
     CORE, KINGDOM;
 
     public static StoryLane forArc(StoryArcType arc) {
-        return arc == StoryArcType.LIVING_KINGDOMS ? KINGDOM : CORE;
+        return arc == StoryArcType.LIVING_KINGDOMS || arc == StoryArcType.CROWNS_AND_COMPACTS ? KINGDOM : CORE;
     }
 }

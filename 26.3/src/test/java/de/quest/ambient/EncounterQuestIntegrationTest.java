@@ -57,7 +57,8 @@ final class EncounterQuestIntegrationTest {
         when(player.getInventory()).thenReturn(inventory);when(player.level()).thenReturn(world);
         when(inventory.getItem(anyInt())).thenReturn(new ItemStack(Items.DIRT,64));
         var p=new EncounterQuestProgress(null);p.accept(EncounterQuestProgress.Kind.IRON,1);p.advance(1);assertTrue(p.complete(1));
-        try(var service=mockStatic(EncounterQuestService.class,CALLS_REAL_METHODS);var books=mockStatic(de.quest.quest.QuestBookHelper.class);var trackers=mockStatic(de.quest.quest.QuestTrackerService.class)){
+        try(var service=mockStatic(EncounterQuestService.class,CALLS_REAL_METHODS);var books=mockStatic(de.quest.quest.QuestBookHelper.class);var trackers=mockStatic(de.quest.quest.QuestTrackerService.class);
+            var recovery=mockStatic(de.quest.shrine.OrdinaryDeliveryInventory.class)){
             service.when(()->EncounterQuestService.store(player,p)).thenAnswer(i->null);
             EncounterQuestService.finish(player,p);assertTrue(p.pending());verify(player,never()).giveExperienceLevels(anyInt());verify(inventory,never()).add(any());
             when(inventory.getItem(anyInt())).thenReturn(ItemStack.EMPTY);
@@ -69,6 +70,26 @@ final class EncounterQuestIntegrationTest {
             verify(player,times(1)).giveExperienceLevels(2);verify(inventory,times(1)).add(argThat(stack->stack.is(Items.EMERALD) && stack.getCount()==4));
             verify(world,times(1)).playSound(isNull(),nullable(BlockPos.class),eq(net.minecraft.sounds.SoundEvents.PLAYER_LEVELUP),eq(net.minecraft.sounds.SoundSource.PLAYERS),eq(.9f),eq(1f));
             assertFalse(p.active());assertEquals(1,p.paidDay());assertFalse(p.canOffer(1));
+        }
+    }
+    @Test void heldInventoryRecoveryPreservesDeliveryAndPayoutUntilTheSlotsAreSafe(){
+        var player=mock(ServerPlayer.class);
+        var inventory=mock(net.minecraft.world.entity.player.Inventory.class);
+        when(player.getInventory()).thenReturn(inventory);
+        var delivery=new EncounterQuestProgress(null);
+        delivery.accept(EncounterQuestProgress.Kind.IRON,1);
+        var payout=new EncounterQuestProgress(null);
+        payout.accept(EncounterQuestProgress.Kind.IRON,1);
+        payout.advance(1);
+        assertTrue(payout.complete(1));
+        try(var recovery=mockStatic(de.quest.shrine.OrdinaryDeliveryInventory.class)){
+            recovery.when(()->de.quest.shrine.OrdinaryDeliveryInventory.blocksInventoryMutation(player)).thenReturn(true);
+            assertFalse(EncounterQuestService.collectDelivery(player,delivery));
+            EncounterQuestService.finish(player,payout);
+            verifyNoInteractions(inventory);
+            verify(player,never()).giveExperienceLevels(anyInt());
+            assertEquals(0,delivery.progress());
+            assertTrue(payout.pending());
         }
     }
     @Test void outsideRadiusAndWrongDimensionNeverReadPlacementBlocks(){

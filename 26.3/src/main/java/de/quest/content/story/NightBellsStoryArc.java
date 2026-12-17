@@ -67,6 +67,19 @@ public final class NightBellsStoryArc implements StoryArcDefinition {
         return List.copyOf(keys);
     }
 
+    public static void clearAttempt(de.quest.data.PlayerQuestData data, int chapter) {
+        for (String key : modeSpecificIntKeys(chapter)) data.setStoryInt(key, 0);
+        data.setStoryInt(StoryQuestKeys.NIGHT_BELLS_MODE_PREFIX + chapter, 0);
+        data.setStoryInt(StoryQuestKeys.NIGHT_BELLS_VILLAGE_X, 0);
+        data.setStoryInt(StoryQuestKeys.NIGHT_BELLS_VILLAGE_Z, 0);
+        data.setStoryFlag(StoryQuestKeys.NIGHT_BELLS_VILLAGE_BOUND, false);
+        if (chapter == 3) {
+            data.setStoryFlag(StoryQuestKeys.NIGHT_BELLS_RAID_WAIT_FOR_FRESH, false);
+            data.setStoryFlag(StoryQuestKeys.NIGHT_BELLS_PEACEFUL_GUARDIAN, false);
+            data.setStoryFlag(StoryQuestKeys.NIGHT_BELLS_PEACEFUL_CONFIRMED, false);
+        }
+    }
+
     private final List<StoryChapterDefinition> chapters = List.of(
             new FirstWatchChapter(),
             new ThinTheDarkChapter(),
@@ -98,8 +111,8 @@ public final class NightBellsStoryArc implements StoryArcDefinition {
     }
 
     @Override
-    public boolean isUnlocked(ServerLevel world, UUID playerId) {
-        return StoryQuestService.isCompleted(world, playerId, StoryArcType.RESTLESS_PENS);
+    public List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        return List.of(StoryQuestService.storyCompletionRequirement(world, playerId, StoryArcType.RESTLESS_PENS));
     }
 
     private abstract static class NightBellsChapter implements StoryChapterDefinition {

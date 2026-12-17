@@ -1,7 +1,6 @@
 package de.quest.quest.weekly;
 
 import de.quest.reward.VanillaRewardService;
-import net.minecraft.util.Prediction;
 import de.quest.quest.QuestCompletionMode;
 import de.quest.quest.QuestSoundFeedback;
 import de.quest.data.PlayerQuestData;
@@ -422,6 +421,7 @@ public final class WeeklyQuestService {
         if (type != null) {
             data.markWeeklyCompleted(type.name());
             if (firstCompletion) {
+                de.quest.quest.QuestCompletionHistory.record(data,de.quest.quest.QuestCompletionHistory.key("weekly",type));
                 de.quest.network.GameplayStatsEvent.send(world.getServer().getPlayerList().getPlayer(playerId),
                         "quest", "completed", "weekly_" + type.name());
             }
@@ -519,15 +519,22 @@ public final class WeeklyQuestService {
                 ? QuestPartyService.weeklyTurnInRequirementsConsumed(world, playerId, questType)
                 : data.hasWeeklyFlag(WeeklyQuestKeys.SHARED_TURN_IN_CONSUMED);
         if (!requirementsConsumed && !withTargetProfile(data, () -> definition.isComplete(world, player))) {
-            if (questMasterClaim) de.quest.network.GameplayStatsEvent.send(player,"reject","turnin","materials");
             Component blocked = withTargetProfile(data, () -> definition.claimBlockedMessage(world, player));
-            if (blocked != null) {
-                player.sendSystemMessage(blocked, false);
+            if (questMasterClaim) de.quest.network.GameplayStatsEvent.send(player, "reject", "turnin",
+                    blocked != null && blocked.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents details
+                            && details.getKey().startsWith("text.village-quest.turnin_missing.") ? "materials" : "progress");
+            if (blocked != null) player.sendSystemMessage(blocked, false);
+            else if (questMasterClaim) {
+                var objectives = withTargetProfile(data, () -> definition.progressLines(world, playerId));
+                if (!objectives.isEmpty()) player.sendSystemMessage(de.quest.reward.VanillaRewardService.joinLines(objectives), false);
             }
             return false;
         }
+        var completion = withTargetProfile(data, () -> definition.completionFor(world));
+        if (!canQueueCompletion(world, player, completion, questMasterClaim)) return false;
         if (!requirementsConsumed
                 && !withTargetProfile(data, () -> definition.consumeCompletionRequirements(world, player))) {
+            if (questMasterClaim) de.quest.network.GameplayStatsEvent.send(player, "reject", "turnin", "materials");
             return false;
         }
         if (!requirementsConsumed && shared) {
@@ -536,20 +543,22 @@ public final class WeeklyQuestService {
 
         if (shared) {
             List<ServerPlayer> recipients = onlinePlayers(world, QuestPartyService.activeWeeklyMembers(world, playerId, questType, false));
-            var completion = withTargetProfile(data, () -> definition.completionFor(world));
+            boolean completed = false;
             for (ServerPlayer recipient : recipients) {
-                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())) continue;
-                deliverCompletion(world, recipient, completion);
+                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())
+                        || !canQueueCompletion(world, recipient, completion, true)
+                        || !deliverCompletion(world, recipient, completion)) continue;
+                completed = true;
                 markCompletedThisWeek(world, recipient.getUUID());
                 de.quest.reputation.SocialReputationService.recordQuestCompletion(world.getServer(), recipient.getUUID(),
                         de.quest.reputation.SocialReputationRules.BenefitKind.WEEKLY, currentCycle(), "normal");
                 refreshQuestUi(world, recipient.getUUID());
             }
             QuestPartyService.clearWeeklySessionIfFinished(world, playerId, questType);
-            return !recipients.isEmpty();
+            return completed;
         }
 
-        deliverCompletion(world, player, withTargetProfile(data, () -> definition.completionFor(world)));
+        if (!deliverCompletion(world, player, completion)) return false;
         markCompletedThisWeek(world, playerId);
         de.quest.reputation.SocialReputationService.recordQuestCompletion(world.getServer(), playerId,
                 de.quest.reputation.SocialReputationRules.BenefitKind.WEEKLY, currentCycle(), "normal");
@@ -597,20 +606,24 @@ public final class WeeklyQuestService {
         }
 
         WeeklyQuestType questType = activeQuestType(world, playerId);
+        var completion = withTargetProfile(data(world, playerId), () -> definition.completionFor(world));
+        if (!canQueueCompletion(world, player, completion, true)) return false;
         if (isSharedWeekly(world, playerId, questType)) {
             List<ServerPlayer> recipients = onlinePlayers(world, QuestPartyService.activeWeeklyMembers(world, playerId, questType, false));
-            var completion = withTargetProfile(data(world, playerId), () -> definition.completionFor(world));
+            boolean completed = false;
             for (ServerPlayer recipient : recipients) {
-                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())) continue;
-                deliverCompletion(world, recipient, completion);
+                if (de.quest.shrine.VillageIntroRequestService.blocksActions(world,recipient.getUUID())
+                        || !canQueueCompletion(world, recipient, completion, true)
+                        || !deliverCompletion(world, recipient, completion)) continue;
+                completed = true;
                 markCompletedThisWeek(world, recipient.getUUID());
                 refreshQuestUi(world, recipient.getUUID());
             }
             QuestPartyService.clearWeeklySessionIfFinished(world, playerId, questType);
-            return !recipients.isEmpty();
+            return completed;
         }
 
-        deliverCompletion(world, player, withTargetProfile(data(world, playerId), () -> definition.completionFor(world)));
+        if (!deliverCompletion(world, player, completion)) return false;
         markCompletedThisWeek(world, playerId);
         refreshQuestUi(world, playerId);
         return true;
@@ -1020,7 +1033,8 @@ public final class WeeklyQuestService {
         return WeeklyQuestGenerator.definition(type);
     }
 
-    private static void deliverCompletion(ServerLevel world, ServerPlayer player, WeeklyQuestCompletion completion) {
+    private static boolean deliverCompletion(ServerLevel world, ServerPlayer player, WeeklyQuestCompletion completion) {
+        if (!VanillaRewardService.queueQuestGoods(world, player, completion.rewardB(), completion.rewardC())) return false;
         var rewardType = data(world, player.getUUID()).getWeeklyChoice();
         if (rewardType != null) de.quest.reward.VanillaRewardService.complete(world, player, "weekly",
                 rewardType.name() + ":" + data(world, player.getUUID()).getWeeklyAcceptedCycle());
@@ -1033,8 +1047,6 @@ public final class WeeklyQuestService {
         if (completion.reputationTrack() != null && completion.reputationAmount() > 0) {
             actualReputationReward = VillageProjectService.applyReputationReward(world, player.getUUID(), completion.reputationTrack(), completion.reputationAmount());
         }
-        giveReward(player, completion.rewardB());
-        giveReward(player, completion.rewardC());
         int projectExperienceBonus = VillageProjectService.bonusLevels(world, player.getUUID(), completion.reputationTrack());
         QuestExperienceService.grant(
                 player,
@@ -1072,6 +1084,7 @@ public final class WeeklyQuestService {
 
         player.sendSystemMessage(rewardBody, false);
         world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.9f, 1.0f);
+        return true;
     }
 
     private static void appendRewardLine(MutableComponent body, ItemStack stack) {
@@ -1103,25 +1116,9 @@ public final class WeeklyQuestService {
         return base;
     }
 
-    private static void giveReward(ServerPlayer player, ItemStack stack) {
-        if (!stack.isEmpty()) {
-            giveOrDrop(player, stack.copy());
-        }
-    }
-
-    private static void giveOrDrop(ServerPlayer player, ItemStack stack) {
-        ItemStack remainder = stack.copy();
-        boolean inserted = player.getInventory().add(remainder);
-        if (!inserted || !remainder.isEmpty()) {
-            if (!remainder.isEmpty()) {
-                player.drop(remainder, false, Prediction.SERVER_ONLY);
-            }
-            player.sendSystemMessage(Component.translatable("message.village-quest.daily.inventory_full.prefix").withStyle(ChatFormatting.GRAY)
-                    .append(stack.getDisplayName())
-                    .append(Component.translatable("message.village-quest.daily.inventory_full.suffix").withStyle(ChatFormatting.GRAY)), false);
-        } else {
-            player.inventoryMenu.broadcastChanges();
-        }
+    private static boolean canQueueCompletion(ServerLevel world, ServerPlayer player, WeeklyQuestCompletion completion, boolean notify) {
+        int slots = (completion.rewardB().isEmpty() ? 0 : 1) + (completion.rewardC().isEmpty() ? 0 : 1);
+        return VanillaRewardService.canQueueQuestGoods(world, player, slots, notify);
     }
 
     private static void refreshQuestUi(ServerLevel world, UUID playerId) {

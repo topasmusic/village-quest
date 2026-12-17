@@ -93,7 +93,7 @@ final class MarketPresentationTest {
                 screen.width=size[0];screen.height=size[1];var g=mock(GuiGraphics.class);when(g.pose()).thenReturn(new Matrix3x2fStack(8));
                 screen.render(g,0,0,0);
                 var controls=MarketScreen.class.getDeclaredField("controls");controls.setAccessible(true);
-                assertEquals(12,((List<?>)controls.get(screen)).size(),"close, eight trades, price pagination and refresh; no quantity selectors");
+                assertEquals(13,((List<?>)controls.get(screen)).size(),"close, eight trades, price pagination, dialogue and refresh");
                 float scale=.96096f*Math.max(.25f,Math.min(1f,Math.min(size[0]*.82f/560,size[1]*.86f/315)));
                 double x=size[0]/2.0+(265-280)*scale,y=size[1]/2.0+(145-157.5)*scale;
                 assertTrue(screen.mouseClicked(new MouseButtonEvent(x,y,new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),false));
@@ -102,6 +102,10 @@ final class MarketPresentationTest {
                 x=size[0]/2.0+(470-280)*scale;y=size[1]/2.0+(289-157.5)*scale;
                 assertTrue(screen.mouseClicked(new MouseButtonEvent(x,y,new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),false));
                 network.verify(() -> ClientPlayNetworking.send(new MarketPayloads.Action(view.session(),view.revision(),MarketPayloads.Kind.REFRESH,MarketPayloads.NONE,1)));
+                screen.updateData(view);
+                screen.render(g,0,0,0);
+                assertTrue(screen.mouseClicked(point(screen,77,289,new MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT,0)),false));
+                network.verify(() -> ClientPlayNetworking.send(new MarketPayloads.Action(view.session(),view.revision(),MarketPayloads.Kind.DIALOG,MarketPayloads.NONE,1)));
             }
         }
     }
@@ -141,7 +145,8 @@ final class MarketPresentationTest {
             var g=mock(GuiGraphics.class);when(g.pose()).thenReturn(new Matrix3x2fStack(8));
             screen.render(g,0,0,0);
             String message=net.minecraft.network.chat.Component.translatable("screen.village-quest.market.feedback.committed").getString();
-            theme.verify(()->VillageUiTheme.ellipsize(eq(font),eq(message),eq(400)));
+            theme.verify(()->VillageUiTheme.drawWrappedScaled(eq(g),eq(font),eq(message),anyInt(),anyInt(),
+                    eq(279),anyInt(),eq(.73f),eq(2)));
         }
     }    private static MouseButtonEvent point(MarketScreen s,int x,int y,MouseButtonInfo info) {
         float scale=.96096f*Math.max(.25f,Math.min(1f,Math.min(s.width*.82f/560,s.height*.86f/315)));

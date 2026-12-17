@@ -2,6 +2,7 @@ package de.quest.caravan;
 
 import de.quest.caravan.TradeRouteGeometry.RoutePoint;
 import de.quest.data.PlayerQuestData;
+import de.quest.kingdom.BuildingScanner;
 import de.quest.kingdom.KingdomVillageService;
 import de.quest.kingdom.LivingKingdomsState;
 import de.quest.village.VillageLifeState.VillageKey;
@@ -43,20 +44,42 @@ final class KingdomRouteEndpoints {
             BlockPos yard = TradeRouteData.physicalHomeAnchor(data);
             return yard == null ? pathHome(data, route) : point(yard);
         }
-        return KingdomVillageService.arrival(state, new VillageKey(dimension,
+        return villageApproach(state, new VillageKey(dimension,
                 data.getTradeRouteInt("home_x"), data.getTradeRouteInt("home_z")))
                 .map(KingdomRouteEndpoints::point).orElseGet(() -> pathHome(data, route));
     }
 
     static RoutePoint surveyDestination(LivingKingdomsState state, PlayerQuestData data, String dimension, int route) {
-        return KingdomVillageService.arrival(state, new VillageKey(dimension,
+        return villageApproach(state, new VillageKey(dimension,
                 TradeRouteData.routeInt(data, route, "x"), TradeRouteData.routeInt(data, route, "z")))
                 .map(KingdomRouteEndpoints::point).orElseGet(() -> pathDestination(data, route));
     }
 
+    private static java.util.Optional<BlockPos> villageApproach(LivingKingdomsState state, VillageKey key) {
+        return KingdomVillageService.arrival(state, key).map(arrival -> state.byLegacy(key)
+                .flatMap(village -> state.anchors().official(village.id(), BuildingScanner.Role.COUNCIL))
+                .filter(seat -> seat.dimension().equals(key.dimension()) && seat.position().equals(arrival))
+                // The registered seat is furniture at floor/feet level. Its front cell is the access point.
+                // Keep its height, and let the survey prove this exact cell can reach the road.
+                .map(seat -> arrival.relative(seat.facing())).orElse(arrival));
+    }
+
     static boolean requiresResurvey(LivingKingdomsState state, PlayerQuestData data, String dimension, int route) {
-        return !surveyHome(state, data, dimension, route).equals(pathHome(data, route))
-                || !surveyDestination(state, data, dimension, route).equals(pathDestination(data, route));
+        RoutePoint home = pathHome(data, route);
+        RoutePoint destination = pathDestination(data, route);
+        return !matchesCurrentAnchor(state, new VillageKey(dimension,
+                data.getTradeRouteInt("home_x"), data.getTradeRouteInt("home_z")),
+                surveyHome(state, data, dimension, route), home, !TradeRouteData.isPlayerYard(data))
+                || !matchesCurrentAnchor(state, new VillageKey(dimension,
+                TradeRouteData.routeInt(data, route, "x"), TradeRouteData.routeInt(data, route, "z")),
+                surveyDestination(state, data, dimension, route), destination, true);
+    }
+
+    private static boolean matchesCurrentAnchor(LivingKingdomsState state, VillageKey key, RoutePoint target,
+                                                 RoutePoint installed, boolean allowOldSeat) {
+        // Existing routes that captured the old seat convention remain installed until that seat actually moves.
+        return target.equals(installed) || allowOldSeat && KingdomVillageService.arrival(state, key)
+                .map(KingdomRouteEndpoints::point).filter(installed::equals).isPresent();
     }
 
     private static RoutePoint point(BlockPos pos) { return new RoutePoint(pos.getX(), pos.getY(), pos.getZ()); }

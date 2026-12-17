@@ -12,8 +12,8 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import org.junit.jupiter.api.Test;
 final class StatsConsentScreenTest {
-    @Test void completeConsentFitsInAllThreeLanguagesWithoutEllipsis() throws Exception {
-        for (String locale : new String[]{"en_us","de_de","es_es"}) {
+    @Test void completeConsentFitsInAllSupportedLanguagesWithoutEllipsis() throws Exception {
+        for (String locale : new String[]{"en_us","de_de","es_es","fr_fr"}) {
             var stream=getClass().getResourceAsStream("/assets/village-quest/lang/"+locale+".json"); assertNotNull(stream);
             var catalog=JsonParser.parseString(new String(stream.readAllBytes(),StandardCharsets.UTF_8)).getAsJsonObject();
             for (int glyph : new int[]{6,7,8}) {

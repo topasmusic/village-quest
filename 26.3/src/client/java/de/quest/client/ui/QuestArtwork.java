@@ -18,9 +18,20 @@ public final class QuestArtwork {
         MARKET("market_trade", true), CARAVAN("caravan_road", true), ARCHIVE("archive_knowledge", true),
         PROJECTS("village_projects", true), COUNCIL("diplomacy_council", true),
         WAYSHRINE("wayshrine_exploration", true), WATCH("night_watch", true),
+        INN_DRAWING("inn_drawing",true), INN_DRAWING_COMPLETE("inn_drawing_complete",true),
         RELIC("relic_discovery", true), NETHER("nether_pass", true), END("end_gate", true),
         // An operating furnace or abundant field would misrepresent these stories.
-        SILENT_FORGE("silent_forge", true), FAILING_HARVEST("failing_harvest", true);
+        SILENT_FORGE("silent_forge", true), FAILING_HARVEST("failing_harvest", true),
+        COMPACTS_MEETING("compacts_two_villages", true), COMPACTS_CHARTER("compacts_common_banner", true),
+        COMPACTS_WAYPOST("compacts_two_banners_road", true), COMPACTS_CORONATION("compacts_coronation", true),
+        RAPHAEL_NOTEBOOK("raphael_notebook", true),
+        FERRY_ROAD("ferry_road", true), RUNE_WIZARD("rune_wizard", true),
+        NELA("living_nela", true), BERA("living_bera", true), TARIN("living_tarin", true),
+        MARKET_STORY("market_story", true), NOTICE_POST_STORY("notice_post_story", true),
+        REGIONAL_ROAD("regional_road", true), REGIONAL_SUPPLY("regional_supply", true), REGIONAL_MASONS("regional_masons", true),
+        PROMISE("promise_story", true), ROAD_OF_CONCORD("road_of_concord", true),
+        COMPACT_KNOWLEDGE("compact_knowledge", true), COMPACT_STORES("compact_shared_stores", true),
+        COMPACT_PEACE("compact_peace", true);
 
         private final String key;
         private final boolean illustrated;
@@ -42,11 +53,11 @@ public final class QuestArtwork {
         }
     }
 
-    /** Authored image content, excluding only verified baked-in pale matting. */
+    /** Authored image content and framing for the illustration viewport. */
     public record ContentArea(int textureWidth,int textureHeight,int x,int y,int width,int height) {}
     public static ContentArea contentArea(Identifier image) {
         String path=image.getPath();
-        if(path.endsWith("/friends_herbs.png") || path.endsWith("/friends_coastal_signals.png") || path.endsWith("/friends_golem_repair.png") || path.endsWith("/raphael_harp.png"))return new ContentArea(768,288,0,0,768,288);
+        if(path.endsWith("/friends_herbs.png") || path.endsWith("/friends_coastal_signals.png") || path.endsWith("/friends_golem_repair.png"))return new ContentArea(768,288,0,0,768,288);
         boolean small=path.endsWith("_64x24.png");
         int width=small?64:192,height=small?24:72;
         String name=path.substring(path.lastIndexOf('/')+1);
@@ -54,6 +65,7 @@ public final class QuestArtwork {
         // Use the painted opening around the mine entrance for both preview sizes.
         if(name.equals("mine_ore_64x24.png"))return new ContentArea(64,24,18,7,38,14);
         if(name.equals("mine_ore_192x72.png"))return new ContentArea(192,72,54,21,114,42);
+        if(name.equals("compacts_common_banner_192x72.png"))return new ContentArea(192,72,34,18,124,54);
         int top=small ? switch(name) {
             case "archive_knowledge_64x24.png" -> 2;
             case "market_trade_64x24.png" -> 1;
@@ -100,6 +112,34 @@ public final class QuestArtwork {
         bind(titles, ids, "story", Motif.WAYSHRINE, "shrines_between_roads");
         bind(titles, ids, "story", Motif.WATCH, "night_bells");
         bind(titles, ids, "story", Motif.PROJECTS, "living_kingdoms");
+        bind(titles, ids, "story", Motif.COMPACTS_MEETING, "crowns_and_compacts");
+        for (int chapter = 1; chapter <= 4; chapter++) {
+            titles.put("quest.village-quest.story.crowns_and_compacts.chapter_" + chapter + ".title",
+                    compactsChapter(chapter));
+        }
+        titles.put("quest.village-quest.raphael.title", Motif.RAPHAEL_NOTEBOOK);
+        titles.put("quest.village-quest.inn_drawing.title",Motif.INN_DRAWING);
+        titles.put("quest.village-quest.inn_drawing.title_complete",Motif.INN_DRAWING_COMPLETE);
+        titles.put("message.village-quest.promise.title", Motif.PROMISE);
+        titles.put("quest.village-quest.ferry.title", Motif.FERRY_ROAD);
+        titles.put("quest.village-quest.ferry.wizard.title", Motif.RUNE_WIZARD);
+        titles.put("message.village-quest.living_world_ii.nela.title", Motif.NELA);
+        titles.put("message.village-quest.living_world_ii.bera.title", Motif.BERA);
+        titles.put("message.village-quest.living_world_ii.tarin.title", Motif.TARIN);
+        titles.put("message.village-quest.market_story.title", Motif.MARKET_STORY);
+        titles.put("message.village-quest.notice_post_story.title", Motif.NOTICE_POST_STORY);
+        titles.put("message.village-quest.regional_road.title", Motif.REGIONAL_ROAD);
+        titles.put("message.village-quest.regional_supply.title", Motif.REGIONAL_SUPPLY);
+        titles.put("message.village-quest.regional_masons.title", Motif.REGIONAL_MASONS);
+        titles.put("screen.village-quest.compacts.project.road_pair", Motif.ROAD_OF_CONCORD);
+        titles.put("screen.village-quest.compacts.project.road_done", Motif.ROAD_OF_CONCORD);
+        titles.put("screen.village-quest.compacts.project.knowledge_pair", Motif.COMPACT_KNOWLEDGE);
+        titles.put("screen.village-quest.compacts.project.supply_pair", Motif.COMPACT_STORES);
+        titles.put("screen.village-quest.compacts.project.peace_pair", Motif.COMPACT_PEACE);
+        ids.put("special:ferry_road", Motif.FERRY_ROAD);
+        ids.put("special:ferry_adventure", Motif.FERRY_ROAD);
+        ids.put("special:ferry_wizard", Motif.RUNE_WIZARD);
+        ids.put("special:friend:raphael", Motif.RAPHAEL_NOTEBOOK);
         bind(titles, ids, "story", Motif.RELIC, "artifact_journey");
         bind(titles, ids, "special", Motif.RELIC, "shards");
         bind(titles, ids, "special", Motif.MARKET, "merchant");
@@ -136,7 +176,7 @@ public final class QuestArtwork {
             if (entry.getKey().startsWith("pilgrim_")) ids.put("pilgrim:" + entry.getKey().substring(8), entry.getValue());
         }
         ids.put("intro", Motif.VILLAGE_HOME);
-        ids.put("concord", Motif.COUNCIL);
+        ids.put("concord", Motif.ROAD_OF_CONCORD);
         titles.put("screen.village-quest.notice_journey.welcome", Motif.VILLAGE_HOME);
         village(titles, Motif.FIELDS, "granary_seed", "granary_wheat", "granary_potatoes");
         village(titles, Motif.BAKEHOUSE, "granary_bread");
@@ -182,6 +222,25 @@ public final class QuestArtwork {
     public static Optional<Motif> forQuest(String id, Component title) {
         Motif known = id == null ? null : IDS.get(id);
         return known != null ? Optional.of(known) : forComponent(title);
+    }
+
+    public static Optional<Motif> forOffer(String id, Component title, Component subtitle) {
+        if ("story_crowns_and_compacts".equals(id) && subtitle != null
+                && subtitle.getContents() instanceof TranslatableContents chapter
+                && chapter.getKey().equals("screen.village-quest.questmaster.subtitle.story_chapter")
+                && chapter.getArgs().length == 1 && chapter.getArgs()[0] instanceof Number number) {
+            return Optional.of(compactsChapter(number.intValue()));
+        }
+        return forQuest(id, title);
+    }
+
+    private static Motif compactsChapter(int chapter) {
+        return switch (chapter) {
+            case 2 -> Motif.COMPACTS_CHARTER;
+            case 3 -> Motif.COMPACTS_WAYPOST;
+            case 4 -> Motif.COMPACTS_CORONATION;
+            default -> Motif.COMPACTS_MEETING;
+        };
     }
 
     public static Optional<Motif> forComponent(Component component) {

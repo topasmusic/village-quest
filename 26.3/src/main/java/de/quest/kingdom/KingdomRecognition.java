@@ -9,13 +9,35 @@ public final class KingdomRecognition {
         THREE_STANDS, FOUR_STANDS, FIVE_STANDS, ACTIVE_VISIT, ROUTE_AGREEMENT, MEETING, AID, TWO_PAIRS, WORKSITE, POPULATION }
     private final LivingKingdomsState state;
     private final Map<UUID,CompoundTag> records=new HashMap<>();
+    private final Map<UUID, EnumMap<KingdomStoryProgress.Deed, Contribution>> contributions = new HashMap<>();
     private Tag retained=new CompoundTag();
     private boolean opaque;
+    private boolean contributionsOpaque;
+    private record Contribution(UUID actor, UUID receipt) {}
     KingdomRecognition(LivingKingdomsState state) { this.state=state; }
     public boolean readOnly() { return opaque || state.readOnly(); }
     public int level(UUID village) { return readOnly() || state.village(village).isEmpty()?0:records.getOrDefault(village,new CompoundTag()).getIntOr("level",0); }
     public long revision(UUID village) { return readOnly()?0:records.getOrDefault(village,new CompoundTag()).getLongOr("revision",0); }
     public int capacity(UUID village) { return Math.max(1,level(village)); }
+
+    /** Only native completion paths can submit a contribution. One confirmed proof per village and task suffices. */
+    boolean contribute(UUID village, KingdomStoryProgress.Deed deed, UUID actor, UUID receipt) {
+        if (readOnly() || contributionsOpaque || state.village(village).isEmpty() || deed == null
+                || deed == KingdomStoryProgress.Deed.FIRST_PROJECT || !valid(actor) || !valid(receipt)) return false;
+        var villageProofs = contributions.computeIfAbsent(village, ignored -> new EnumMap<>(KingdomStoryProgress.Deed.class));
+        if (villageProofs.putIfAbsent(deed, new Contribution(actor, receipt)) != null) return false;
+        state.setDirty();
+        return true;
+    }
+
+    boolean contributed(UUID village, KingdomStoryProgress.Deed deed) {
+        var villageProofs = contributions.get(village);
+        return !readOnly() && !contributionsOpaque && villageProofs != null && villageProofs.containsKey(deed);
+    }
+
+    private static boolean valid(UUID id) {
+        return id != null && !id.equals(BuildingSessionPolicy.NONE);
+    }
     public static Set<Evidence> requirements(int project) {
         return switch(project) {
             case 0 -> Set.of(Evidence.POPULATION,Evidence.COUNCIL,Evidence.INN,Evidence.MARKET,Evidence.STOREHOUSE,Evidence.VOICES,Evidence.TRADE,Evidence.FREIGHT);
@@ -49,10 +71,57 @@ public final class KingdomRecognition {
                 records.put(id,tag.copy());
             }
         } catch(RuntimeException malformed) { records.clear(); opaque=true; }
+        loadContributions(root.get("contributions"));
     }
+
+    private void loadContributions(Tag payload) {
+        if (payload == null) return;
+        if (!(payload instanceof CompoundTag groups) || groups.size() > 16384) {
+            contributionsOpaque = true;
+            return;
+        }
+        try {
+            for (String key : groups.keySet()) {
+                UUID village = UUID.fromString(key);
+                if (!village.toString().equals(key) || state.village(village).isEmpty()
+                        || !(groups.get(key) instanceof CompoundTag rows) || rows.size() > 5)
+                    throw new IllegalArgumentException("Invalid village contribution");
+                var proofs = new EnumMap<KingdomStoryProgress.Deed, Contribution>(KingdomStoryProgress.Deed.class);
+                for (String name : rows.keySet()) {
+                    var deed = KingdomStoryProgress.Deed.valueOf(name);
+                    if (deed == KingdomStoryProgress.Deed.FIRST_PROJECT || !(rows.get(name) instanceof CompoundTag row))
+                        throw new IllegalArgumentException("Invalid recognition deed");
+                    var actor = UUID.fromString(row.getStringOr("actor", ""));
+                    var receipt = UUID.fromString(row.getStringOr("receipt", ""));
+                    if (!valid(actor) || !valid(receipt)) throw new IllegalArgumentException("Invalid recognition proof");
+                    proofs.put(deed, new Contribution(actor, receipt));
+                }
+                if (!proofs.isEmpty()) contributions.put(village, proofs);
+            }
+        } catch (IllegalArgumentException malformed) {
+            contributions.clear();
+            contributionsOpaque = true;
+        }
+    }
+
     Tag toNbt() {
         if(opaque) return retained.copy(); var root=retained instanceof CompoundTag tag?tag.copy():new CompoundTag();
         root.putInt("schema",1); var rows=new ListTag(); records.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> rows.add(e.getValue().copy()));
-        root.put("villages",rows); return root;
+        root.put("villages",rows);
+        if (!contributionsOpaque && !contributions.isEmpty()) {
+            var saved = new CompoundTag();
+            contributions.forEach((village, proofs) -> {
+                var group = new CompoundTag();
+                proofs.forEach((deed, contribution) -> {
+                    var tag = new CompoundTag();
+                    tag.putString("actor", contribution.actor().toString());
+                    tag.putString("receipt", contribution.receipt().toString());
+                    group.put(deed.name(), tag);
+                });
+                saved.put(village.toString(), group);
+            });
+            root.put("contributions", saved);
+        }
+        return root;
     }
 }

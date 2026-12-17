@@ -32,6 +32,10 @@ final class StatsMeasurementsTest {
         assertTrue(out.contains("duration.completed_partial_lt1m.daily_honey"));
         state.event("reject.aid.stale",0,out::add);state.event("reject.aid.stale",9999,out::add);state.event("reject.aid.stale",10000,out::add);
         assertEquals(2,out.stream().filter(s->s.equals("reject.aid.stale")).count());
+        state.event("funnel.daily_wheat_harvest.turnin_materials",0,out::add);
+        state.event("funnel.daily_wheat_harvest.turnin_materials",1,out::add);
+        state.event("funnel.daily_wheat_harvest.turnin_progress",1,out::add);
+        assertEquals(2,out.stream().filter(s->s.startsWith("funnel.")).count());
         state.event("quest.started.player_alice",0,out::add);assertFalse(out.stream().anyMatch(s->s.contains("alice")));
     }
     @Test void fullCompletionAndBucketsHaveExactBoundaries() {

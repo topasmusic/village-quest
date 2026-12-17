@@ -81,6 +81,8 @@ final class QuestAvailabilityNotifierTest {
             progression.when(() -> QuestMasterProgressionService.isStoryCategoryUnlocked(world, id)).thenReturn((mask & 4) != 0);
             stories.when(() -> StoryQuestService.availableArcType(world, id)).thenReturn(story);
             stories.when(() -> StoryQuestService.chapter(world, id, story)).thenReturn(chapter);
+            stories.when(() -> StoryQuestService.acceptanceBlock(world, player, story))
+                    .thenReturn(StoryQuestService.AcceptanceBlock.NONE);
             if (reconnect) QuestAvailabilityNotifier.handleJoin(player);
             QuestAvailabilityNotifier.onServerTick(server);
             verify(player, never()).sendSystemMessage(any(Component.class), anyBoolean());

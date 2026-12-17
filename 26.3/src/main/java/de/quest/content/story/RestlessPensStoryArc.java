@@ -84,8 +84,8 @@ public final class RestlessPensStoryArc implements StoryArcDefinition {
     }
 
     @Override
-    public boolean isUnlocked(ServerLevel world, UUID playerId) {
-        return StoryQuestService.isCompleted(world, playerId, StoryArcType.MARKET_ROAD_TROUBLES);
+    public List<de.quest.quest.ProgressionRequirement> unlockRequirements(ServerLevel world, UUID playerId) {
+        return List.of(StoryQuestService.storyCompletionRequirement(world, playerId, StoryArcType.MARKET_ROAD_TROUBLES));
     }
 
     private static boolean isWoolStack(ItemStack stack) {

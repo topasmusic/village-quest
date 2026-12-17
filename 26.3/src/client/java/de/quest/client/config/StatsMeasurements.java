@@ -38,7 +38,7 @@ final class StatsMeasurements {
             return;
         }
         if (!GameplayStatsMetrics.valid(metric)) return;
-        if (parts[0].equals("reject")) {
+        if (parts[0].equals("reject") || parts[0].equals("funnel") && parts[2].startsWith("turnin_")) {
             Long last = rejected.get(metric);
             if (last != null && now - last < 10000) return;
             rejected.put(metric, now); emit.accept(metric); return;

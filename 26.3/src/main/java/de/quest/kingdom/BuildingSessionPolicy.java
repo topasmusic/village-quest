@@ -11,6 +11,7 @@ public final class BuildingSessionPolicy {
     private final String dimension;
     private final BlockPos position;
     private final long opened;
+    private long active;
     private Map<UUID, Long> offered = Map.of();
     private UUID selected = NONE;
     private UUID official = NONE;
@@ -20,13 +21,18 @@ public final class BuildingSessionPolicy {
 
     public BuildingSessionPolicy(UUID owner, String dimension, BlockPos position, long tick) {
         if (owner == null || dimension == null || position == null || tick < 0) throw new IllegalArgumentException("Invalid building session");
-        this.owner = owner; this.dimension = dimension; this.position = position.immutable(); this.opened = tick;
+        this.owner = owner; this.dimension = dimension; this.position = position.immutable(); this.opened = tick; this.active = tick;
     }
     public Access validate(UUID actor, String dimension, BlockPos position, long tick, long expectedRevision) {
         if (closed || !owner.equals(actor) || !this.dimension.equals(dimension) || position == null
                 || this.position.distSqr(position) > 64 || tick < opened) return Access.INVALID;
-        if (tick - opened > 1200) return Access.EXPIRED;
+        if (tick - active > 1200) return Access.EXPIRED;
         return expectedRevision == revision ? Access.ALLOWED : Access.STALE;
+    }
+    public boolean keepOpen(UUID actor, String dimension, BlockPos position, long tick) {
+        if (validate(actor, dimension, position, tick, revision) != Access.ALLOWED || tick < active) return false;
+        active = tick;
+        return true;
     }
     public void offer(Map<UUID, Long> candidates) {
         if (candidates == null || candidates.size() > 8 || candidates.containsKey(NONE)

@@ -9,11 +9,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlaqueHandPoseTest {
     @Test void everyPlaqueKeepsItsFlatFaceAtTheHandInsteadOfFloatingAway() throws Exception {
-        var resources = getClass().getClassLoader();
         for (String plaque : new String[]{"apiary_charter", "forge_charter", "market_charter", "pasture_charter", "village_ledger"}) {
             String name = plaque + "_plaque";
             JsonObject item = read("assets/village-quest/items/" + name + ".json");
-            assertEquals("village-quest:block/" + name, item.getAsJsonObject("model").get("model").getAsString());
+            assertEquals("village-quest:item/" + name, item.getAsJsonObject("model").get("model").getAsString());
+            JsonObject inventory = read("assets/village-quest/models/item/" + name + ".json");
+            assertEquals("village-quest:block/" + name, inventory.get("parent").getAsString());
+            assertEquals("front", inventory.get("gui_light").getAsString());
+            assertEquals(java.util.Set.of("gui"), inventory.getAsJsonObject("display").keySet());
             JsonObject block = read("assets/village-quest/models/block/" + name + ".json");
             String parent = block.get("parent").getAsString().replace("village-quest:", "assets/village-quest/models/") + ".json";
             JsonObject base = read(parent);

@@ -52,7 +52,7 @@ public final class CurrencyService {
         long next = clampAdd(data.getCurrencyBalance(), amount);
         if (next != data.getCurrencyBalance()) {
             long appliedDelta = next - data.getCurrencyBalance();
-            data.setCurrencyBalance(next);
+            data.changeCurrencyBalance(next);
             ProsperityService.recordCurrencyDelta(world, playerId, appliedDelta);
             QuestState.get(world.getServer()).setDirty();
         }
@@ -67,7 +67,7 @@ public final class CurrencyService {
         PlayerQuestData data = QuestState.get(world.getServer()).getPlayerData(playerId);
         long next = Math.max(0L, amount);
         if (next != data.getCurrencyBalance()) {
-            data.setCurrencyBalance(next);
+            data.changeCurrencyBalance(next);
             QuestState.get(world.getServer()).setDirty();
         }
         return next;

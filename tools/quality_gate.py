@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-LINES=('26.3','26.2','26.1.2','1.21.11')
+LINES=('26.4','26.3','backports/26.2','backports/1.21.11')
+LEGACY_LINES=('26.2','26.1.2','1.21.11')
 
 
 def run_python(root: Path, arguments: list) -> int:
@@ -15,7 +16,11 @@ def run_python(root: Path, arguments: list) -> int:
 def check(root: Path, lines: list[str]) -> int:
     commands=[['-m','unittest','discover','-s','tools/tests','-p','test_*.py']]
     for line in lines:
-        commands.append(['tools/validate_resources.py','--line',line])
+        if line.startswith('backports/'):
+            commands.append([f'{line}/tools/validate_resources.py'])
+        else:
+            validator = f'{line}/tools/validate_resources.py' if line in ('26.4', '26.3') else 'tools/validate_resources.py'
+            commands.append([validator, '--line', line])
         commands.append(['tools/localization_quality.py','--root',line])
     commands.append(['tools/validate_docs.py',*[arg for line in lines for arg in ('--line',line)]])
     for arguments in commands:
@@ -28,7 +33,7 @@ def check(root: Path, lines: list[str]) -> int:
 def main() -> int:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[1])
-    parser.add_argument('--line',action='append',choices=LINES)
+    parser.add_argument('--line',action='append',choices=LINES+LEGACY_LINES)
     args=parser.parse_args()
     result=check(args.root.resolve(),args.line or list(LINES))
     if result==0:

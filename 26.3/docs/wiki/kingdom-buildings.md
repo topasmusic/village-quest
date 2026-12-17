@@ -2,6 +2,60 @@
 
 Part of [Living Kingdoms 2.6](living-kingdoms.md).
 
+## Hall of Legacies
+
+After earning a village's trust, ask Nela about the hall and request a
+blueprint from Bera. Open the Builder’s Workshop and choose a plan in Blueprints.
+Overview shows ongoing work and Buildings shows where each site is. Use the
+selected blueprint on
+solid level ground. Walk around to inspect the entrance arrow and clear
+footprint, and use the blueprint again to move the preview. By default
+R rotates it, Enter confirms the site, and Esc exits the preview. The
+controls can be changed in Minecraft's key bindings. Confirming a suitable
+site creates the double builder's crate. Open it at the site to supply each stage before leaving on
+an adventure. Funded work continues while the site is loaded. A site that
+unloads catches up in small batches after it loads again, using time from
+when the server was running. The chest shows outstanding construction in
+blue and completed blocks in material colours. Delivered materials and
+placed blocks have separate totals. The project's marked crate is removed
+at completion. Collect any leftover materials through the hall menu.
+For a new site, bring raw materials and let Bera turn them into the finished
+blocks. The phase list shows how much you delivered, how much is required
+and what is still missing. Mix ordinary unstripped log types or wool colours
+in the same delivery. You can deliver materials for later phases early.
+On cancellation, you can reclaim unused materials in the variants you supplied.
+The rear choir stairs lead from the nave to the two outer wing doors.
+
+In new halls, the blue-and-gold aisle leads to the Memory Stone and the
+royal crest. The registry desk, reading bay and mineral display sit
+beside the nave. Construction that has already begun follows its
+original plan and keeps its delivered materials.
+
+Ask Bera to dedicate the finished hall. When its entrance is within her
+working area, she can visit for ten minutes once you approach. Her village
+workshop remains available for the dedication.
+Right-click the Memory Stone
+pedestal to see your collection and completion percentage. The display milestone
+meter covers 30 required exhibits. Each wing tracks all of its own slots.
+Keep the three
+blocks above the pedestal clear so the crystal can rise. It grows brighter
+at 25%, 50%, 75% and 100% as you show earned objects to matching plinths.
+For an earned object you have lost,
+sneak-use its plinth with empty hands to add a certified likeness.
+Use the blueprint in the air after dedication and choose an unlocked wing.
+The expansion planner shows the complex and available connections. Select
+a connection, check the proposal and confirm. Confirmation creates the
+wing's own builder's crate. An area with unloaded chunks must be loaded
+before you can confirm.
+
+For damage to a finished hall or wing, open the repair crate near its
+entrance or choose Restoration from the hall menu while nearby. Select
+the missing components, deliver the listed materials and confirm the work.
+Sites built with the raw-material plan also use raw materials for repairs.
+The menu marks occupied locations and preserves the collection. The
+`/vq hall repair` command can still restore a nearby missing plinth or
+stone at a proven site.
+
 ## Four official buildings
 
 | Building anchor | Role |
@@ -10,6 +64,11 @@ Part of [Living Kingdoms 2.6](living-kingdoms.md).
 | Inn Barrel | Register the inn, its innkeeper and certified free bed. |
 | Market Desk | Register the market area and explicitly assign up to five trader places. |
 | Storehouse Anchor | Register the storehouse and its storekeeper; inspect actual freight history. |
+
+In **Market Places**, select a colored slot and then a market stall. The game
+suggests a free standing position when one is available. Open **Details** to see
+other positions or use **Highlight** to locate the stall. **Travel Plan** returns
+to the same slot when you go back.
 
 Accept **A Place at the Table** after your first Daily reward for the Council Seat
 recipe. Claiming its first chapter grants the other three anchor recipes and the
@@ -36,6 +95,18 @@ village's mandate, complete local requests at its Guild Notice Post until the
 permanent village bond is **Trusted**, then return to the Council Seat. The
 Journal also opens Trust and shows village bonds. Unlocked recipes appear in the
 general crafting search as well as the Village Quest tab.
+
+At the Council Seat of a village you founded, use
+`/vq town delegate grant <player>` to let another player manage the village.
+Use `/vq town delegate revoke <player>` to take back that mandate. The server
+checks current rights even if a building menu was already open. In generated
+villages, the Trusted-bond mandate still applies.
+
+Confirmed conversations, market trades and completed freight can come from
+different players. Their evidence belongs to the village. A founder or delegate
+still confirms each recognition at the Council Seat. A player who reaches the
+last personal Living Kingdoms chapter after the village has already earned
+its first recognition can hand in that chapter at the Questmaster.
 
 If a ceiling lies outside the small area, nearby furnishings remain detectable;
 extend the area to include that roof. A roof is still required for council/inn
@@ -81,6 +152,12 @@ to repeat a new founding threshold. Unloading proves neither loss nor recovery.
 
 ## Registration, repairs and names
 
+Open **Buildings** at a registered Council Seat to review its requirements
+or manage the village. Village actions include projects, relations and naming.
+The anchor section holds the story target and **Release**, which asks for
+confirmation. The Council Seat overview shows the village's realm, emblem and
+number of member villages when it belongs to a realm.
+
 Open an inn, market or storehouse after its check. A uniquely connected village
 is detected from the checked area; a nearby disconnected village is insufficient.
 Select explicitly only where several village territories meet. Establish a council
@@ -121,6 +198,22 @@ and home. Scheduled arrivals, unloaded bodies and closed visits do not count as
 present traders. The storekeeper describes your recorded direct connections and
 actual deliveries. Road condition is last recorded; inspect the ledger/map to
 investigate it. These conversations add no goods or extra service rewards.
+
+## Public reception and work area
+
+The founder or a current delegate can register two independent places near
+the certified buildings. Look at the floor of a waiting spot and use
+`/vq town place receive_at_storehouse` or `/vq town place receive_at_inn`.
+Leave a walkable approach beside the waiting spot. A real visitor can meet
+Nela there before going to the regular stall.
+
+Look at a solid work surface in the storehouse area and use
+`/vq town place work_bay` or `/vq town place work_through`. A side bay needs
+a stand, an approach, a side waiting spot and room to clear the approach.
+A through site needs opposite stands and independent exits. Check the
+reported position if Bera stops after a change. Repairing one place leaves the
+other available. The operator command `/vq admin livingworld` reports the
+nearest village, both bindings and current NPC presence.
 
 ## Five recognition projects
 

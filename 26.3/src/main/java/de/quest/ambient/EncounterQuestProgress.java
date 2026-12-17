@@ -41,6 +41,13 @@ public final class EncounterQuestProgress {
         if(!writable() || !active() || pending() || progress()<kind().target || day<=paidDay())return false;
         tag.putBoolean("pending",true);tag.putLong("completedDay",day);return true;
     }
+    public void recordDelivered() {
+        if (!writable() || !pending() || !active()) return;
+        String key="completed_"+kind().key();
+        int count=tag.getIntOr(key,0);
+        if (count<Integer.MAX_VALUE) tag.putInt(key,count+1);
+    }
+    public int completed(Kind kind) { return Math.max(0,tag.getIntOr("completed_"+kind.key(),0)); }
     public void clear(){
         for(String key:java.util.List.of("kind","progress","pending","companion","origin","dimension","village","villageName","target","torch0","torch1"))tag.remove(key);
     }

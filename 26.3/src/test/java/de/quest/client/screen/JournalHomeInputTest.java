@@ -39,7 +39,7 @@ final class JournalHomeInputTest {
                 false,false,false,false,false,false,
                 false,c,c,false,c,c,false,c,c,false,c,c,false,c,c,
                 false,false,false,false,false,false,false,false,List.of(),c,
-                new Payloads.NetworkSummaryData(0,0,0,c,c,c),List.of(),List.of(),quests);
+                new Payloads.NetworkSummaryData(0,0,0,c,c,c),List.of(),List.of(),quests,List.of(),Payloads.JournalDistinction.LOCKED);
         assertEquals(JournalScreen.HomeDestination.QUESTS,JournalScreen.homeDestination(view));
         assertEquals(quests.stream().map(q -> q.entry().id()).toList(),new JournalContentBuilder(view).activeQuestCards().stream().map(JournalCard::id).toList());
         assertEquals(3,view.activeTitles().size());
@@ -86,22 +86,19 @@ final class JournalHomeInputTest {
     }
     @Test void settingsGearUsesTheLeftFrameAtEveryResponsiveScaleWithoutAnOldRightHandTarget() throws Exception {
         try (var client = mockStatic(Minecraft.class); var tour = mockStatic(UiTestTour.class);
-             var network = mockStatic(net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.class)) {
+             var network = mockStatic(de.quest.client.network.UiNavigation.class)) {
             var mc=clientWithSound(); client.when(Minecraft::getInstance).thenReturn(mc);
-            network.when(() -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(
-                    de.quest.network.QuestSetupPayloads.Open.ID)).thenReturn(true);
             for (int[] size : new int[][]{{800,500},{480,270},{320,200}}) {
                 var screen = new JournalScreen(data(false,false,false,false,false,""));
                 screen.width=size[0]; screen.height=size[1]; font(screen);
                 click(screen, 14, 14);
-                network.verify(() -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
-                        new de.quest.network.QuestSetupPayloads.Open()));
+                network.verify(() -> de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.SETTINGS));
                 network.clearInvocations();
                 double scale=1/screen.responsiveDrag(1,520,294);
                 screen.mouseClicked(new MouseButtonEvent(screen.width/2.0+(420-260)*scale,
                         screen.height/2.0+(13-147)*scale,
                         new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT,0)),false);
-                network.verify(() -> net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(any()),never());
+                network.verify(() -> de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.SETTINGS),never());
             }
         }
     }
@@ -128,9 +125,9 @@ final class JournalHomeInputTest {
             var screen = new JournalScreen(data(false,false,false,false,false,"Help the village"));
             screen.width=600; screen.height=450; font(screen);
             click(screen, 328, 160);
-            assertEquals("NETWORK", get(screen,"section").toString()); assertEquals(1,get(screen,"networkPage"));
+            assertEquals("WORLD", get(screen,"section").toString()); assertEquals("TRUST",get(screen,"worldPage").toString());
             screen.selectTourSection("overview"); click(screen,430,166);
-            assertEquals("NETWORK", get(screen,"section").toString()); assertEquals(0,get(screen,"networkPage"));
+            assertEquals("WORLD", get(screen,"section").toString()); assertEquals("VILLAGES",get(screen,"worldPage").toString());
             assertEquals("network_next",get(screen,"expandedCardId"));
         }
     }
@@ -159,7 +156,7 @@ final class JournalHomeInputTest {
             for(int[] size:new int[][]{{800,500},{480,270},{320,200}}) {
                 var screen=new JournalScreen(data(true,false,false,false,false,""));
                 screen.width=size[0];screen.height=size[1];font(screen);screen.selectTourSection("quests");
-                click(screen,430,74);
+                click(screen,450,74);
                 verify(focus).toggle(eq("daily"),any(Component.class));
                 assertEquals(-1,get(screen,"pendingCancelAction"));
                 click(screen,420,52);
@@ -201,22 +198,57 @@ final class JournalHomeInputTest {
         assertTrue(JournalScreen.homeInstruction(new JournalCard("overview_next",Component.empty(),Component.empty(),
                 List.of(Component.literal("Ordinary quest progress")),0,-1)).isEmpty());
     }
-    @Test void cancellationNeedsSecondClickAndNavigationDisarmsIt() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"daily", "failing_harvest", "silent_forge",
+            "market_road_troubles", "restless_pens", "night_bells", "living_kingdoms"})
+    void abandonmentShowsTheEffectAndExecutesOnlyTheConfirmedQuest(String kind) throws Exception {
         try (var client = mockStatic(Minecraft.class); var tour = mockStatic(UiTestTour.class)) {
-            var mc=clientWithSound(); client.when(Minecraft::getInstance).thenReturn(mc);
-            var screen = new JournalScreen(data(true,false,false,false,false,""));
+            var mc=clientWithSound();
+            client.when(Minecraft::getInstance).thenReturn(mc);
+            var gui=mock(net.minecraft.client.gui.Gui.class);
+            var guiField=Minecraft.class.getDeclaredField("gui");
+            guiField.setAccessible(true);
+            guiField.set(mc,gui);
+            var text = Component.literal("Saved progress, exact server value");
+            var token = java.util.UUID.randomUUID();
+            boolean story = !kind.equals("daily");
+            String id = story ? "story:" + (kind.equals("living_kingdoms") ? "kingdom:" : "core:") + kind : kind;
+            boolean paused = kind.equals("living_kingdoms") || kind.equals("restless_pens");
+            int action = story ? de.quest.network.StoryPausePayload.action(1, paused)
+                    : Payloads.JournalActionPayload.ACTION_CANCEL_DAILY;
+            var active = new de.quest.quest.JournalActiveQuest(new de.quest.quest.TrackerEntry(id,story ? "story" : "daily",text,text),
+                    List.of(text),action,token);
+            var view = new JournalScreenData(10,5,2,5,13,0,0,0,0,0,
+                    false,false,false,false,false,false,
+                    true,text,text,false,text,text,false,text,text,false,text,text,false,text,text,
+                    false,false,false,false,false,false,false,false,List.of(),Component.empty(),
+                    new Payloads.NetworkSummaryData(0,0,0,text,text,text),List.of(),List.of(),List.of(active),
+                    List.of(),Payloads.JournalDistinction.LOCKED);
+            var screen = new JournalScreen(view);
             screen.width=600; screen.height=450; font(screen);
+            var clientField=Screen.class.getDeclaredField("minecraft");
+            clientField.setAccessible(true);
+            clientField.set(screen,mc);
+            var callbackField=net.minecraft.client.gui.screens.ConfirmScreen.class.getDeclaredField("callback");
+            callbackField.setAccessible(true);
             screen.selectTourSection("quests");
-            click(screen,402,74);
-            tour.verify(() -> UiTestTour.send(any()), never());
-            assertNotEquals(-1,get(screen,"pendingCancelAction"));
-            click(screen,50,50); // Overview navigation must forget a destructive intention.
-            assertEquals(-1,get(screen,"pendingCancelAction"));
-            click(screen,50,82); // Quests
-            click(screen,402,74);
-            tour.verify(() -> UiTestTour.send(any()), never());
-            click(screen,402,74);
-            tour.verify(() -> UiTestTour.send(any(Payloads.JournalActionPayload.class)), times(1));
+            for(boolean confirmed : new boolean[]{false,true}) {
+                clearInvocations(gui);
+                click(screen,305,219);
+                var confirmation=org.mockito.ArgumentCaptor.forClass(Screen.class);
+                verify(gui).setScreen(confirmation.capture());
+                var prompt=assertInstanceOf(net.minecraft.client.gui.screens.ConfirmScreen.class,confirmation.getValue());
+                tour.verify(() -> UiTestTour.send(any()), never());
+                ((it.unimi.dsi.fastutil.booleans.BooleanConsumer)callbackField.get(prompt)).accept(confirmed);
+            }
+            tour.verify(() -> UiTestTour.send(new Payloads.AbandonQuestPayload(id,token)), times(1));
+            if (story) {
+                clearInvocations(gui);
+                click(screen,305,197);
+                verify(gui,never()).setScreen(any());
+                tour.verify(() -> UiTestTour.send(new de.quest.network.StoryPausePayload(id,1,!paused)),times(1));
+                tour.verify(() -> UiTestTour.send(new Payloads.AbandonQuestPayload(id,token)),times(1));
+            }
         }
     }
     @Test void firstJournalHintTargetsTheActualQuestmasterHomeButton() throws Exception {
@@ -224,7 +256,8 @@ final class JournalHomeInputTest {
             var theme=mockStatic(VillageUiTheme.class);
             var visuals=mockStatic(de.quest.client.ui.JournalV3Visuals.class);
             var tutorial=mockStatic(de.quest.client.ui.InventoryJournalTutorialState.class);
-            var hint=mockStatic(de.quest.client.ui.TutorialHintRenderer.class)) {
+            var hint=mockStatic(de.quest.client.ui.TutorialHintRenderer.class);
+            var navigation=mockStatic(de.quest.client.network.UiNavigation.class)) {
             client.when(Minecraft::getInstance).thenReturn(mock(Minecraft.class));
             tutorial.when(de.quest.client.ui.InventoryJournalTutorialState::shouldShowQuestMasterButtonHint).thenReturn(true);
             theme.when(()->VillageUiTheme.ellipsize(any(),anyString(),anyInt())).thenAnswer(a->a.getArgument(1));
@@ -246,7 +279,7 @@ final class JournalHomeInputTest {
             var handle=JournalScreen.class.getDeclaredMethod("handleHomeClick",int.class,int.class,int.class,int.class);
             handle.setAccessible(true);int left=30,top=40;var target=JournalScreen.homeQuestMasterTarget(left,top);
             assertTrue((boolean)handle.invoke(screen,target.x()+target.width()/2,target.y()+target.height()/2,left,top));
-            tour.verify(()->UiTestTour.command("vq questmaster"));
+            navigation.verify(()->de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.QUEST_MASTER));
         }
     }
 }

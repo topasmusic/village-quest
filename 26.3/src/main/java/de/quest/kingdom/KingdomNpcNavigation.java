@@ -24,7 +24,7 @@ public final class KingdomNpcNavigation extends GroundPathNavigation {
         certified=report.walkable(); validUntil=now+40;
     }
     public void invalidate() { certified=Set.of(); validUntil=-1; stop(); }
-    void certifyFloors(Set<BlockPos> floor,long now) { certified=Set.copyOf(floor); validUntil=now+40; }
+    public void certifyFloors(Set<BlockPos> floor,long now) { certified=Set.copyOf(floor); validUntil=now+40; }
     @Override protected PathFinder createPathFinder(int maxNodes) {
         // Search the certified graph itself. Rejecting only the final path repeatedly
         // selects unsafe shortcuts instead of allowing Minecraft to find a safe detour.

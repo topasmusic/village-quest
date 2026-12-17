@@ -19,6 +19,7 @@ public final class RegionalDispatchScreen extends CompatScreen {
     private static final int INK = 0xFF302015, MUTED = 0xFF69523C, CREAM = 0xFFF1D8AA;
     private VillageNetworkPayloads.RegionalDispatchPayload data;
     private int offerScroll;
+    private Integer pressedRoute;
 
     public RegionalDispatchScreen(VillageNetworkPayloads.RegionalDispatchPayload data) {
         super(Component.translatable("screen.village-quest.dispatch.title"));
@@ -82,7 +83,7 @@ public final class RegionalDispatchScreen extends CompatScreen {
                 boolean enabled = data.canStart() && offer.inventory() >= offer.amount();
                 VillageUiTheme.drawButton(graphics, font, left + 462, rowY+13, 62, 20,
                         Component.translatable("screen.village-quest.dispatch.send").getString(),
-                        enabled, within(uiX, uiY, left + 462, rowY+13, 62, 20), true, VillageUiTheme.ButtonTone.OAK);
+                        enabled, within(uiX, uiY, left + 462, rowY+13, 62, 20), java.util.Objects.equals(pressedRoute,offer.routeIndex()));
                 if(!enabled && data.canStart()) VillageUiTheme.drawStringScaled(graphics,font,VillageUiTheme.ellipsize(font,Component.translatable("screen.village-quest.dispatch.missing",Math.max(0,offer.amount()-offer.inventory()),offer.cargo().getHoverName()).getString(),270),left+272,rowY+37,MUTED,.65f);
                 if(!enabled && within(uiX,uiY,left+462,rowY+13,62,20))graphics.setTooltipForNextFrame(font,
                         !data.canStart()?data.status():Component.translatable("screen.village-quest.dispatch.missing",Math.max(0,offer.amount()-offer.inventory()),offer.cargo().getHoverName()),uiX,uiY);
@@ -92,7 +93,9 @@ public final class RegionalDispatchScreen extends CompatScreen {
             if (data.canClaim()) {
                 VillageUiTheme.drawButton(graphics, font, left + 208, top + FOOTER_Y, 190, 18,
                         Component.translatable("screen.village-quest.dispatch.claim").getString(),
-                        true, within(uiX, uiY, left + 208, top + FOOTER_Y, 190, 18), true, VillageUiTheme.ButtonTone.PAPER);
+                        true, within(uiX, uiY, left + 208, top + FOOTER_Y, 190, 18), java.util.Objects.equals(pressedRoute,-1));
+                if (de.quest.client.config.QuestTrackerFocus.current().quest().isEmpty())
+                    de.quest.client.ui.QuestGuidance.frame(graphics,left+208,top+FOOTER_Y,190,18);
             }
             JournalV3Visuals.secondary(graphics,font,Component.translatable("screen.village-quest.dispatch.back").getString(),left+28,top+FOOTER_Y,170,18,within(uiX,uiY,left+28,top+FOOTER_Y,170,18));
             JournalV3Visuals.secondary(graphics,font,Component.translatable("screen.village-quest.notice_board.close").getString(),left+418,top+FOOTER_Y,114,18,within(uiX,uiY,left+418,top+FOOTER_Y,114,18));
@@ -126,9 +129,9 @@ public final class RegionalDispatchScreen extends CompatScreen {
             return true;
         }
         if (within(x, y, left + 28, top + FOOTER_Y, 170, 18)) {
-            UiTestTour.send(new VillageNetworkPayloads.NoticeJourneyActionPayload(
-                    data.worldX(), data.worldY(), data.worldZ(),
-                    VillageNetworkPayloads.NoticeJourneyActionPayload.REFRESH));
+            if (navigationParent() != null) onClose();
+            else de.quest.client.network.UiNavigation.open(de.quest.network.UiNavigationPayload.Target.BOARD_STORY,
+                    new net.minecraft.core.BlockPos(data.worldX(), data.worldY(), data.worldZ()));
             return true;
         }
         if (within(x, y, left + 418, top + FOOTER_Y, 114, 18)) {
@@ -139,8 +142,23 @@ public final class RegionalDispatchScreen extends CompatScreen {
     }
 
     private void send(int action, int route) {
+        pressedRoute=route;
         UiTestTour.send(new VillageNetworkPayloads.RegionalDispatchActionPayload(
                 data.worldX(), data.worldY(), data.worldZ(), action, route));
+    }
+
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button()==InputConstants.MOUSE_BUTTON_LEFT) pressedRoute=null;
+        return super.mouseReleased(event);
+    }
+
+    public boolean matches(VillageNetworkPayloads.RegionalDispatchPayload other) {
+        return data.worldX() == other.worldX() && data.worldY() == other.worldY() && data.worldZ() == other.worldZ();
+    }
+
+    @Override public void onClose() {
+        super.onClose();
+        if (navigationParent() instanceof ReparationScreen trust) trust.resumeAfterDispatch();
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
         int left=(width-WIDTH)/2,top=(height-HEIGHT)/2;

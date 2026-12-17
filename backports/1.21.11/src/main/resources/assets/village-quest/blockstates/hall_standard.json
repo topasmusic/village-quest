@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "village-quest:block/hall_standard"
+    },
+    "facing=west": {
+      "model": "village-quest:block/hall_standard",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "village-quest:block/hall_standard",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "village-quest:block/hall_standard",
+      "y": 270
+    }
+  }
+}

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.datafix.DataFixTypes;
@@ -34,6 +35,12 @@ public final class LivingVillageNetworkState extends SavedData {
 
     private final Map<VillageKey, MutableVillage> villages = new HashMap<>();
     private final Map<UUID, MutableNetwork> networks = new HashMap<>();
+    private final Map<UUID, VillageSupplyProof> supplyProjects = new HashMap<>();
+    private final Map<UUID, VillageSupplyProof> supplyContracts = new HashMap<>();
+    // One receipt for the authored one-time shortage story per participant.
+    private final Map<UUID, String> shortageReceipts = new HashMap<>();
+    private Tag noticeReceipts = new CompoundTag();
+    private Tag preservedSupplyProofs;
     private int schemaVersion = CURRENT_SCHEMA_VERSION;
     // Older network migration must not turn unknown future input into a fresh market quota.
     private boolean marketDemandCompatible = true;
@@ -63,17 +70,36 @@ public final class LivingVillageNetworkState extends SavedData {
         villages.keySet().removeIf(key -> key.ownerId().equals(ownerId));
         int removed = before - villages.size();
         boolean networkRemoved = networks.remove(ownerId) != null;
-        if (removed > 0 || networkRemoved) setDirty();
+        boolean noticeRemoved = noticeReceipts instanceof CompoundTag receipts && receipts.contains(ownerId.toString());
+        if (removed > 0 || networkRemoved || shortageReceipts.containsKey(ownerId) || noticeRemoved) {
+            shortageReceipts.remove(ownerId);
+            if (noticeRemoved) ((CompoundTag) noticeReceipts).remove(ownerId.toString());
+            setDirty();
+        }
         return removed;
     }
     public boolean hasOwner(UUID ownerId) {
         return networks.containsKey(ownerId) || villages.keySet().stream().anyMatch(k -> k.ownerId().equals(ownerId));
     }
 
+    public boolean hasProgress(UUID ownerId) {
+        if (ownerId == null) return false;
+        // Reading the journal can create a default network without any gameplay.
+        MutableNetwork network = networks.get(ownerId);
+        return (network != null && (network.renown != 0
+                || network.specialization != NetworkSpecialization.NONE || network.revision != 0))
+                || villages.keySet().stream().anyMatch(key -> key.ownerId().equals(ownerId))
+                || shortageReceipts.containsKey(ownerId)
+                || (noticeReceipts instanceof CompoundTag receipts && receipts.contains(ownerId.toString()));
+    }
+
     public void resetAllProgress() {
-        if (villages.isEmpty() && networks.isEmpty()) return;
+        if (villages.isEmpty() && networks.isEmpty() && shortageReceipts.isEmpty()
+                && noticeReceipts instanceof CompoundTag receipts && receipts.isEmpty()) return;
         villages.clear();
         networks.clear();
+        shortageReceipts.clear();
+        noticeReceipts = new CompoundTag();
         setDirty();
     }
 
@@ -113,6 +139,114 @@ public final class LivingVillageNetworkState extends SavedData {
 
     public Optional<VillageSnapshot> marketSnapshot(UUID ownerId, int index) {
         return marketDemandCompatible ? snapshot(ownerId, index) : Optional.empty();
+    }
+
+    public String shortageReceipt(UUID owner) {
+        return readOnly() ? "" : shortageReceipts.getOrDefault(owner, "");
+    }
+
+    public void rememberShortageReceipt(UUID owner, String receipt) {
+        if (readOnly() || owner == null || receipt.isEmpty() || receipt.length() > 320) return;
+        if (!receipt.equals(shortageReceipts.put(owner, receipt))) setDirty();
+    }
+
+    public boolean canApplyNotice(UUID actor) {
+        if (readOnly() || !(noticeReceipts instanceof CompoundTag receipts)) return false;
+        var key = actor.toString();
+        if (!receipts.contains(key)) return true;
+        var row = receipts.getCompoundOrEmpty(key);
+        var previous = NoticeDeliveryEffect.decode(row.getStringOr("effect", ""));
+        return previous != null && actor.equals(previous.actor())
+                && row.get("advanced") instanceof net.minecraft.nbt.ByteTag;
+    }
+
+    /** One receipt per actor is sufficient because the next intake waits for a verified quest acknowledgement. */
+    public SupportResult applyNotice(NoticeDeliveryEffect effect) {
+        if (!canApplyNotice(effect.actor())) return null;
+        var receipts = (CompoundTag) noticeReceipts;
+        String key = effect.actor().toString();
+        var row = receipts.getCompoundOrEmpty(key);
+        var previous = NoticeDeliveryEffect.decode(row.getStringOr("effect", ""));
+        var current = snapshot(effect.actor(), effect.index()).orElse(null);
+        if (!effect.targets(current)) return null;
+        if (previous != null && effect.transaction().equals(previous.transaction())) {
+            return effect.equals(previous)
+                    ? new SupportResult(current, row.getBooleanOr("advanced", false), effect.support()) : null;
+        }
+        if (current.revision() == Integer.MAX_VALUE || current.cyclesCompleted() == Integer.MAX_VALUE) return null;
+        var result = addSupport(effect.actor(), effect.index(), effect.support(), effect.day());
+        var applied = new CompoundTag();
+        applied.putString("effect", effect.encode());
+        applied.putBoolean("advanced", result.needAdvanced());
+        receipts.put(key, applied);
+        rememberShortageReceipt(effect.actor(), effect.shortageReceipt());
+        return result;
+    }
+
+    public boolean canRecordProjectSupport() {
+        return !readOnly() && preservedSupplyProofs == null;
+    }
+
+    public VillageSupplyProof projectSupport(UUID project) { return supplyProjects.get(project); }
+    public boolean hasSupplyContract(UUID contract) { return supplyContracts.containsKey(contract); }
+
+    public boolean recordProjectSupport(VillageSupplyProof proof) {
+        var village = supplyVillage(proof);
+        if (!canRecordProjectSupport() || village == null || village.support != proof.support()
+                || village.revision <= proof.priorRevision() || hasSupplyContract(proof.contract())
+                || supplyProjects.containsKey(proof.project())) return false;
+        storeProjectSupport(proof);
+        return true;
+    }
+
+    /** The quest snapshot may be newer than the network snapshot. Restore only an untouched matching source row. */
+    public boolean recoverProjectSupport(VillageSupplyProof proof) {
+        var village = supplyVillage(proof);
+        if (!canRecordProjectSupport() || village == null || village.revision != proof.priorRevision()
+                || village.support != proof.priorSupport() || hasSupplyContract(proof.contract())
+                || supplyProjects.containsKey(proof.project())) return false;
+        if (!proof.carrier().equals(proof.owner())) {
+            String carrier = proof.carrier().toString();
+            if (!(village.sharedFreight instanceof CompoundTag receipts) || receipts.getIntOr(carrier, 0) >= proof.sequence()
+                    || !receipts.contains(carrier) && receipts.size() >= 1024) return false;
+            receipts.putInt(carrier, proof.sequence());
+        }
+        village.support = proof.support();
+        village.revision++;
+        storeProjectSupport(proof);
+        return true;
+    }
+
+    private MutableVillage supplyVillage(VillageSupplyProof proof) {
+        var village = villages.get(new VillageKey(proof.owner(), proof.index()));
+        return village != null && village.x == proof.x() && village.z == proof.z() && village.need == proof.need()
+                && village.cyclesCompleted == proof.cycle() ? village : null;
+    }
+
+    private void storeProjectSupport(VillageSupplyProof proof) {
+        supplyProjects.put(proof.project(), proof);
+        supplyContracts.put(proof.contract(), proof);
+        setDirty();
+    }
+
+    private void loadSupplyProofs(Tag raw) {
+        if (raw == null) return;
+        try {
+            if (!(raw instanceof CompoundTag section) || section.getIntOr("schema", -1) != 1
+                    || !(section.get("records") instanceof ListTag records))
+                throw new IllegalArgumentException("Unknown supply proof format");
+            for (Tag entry : records) {
+                if (!(entry instanceof CompoundTag row)) throw new IllegalArgumentException("Invalid supply proof entry");
+                var proof = VillageSupplyProof.fromNbt(row);
+                if (supplyProjects.putIfAbsent(proof.project(), proof) != null
+                        || supplyContracts.putIfAbsent(proof.contract(), proof) != null)
+                    throw new IllegalArgumentException("Duplicate supply proof");
+            }
+        } catch (IllegalArgumentException invalid) {
+            supplyProjects.clear();
+            supplyContracts.clear();
+            preservedSupplyProofs = raw.copy();
+        }
     }
 
     /** A committed foreign freight delivery changes the pinned physical need only. Personal rewards stay with its original arrival. */
@@ -318,6 +452,14 @@ public final class LivingVillageNetworkState extends SavedData {
         state.villages.keySet().forEach(key -> state.networks.computeIfAbsent(
                 key.ownerId(), ignored -> new MutableNetwork(0, NetworkSpecialization.NONE, 0)));
         state.schemaVersion = CURRENT_SCHEMA_VERSION;
+        var shortageReceipts = root.getCompoundOrEmpty("shortageReceipts");
+        for (var key : shortageReceipts.keySet()) {
+            var owner = parseUuid(key);
+            var receipt = shortageReceipts.getStringOr(key, "");
+            if (owner != null && !receipt.isEmpty() && receipt.length() <= 320) state.shortageReceipts.put(owner, receipt);
+        }
+        state.loadSupplyProofs(root.get("projectSupport"));
+        if (root.contains("noticeReceipts")) state.noticeReceipts = root.get("noticeReceipts").copy();
         if (sourceVersion != CURRENT_SCHEMA_VERSION) state.setDirty();
         return state;
     }
@@ -326,6 +468,23 @@ public final class LivingVillageNetworkState extends SavedData {
         if(state.unsupported!=null)return state.unsupported.copy();
         CompoundTag root = new CompoundTag();
         root.putInt("schemaVersion", CURRENT_SCHEMA_VERSION);
+        if (!(state.noticeReceipts instanceof CompoundTag notices) || !notices.isEmpty())
+            root.put("noticeReceipts", state.noticeReceipts.copy());
+        if (!state.shortageReceipts.isEmpty()) {
+            var receipts = new CompoundTag();
+            state.shortageReceipts.forEach((owner, receipt) -> receipts.putString(owner.toString(), receipt));
+            root.put("shortageReceipts", receipts);
+        }
+        if (state.preservedSupplyProofs != null) root.put("projectSupport", state.preservedSupplyProofs.copy());
+        else if (!state.supplyProjects.isEmpty()) {
+            var section = new CompoundTag();
+            section.putInt("schema", 1);
+            var proofs = new ListTag();
+            state.supplyProjects.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .forEach(entry -> proofs.add(entry.getValue().toNbt()));
+            section.put("records", proofs);
+            root.put("projectSupport", section);
+        }
         if (!state.marketDemandCompatible) root.putBoolean("marketDemandDisabled", true);
         ListTag entries = new ListTag();
         state.villages.entrySet().stream()

@@ -32,12 +32,37 @@ public final class LivingKingdomsStoryArc implements StoryArcDefinition {
     @Override public boolean isUnlocked(ServerLevel world, UUID player) { return QuestMasterProgressionService.isStoryCategoryUnlocked(world,player); }
     private static PlayerQuestData data(ServerLevel world,UUID player) { return QuestState.get(world.getServer()).getPlayerData(player); }
     private static Component part(int index,String suffix) { return de.quest.quest.QuestRuleText.translate(TEXT+"chapter_"+(index+1)+"."+suffix); }
+
+    public static void recordCouncilProgress(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
+        if (data.hasMilestoneFlag("stats.living_kingdoms_1.council")) return;
+        var target = KingdomStoryProgress.target(data);
+        if (target == null) return;
+        var state = LivingKingdomsState.get(world.getServer());
+        if (state.village(target).isEmpty()) return;
+        recordOnce(world, player, data, "target");
+        if (KingdomStoryProgress.earned(data, state, BuildingScanner.Role.COUNCIL))
+            recordOnce(world, player, data, "council");
+    }
+
+    private static void recordOnce(ServerLevel world, ServerPlayer player, PlayerQuestData data, String step) {
+        String key = "stats.living_kingdoms_1." + step;
+        if (data.hasMilestoneFlag(key)) return;
+        data.setMilestoneFlag(key, true);
+        QuestState.get(world.getServer()).setDirty();
+        de.quest.network.GameplayStatsEvent.send(player, "funnel", "living_kingdoms_1", step);
+    }
+
     private static final class Chapter implements StoryChapterDefinition {
         private final int index;
         Chapter(int index) { this.index=index; }
         @Override public Component title() { return part(index,"title"); }
         @Override public Component offerParagraph1() { return part(index,"offer.1"); }
-        @Override public Component offerParagraph2() { return part(index,"offer.2"); }
+        @Override public Component offerParagraph2() {
+            if (index != 0) return part(index,"offer.2");
+            return de.quest.quest.QuestRuleText.translate(TEXT + "chapter_1.offer.2",
+                    de.quest.shrine.VillageBondProgression.TRUSTED_REQUESTS,
+                    de.quest.shrine.VillageBondProgression.MAX_TRADES);
+        }
         @Override public List<Component> progressLines(ServerLevel world,UUID player) {
             var data=data(world,player); var state=LivingKingdomsState.get(world.getServer());
             UUID target=KingdomStoryProgress.target(data);
@@ -50,34 +75,46 @@ public final class LivingKingdomsStoryArc implements StoryArcDefinition {
                             Component.translatable(TEXT+(KingdomStoryProgress.earned(data,state,role)?"done":"needed"))));
                 if(index==1) lines.add(Component.translatable(TEXT+"progress",Component.translatable("block.village-quest.market_stall"),
                         Component.translatable(TEXT+(KingdomStoryProgress.hasMarketPlace(data,state)?"done":"needed"))));
-            } else for (var deed:required(index)) lines.add(Component.translatable(TEXT+"progress",Component.translatable(TEXT+"deed."+deed.name().toLowerCase(Locale.ROOT)),
-                    Component.translatable(TEXT+(KingdomStoryProgress.has(data,deed)?"done":"needed"))));
+            } else for (var deed:required(index)) {
+                boolean done = index == 4 ? KingdomStoryProgress.complete(data, state, index) : KingdomStoryProgress.has(data, deed);
+                lines.add(Component.translatable(TEXT+"progress",Component.translatable(TEXT+"deed."+deed.name().toLowerCase(Locale.ROOT)),
+                        Component.translatable(TEXT+(done?"done":"needed"))));
+            }
             return List.copyOf(lines);
         }
         @Override public boolean isComplete(ServerLevel world,ServerPlayer player) {
             return KingdomStoryProgress.complete(data(world,player.getUUID()),LivingKingdomsState.get(world.getServer()),index);
         }
-        @Override public Component claimBlockedMessage(ServerLevel world,ServerPlayer player) { return part(index,"offer.2"); }
+        @Override public Component claimBlockedMessage(ServerLevel world,ServerPlayer player) {
+            var data = data(world, player.getUUID());
+            var state = LivingKingdomsState.get(world.getServer());
+            return de.quest.quest.QuestGuidanceService.kingdom(data, state, player.getUUID(), index).action();
+        }
         @Override public void onAccepted(ServerLevel world,ServerPlayer player) {
             var data=data(world,player.getUUID()); data.setMilestoneFlag(KingdomBuildingService.COUNCIL_UNLOCK,true);
             if (index>=1) data.setMilestoneFlag(KingdomBuildingService.BUILDINGS_UNLOCK,true);
             QuestState.get(world.getServer()).setDirty(); VillageQuestRecipeBookService.unlockEligibleRecipes(player);
         }
+        @Override public int fixedRewardStacks(ServerLevel world, UUID owner) {
+            return index == 4 && !data(world, owner).hasMilestoneFlag(KingdomStoryProgress.CHECK_EARNED) ? 1 : 0;
+        }
         @Override public void onClaimed(ServerLevel world,ServerPlayer player) {
             var data=data(world,player.getUUID());
-            if (index==0) data.setMilestoneFlag(KingdomBuildingService.BUILDINGS_UNLOCK,true);
+            if (index==0) {
+                recordCouncilProgress(world, player, data);
+                data.setMilestoneFlag(KingdomBuildingService.BUILDINGS_UNLOCK,true);
+            }
             if (index==1) {
                 data.setMilestoneFlag("kingdoms.route_permit.earned",true);
                 if (player.level().dimension().equals(net.minecraft.world.level.Level.OVERWORLD))
                     de.quest.caravan.TradeRouteService.initializeProvisionalNetwork((ServerLevel)player.level(),player);
             }
             if (index==4 && !data.hasMilestoneFlag(KingdomStoryProgress.CHECK_EARNED)) {
-                data.setMilestoneFlag(KingdomStoryProgress.CHECK_EARNED,true);
                 var check=de.quest.archive.GuildArchiveService.issueInitial(world,player,
                         de.quest.archive.GuildArchiveService.ArchiveItem.VILLAGE_CHECK,
                         new net.minecraft.world.item.ItemStack(de.quest.registry.ModItems.VILLAGE_CHECK));
-                if (!player.getInventory().add(check)) player.drop(check,false,net.minecraft.util.Prediction.SERVER_ONLY);
-                player.inventoryMenu.broadcastChanges();
+                if (de.quest.reward.VanillaRewardService.queueQuestGoods(world, player, check))
+                    data.setMilestoneFlag(KingdomStoryProgress.CHECK_EARNED, true);
             }
             QuestState.get(world.getServer()).setDirty(); VillageQuestRecipeBookService.unlockEligibleRecipes(player);
         }

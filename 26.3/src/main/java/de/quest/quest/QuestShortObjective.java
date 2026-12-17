@@ -161,4 +161,22 @@ public final class QuestShortObjective {
             return Component.translatable("quest.village-quest.tracker.next."+suffix, t.getArgs());
         return action;
     }
+
+    /** Project the journal's current step into HUD copy without selecting a new step. */
+    public static Component hud(Component objective) {
+        var lines=rows(objective);
+        if (lines.size()>1) return group(lines.stream().map(QuestShortObjective::hud).toList());
+        if (!(objective.getContents() instanceof TranslatableContents text) || !objective.getSiblings().isEmpty())
+            return objective;
+        String key=text.getKey();
+        if (key.startsWith("message.village-quest.promise.next.")) {
+            String stage=key.substring("message.village-quest.promise.next.".length());
+            if (!stage.equals("leader"))
+                return Component.translatable("quest.village-quest.tracker.promise."+stage,text.getArgs());
+        }
+        if (key.startsWith("quest.village-quest.story.crowns_and_compacts.next."))
+            return Component.translatable("quest.village-quest.tracker.compacts."
+                    +key.substring("quest.village-quest.story.crowns_and_compacts.next.".length()),text.getArgs());
+        return compactAction(objective);
+    }
 }

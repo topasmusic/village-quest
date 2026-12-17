@@ -1,7 +1,5 @@
 package de.quest.quest.special;
 
-import net.minecraft.util.Prediction;
-import de.quest.archive.GuildArchiveService;
 import de.quest.archive.GuildArchiveService.ArchiveItem;
 import de.quest.data.PlayerQuestData;
 import de.quest.data.QuestState;
@@ -342,8 +340,8 @@ public final class ShepherdFluteQuestService {
     }
 
     private static boolean completeQuest(ServerLevel world, ServerPlayer player, PlayerQuestData data) {
-        giveOrDrop(player, GuildArchiveService.issueInitial(world, player, ArchiveItem.SHEPHERD_FLUTE,
-                new ItemStack(ModItems.SHEPHERD_FLUTE)));
+        var goods=RelicQuestCompletion.queue(world,player,ArchiveItem.SHEPHERD_FLUTE,new ItemStack(ModItems.SHEPHERD_FLUTE),ItemStack.EMPTY);
+        if (goods.isEmpty()) return false;
         data.setPendingSpecialOfferKind(null);
         data.setShepherdFluteQuestStage(RelicQuestStage.COMPLETED);
         de.quest.network.GameplayStatsEvent.send(player, "quest", "completed", "special_shepherd_flute");
@@ -353,38 +351,20 @@ public final class ShepherdFluteQuestService {
         data.setMilestoneFlag(TAME_PARROT_FLAG, true);
         markDirty(world);
 
-        Component divider = Component.literal("------------------------------").withStyle(ChatFormatting.GRAY);
-        MutableComponent body = Component.empty()
-                .append(divider.copy()).append(Component.literal("\n"))
-                .append(Texts.completedTitle(title(), ChatFormatting.AQUA)).append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.flute.completed.1")).append(Component.literal("\n\n"))
-                .append(Component.translatable("quest.village-quest.special.flute.completed.2")).append(Component.literal("\n"))
-                .append(divider.copy());
-        player.sendSystemMessage(body, false);
-        world.playSound(null, player.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.8f, 1.15f);
+        RelicQuestCompletion.finish(world,player,title(),"flute",goods.orElseThrow());
         refreshQuestUi(world, player);
         return true;
+    }
+
+    static void abandon(PlayerQuestData data) {
+        data.resetShepherdFluteQuest();
+        clearTamingFlags(data);
     }
 
     private static void clearTamingFlags(PlayerQuestData data) {
         data.setMilestoneFlag(TAME_WOLF_FLAG, false);
         data.setMilestoneFlag(TAME_CAT_FLAG, false);
         data.setMilestoneFlag(TAME_PARROT_FLAG, false);
-    }
-
-    private static void giveOrDrop(ServerPlayer player, ItemStack stack) {
-        ItemStack remainder = stack.copy();
-        boolean inserted = player.getInventory().add(remainder);
-        if (!inserted || !remainder.isEmpty()) {
-            if (!remainder.isEmpty()) {
-                player.drop(remainder, false, Prediction.SERVER_ONLY);
-            }
-            player.sendSystemMessage(Component.translatable("message.village-quest.daily.inventory_full.prefix").withStyle(ChatFormatting.GRAY)
-                    .append(stack.getDisplayName())
-                    .append(Component.translatable("message.village-quest.daily.inventory_full.suffix").withStyle(ChatFormatting.GRAY)), false);
-        } else {
-            player.inventoryMenu.broadcastChanges();
-        }
     }
 
     private static Component title() {

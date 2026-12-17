@@ -12,7 +12,8 @@ import net.minecraft.resources.Identifier;
 /** Presentation snapshots only. Every action is authorized again on the server. */
 public final class FriendsQuestPayloads {
     private FriendsQuestPayloads() {}
-    public static final Set<String> ACTIONS=Set.of("accept","claim","replace","survey","ready","prepare","herbs","close");
+    public static final Set<String> ACTIONS=Set.of("accept","claim","replace","survey","ready","prepare","herbs","close",
+            "replay_rhythm","replay_melody","replay_echo","replay_tune");
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> id(String name) {
         return new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("village-quest",name));
     }
@@ -34,32 +35,43 @@ public final class FriendsQuestPayloads {
     private static ItemStack stack(String id){var key=Identifier.tryParse(id);if(key==null)throw new IllegalArgumentException("Invalid item id");return new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(key));}
     public record View(UUID session,long revision,boolean initial,boolean valid,String who,int chapter,boolean active,
                        Component name,Component title,Component dialogue,List<Component> objectives,Component reward,
-                       List<Component> notices,List<Progress> progress,List<Option> options,Rewards rewards) implements CustomPacketPayload {
+                       List<Component> notices,List<Progress> progress,List<Option> options,Rewards rewards,Identifier portrait) implements CustomPacketPayload {
         public View(UUID session,long revision,boolean initial,boolean valid,String who,int chapter,boolean active,Component name,Component title,Component dialogue,List<Component> objectives,Component reward,List<Component> notices,List<Progress> progress,List<Option> options) {
             this(session,revision,initial,valid,who,chapter,active,name,title,dialogue,objectives,reward,notices,progress,options,Rewards.EMPTY);
+        }
+        public View(UUID session,long revision,boolean initial,boolean valid,String who,int chapter,boolean active,Component name,Component title,
+                    Component dialogue,List<Component> objectives,Component reward,List<Component> notices,List<Progress> progress,List<Option> options,Rewards rewards) {
+            this(session,revision,initial,valid,who,chapter,active,name,title,dialogue,objectives,reward,notices,progress,options,rewards,
+                    de.quest.kingdom.NpcPortrait.NONE);
+        }
+        public View withPortrait(Identifier picture) {
+            return new View(session,revision,initial,valid,who,chapter,active,name,title,dialogue,objectives,reward,notices,progress,options,rewards,picture);
         }
         public View {
             Objects.requireNonNull(rewards);
             Objects.requireNonNull(session);Objects.requireNonNull(name);Objects.requireNonNull(title);Objects.requireNonNull(dialogue);Objects.requireNonNull(reward);
             if(!Set.of("simon","lutte","marius","ravel").contains(who) || chapter<0 || chapter>3 || revision<0)throw new IllegalArgumentException("Invalid friend view");
             objectives=List.copyOf(objectives);notices=List.copyOf(notices);progress=List.copyOf(progress);options=List.copyOf(options);
-            count(objectives.size(),12);count(notices.size(),12);count(progress.size(),3);count(options.size(),3);
+            count(objectives.size(),12);count(notices.size(),12);count(progress.size(),3);count(options.size(),optionLimit(who));
             if(options.stream().map(Option::action).distinct().count()!=options.size())throw new IllegalArgumentException("Duplicate friend action");
+            if (!who.equals("ravel") && options.stream().anyMatch(option -> option.action().startsWith("replay_")))
+                throw new IllegalArgumentException("Replay action outside Raphael's notebook");
         }
-        public static final Type<View> ID=id("friends_quest_view");
+        public static final Type<View> ID=id("friends_quest_view_v2");
         public static final StreamCodec<RegistryFriendlyByteBuf,View> CODEC=StreamCodec.of((b,v)-> {
             b.writeUUID(v.session);b.writeVarLong(v.revision);b.writeBoolean(v.initial);b.writeBoolean(v.valid);b.writeUtf(v.who,16);b.writeVarInt(v.chapter);b.writeBoolean(v.active);
             component(b,v.name);component(b,v.title);component(b,v.dialogue);components(b,v.objectives);component(b,v.reward);components(b,v.notices);
             b.writeVarInt(v.progress.size());for(var p:v.progress){ItemStack.STREAM_CODEC.encode(b,p.stack);b.writeVarInt(p.carried);b.writeVarInt(p.required);}
             b.writeVarLong(v.rewards.currency);b.writeDouble(v.rewards.experience);b.writeBoolean(v.rewards.choice);b.writeVarInt(v.rewards.items.size());for(var item:v.rewards.items)ItemStack.STREAM_CODEC.encode(b,item);
             b.writeVarInt(v.options.size());for(var o:v.options){b.writeUtf(o.action,16);component(b,o.label);b.writeBoolean(o.enabled);}
+            b.writeIdentifier(v.portrait);
         },b->{
             UUID session=b.readUUID();long revision=b.readVarLong();boolean initial=b.readBoolean(),valid=b.readBoolean();String who=b.readUtf(16);int chapter=b.readVarInt();boolean active=b.readBoolean();
             var name=component(b);var title=component(b);var dialogue=component(b);var objectives=components(b);var reward=component(b);var notices=components(b);
             int n=count(b.readVarInt(),3);var progress=new ArrayList<Progress>(n);for(int i=0;i<n;i++)progress.add(new Progress(ItemStack.STREAM_CODEC.decode(b),b.readVarInt(),b.readVarInt()));
             long currency=b.readVarLong();double xp=b.readDouble();boolean choice=b.readBoolean();n=count(b.readVarInt(),8);var items=new ArrayList<ItemStack>(n);for(int i=0;i<n;i++)items.add(ItemStack.STREAM_CODEC.decode(b));var rewards=new Rewards(currency,xp,items,choice);
-            n=count(b.readVarInt(),3);var options=new ArrayList<Option>(n);for(int i=0;i<n;i++)options.add(new Option(b.readUtf(16),component(b),b.readBoolean()));
-            return new View(session,revision,initial,valid,who,chapter,active,name,title,dialogue,objectives,reward,notices,progress,options,rewards);
+            n=count(b.readVarInt(),optionLimit(who));var options=new ArrayList<Option>(n);for(int i=0;i<n;i++)options.add(new Option(b.readUtf(16),component(b),b.readBoolean()));
+            return new View(session,revision,initial,valid,who,chapter,active,name,title,dialogue,objectives,reward,notices,progress,options,rewards,b.readIdentifier());
         });
         @Override public Type<? extends CustomPacketPayload> type(){return ID;}
     }
@@ -69,6 +81,7 @@ public final class FriendsQuestPayloads {
         public static final StreamCodec<RegistryFriendlyByteBuf,Action> CODEC=StreamCodec.of((b,v)->{b.writeUUID(v.session);b.writeVarLong(v.revision);b.writeUtf(v.action,16);},b->new Action(b.readUUID(),b.readVarLong(),b.readUtf(16)));
         @Override public Type<? extends CustomPacketPayload> type(){return ID;}
     }
+    private static int optionLimit(String who) { return who.equals("ravel") ? 6 : 3; }
     private static int count(int n,int max){if(n<0 || n>max)throw new IllegalArgumentException("Friend collection limit");return n;}
     private static void component(RegistryFriendlyByteBuf b,Component c){ComponentSerialization.TRUSTED_STREAM_CODEC.encode(b,c);}
     private static Component component(RegistryFriendlyByteBuf b){return ComponentSerialization.TRUSTED_STREAM_CODEC.decode(b);}

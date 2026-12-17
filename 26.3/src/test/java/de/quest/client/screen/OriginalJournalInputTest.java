@@ -34,7 +34,7 @@ final class OriginalJournalInputTest {
         assertTrue(s.mouseClicked(new MouseButtonEvent(s.width/2.0+(40+x-s.width/2.0)*scale,
                 s.height/2.0+(78+y-s.height/2.0)*scale,new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT,0)),false));
     }
-    @Test void originalTabsOpenCardsAndTrustWithoutTheDashboard() throws Exception {
+    @Test void tabsAndIconLinksOpenTheSameNetworkAndReferencePages() throws Exception {
         try(var client=mockStatic(Minecraft.class);var tour=mockStatic(UiTestTour.class)) {
             var mc=mock(Minecraft.class);when(mc.getSoundManager()).thenReturn(mock(net.minecraft.client.sounds.SoundManager.class));
             client.when(Minecraft::getInstance).thenReturn(mc);
@@ -42,12 +42,13 @@ final class OriginalJournalInputTest {
             var font=mock(Font.class);when(font.width(anyString())).thenAnswer(c -> ((String)c.getArgument(0)).length()*5);
             var f=Screen.class.getDeclaredField("font");f.setAccessible(true);f.set(screen,font);
             assertEquals("OVERVIEW",get(screen,"section").toString());
-            click(screen,60,215);assertEquals("GUIDE",get(screen,"section").toString());
-            click(screen,60,118);assertEquals("NETWORK",get(screen,"section").toString());
+            click(screen,484,31);assertEquals("GUIDE",get(screen,"section").toString());
+            click(screen,316,31);assertEquals("WORLD",get(screen,"section").toString());
             assertEquals("network_next",get(screen,"expandedCardId"));
-            click(screen,240,50);assertEquals(1,get(screen,"networkPage"));
-            click(screen,335,50);assertEquals(2,get(screen,"networkPage"));
-            click(screen,60,185);assertEquals("ATLAS",get(screen,"section").toString());
+            click(screen,164,50);assertEquals("TRUST",get(screen,"worldPage").toString());
+            click(screen,78,50);assertEquals("VILLAGES",get(screen,"worldPage").toString());
+            click(screen,456,31);assertEquals("CHRONICLE",get(screen,"section").toString());
+            click(screen,400,31);assertEquals("ATLAS",get(screen,"section").toString());
             tour.verify(() -> UiTestTour.send(any()),never());
         }
     }

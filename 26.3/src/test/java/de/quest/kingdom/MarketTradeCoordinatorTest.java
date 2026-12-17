@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import de.quest.data.QuestState;
 import de.quest.economy.CurrencyService;
 import de.quest.village.VillageLifeState.VillageKey;
+import de.quest.village.VillageNeed;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,7 +47,9 @@ final class MarketTradeCoordinatorTest {
     private static final class Fixture {
         LivingKingdomsState kingdoms=new LivingKingdomsState(); QuestState quests=QuestState.TYPE.codec().parse(NbtOps.INSTANCE,new CompoundTag()).getOrThrow();
         SimpleContainer bag=new SimpleContainer(36); Proof proof=new Proof(); KingdomMarketLedger.Quote quote;
-        Fixture() {
+        Fixture() { this(KingdomMarketLedger.Side.BUY); }
+
+        Fixture(KingdomMarketLedger.Side side) {
             quests.getPlayerData(ACTOR).setCurrencyBalance(100);
             kingdoms.registerCustom(TOWN,OWNER,VillageKey.overworld(0,0),POS,"Market").orElseThrow();
             var report=new BuildingScanner.Report(BuildingScanner.Role.MARKET,BuildingScanner.Status.VALID,Map.of(),Map.of(),Set.of(POS.north()));
@@ -54,7 +57,11 @@ final class MarketTradeCoordinatorTest {
             var person=kingdoms.people().ensure(TOWN,KingdomPersonRegistry.Role.MARKET_TRADER,0).orElseThrow().id();
             var goods=new KingdomMarketLedger.Goods("grain",Identifier.withDefaultNamespace("wheat"),32,2,4,4,1);
             var visit=kingdoms.markets().start(TOWN,List.of(new KingdomMarketLedger.TraderPlan(person,TOWN,List.of(goods))),0).orElseThrow();
-            quote=kingdoms.markets().quote(ACTOR,visit.id(),person,"grain",KingdomMarketLedger.Side.BUY,1,0,0,List.of(),0).orElseThrow();
+            if (side == KingdomMarketLedger.Side.SELL) {
+                kingdoms.markets().observeNeed(TOWN, VillageNeed.GRANARY_SEED_RESERVES, 0);
+                bag.setItem(0, new ItemStack(Items.WHEAT, 40));
+            }
+            quote=kingdoms.markets().quote(ACTOR,visit.id(),person,"grain",side,1,0,0,List.of(),0).orElseThrow();
         }
         MarketTradeCoordinator coordinator(Shelf shelf) {
             return new MarketTradeCoordinator(kingdoms.markets(),ACTOR,quests.getPlayerData(ACTOR),bag,proof,access(),shelf::persist,
@@ -93,6 +100,7 @@ final class MarketTradeCoordinatorTest {
         var f=new Fixture(); var shelf=new Shelf(f); var plan=f.plan();
         assertEquals(MarketTradeCoordinator.Result.COMMITTED,f.coordinator(shelf).execute(f.quote,plan,0));
         assertEquals(96,f.balance()); assertEquals(32,f.bag.getItem(0).getCount()); assertEquals(1,f.stock());
+        assertTrue(f.kingdoms.recognition().contributed(TOWN, KingdomStoryProgress.Deed.MARKET_TRADE));
         assertEquals(MarketTradeCoordinator.Result.COMMITTED,f.coordinator(shelf).execute(f.quote,plan,0));
         assertEquals(96,f.balance()); assertEquals(32,f.bag.getItem(0).getCount());
         shelf.reload(); assertEquals(MarketTradeCoordinator.Result.COMMITTED,f.coordinator(shelf).reconcile(f.quote.id()));
@@ -219,6 +227,7 @@ final class MarketTradeCoordinatorTest {
         for(boolean changeMoney:List.of(true,false)) {
             var f=new Fixture(); var shelf=new Shelf(f); shelf.failCall=2; shelf.writes=3;
             assertEquals(MarketTradeCoordinator.Result.HELD,f.coordinator(shelf).execute(f.quote,f.plan(),0));
+        assertFalse(f.kingdoms.recognition().contributed(TOWN, KingdomStoryProgress.Deed.MARKET_TRADE));
             shelf.reload();
             if(changeMoney) f.quests.getPlayerData(ACTOR).setCurrencyBalance(95); else f.bag.getItem(0).shrink(1);
             shelf.save(3); shelf.reload(); var before=LivingKingdomsState.toNbt(f.kingdoms);
@@ -228,6 +237,70 @@ final class MarketTradeCoordinatorTest {
             assertFalse(f.kingdoms.markets().nativeAcknowledged(f.quote.id()));
         }
     }
+    @Test void ordinaryCurrencyCreditSurvivesPendingMarketConfirmationAndReload() {
+        for (int writes : List.of(1, 3)) {
+            var f = new Fixture();
+            var shelf = new Shelf(f);
+            shelf.failCall = 2;
+            shelf.writes = writes;
+            assertEquals(MarketTradeCoordinator.Result.HELD, f.coordinator(shelf).execute(f.quote, f.plan(), 0));
+            shelf.reload();
+
+            var world = org.mockito.Mockito.mock(net.minecraft.server.level.ServerLevel.class);
+            var server = org.mockito.Mockito.mock(net.minecraft.server.MinecraftServer.class);
+            org.mockito.Mockito.when(world.getServer()).thenReturn(server);
+            try (var states = org.mockito.Mockito.mockStatic(QuestState.class)) {
+                states.when(() -> QuestState.get(server)).thenReturn(f.quests);
+                CurrencyService.addBalance(world, ACTOR, 15);
+                CurrencyService.addBalance(world, OWNER, 7);
+            }
+            shelf.save(3);
+            shelf.reload();
+            var expected = writes == 1 ? MarketTradeCoordinator.Result.CANCELLED : MarketTradeCoordinator.Result.COMMITTED;
+            for (int repeat = 0; repeat < 2; repeat++) {
+                assertEquals(expected, f.coordinator(shelf).reconcile(f.quote.id()));
+                assertEquals(writes == 1 ? 115 : 111, f.balance());
+                assertEquals(writes == 1 ? 0 : 32, f.bag.getItem(0).getCount());
+                assertEquals(writes == 1 ? 2 : 1, f.stock());
+                assertEquals(7, f.quests.getPlayerData(OWNER).getCurrencyBalance());
+            }
+        }
+    }
+
+    @Test void aSaleCanStillSettleItsBudgetAndStockAfterAnotherCurrencyMovement() {
+        for (int writes : List.of(1, 3)) {
+            var f = new Fixture(KingdomMarketLedger.Side.SELL);
+            var shelf = new Shelf(f);
+            shelf.failCall = 2;
+            shelf.writes = writes;
+            int marketBudget = f.kingdoms.markets().visit(TOWN).orElseThrow().traders().getFirst().budget();
+            assertEquals(MarketTradeCoordinator.Result.HELD, f.coordinator(shelf).execute(f.quote, f.plan(), 0));
+            shelf.reload();
+            UUID other = UUID.randomUUID();
+            var world = org.mockito.Mockito.mock(net.minecraft.server.level.ServerLevel.class);
+            var server = org.mockito.Mockito.mock(net.minecraft.server.MinecraftServer.class);
+            org.mockito.Mockito.when(world.getServer()).thenReturn(server);
+            try (var states = org.mockito.Mockito.mockStatic(QuestState.class)) {
+                states.when(() -> QuestState.get(server)).thenReturn(f.quests);
+                assertTrue(CurrencyService.removeBalance(world, ACTOR, 10));
+                CurrencyService.addBalance(world, other, 17);
+            }
+            shelf.save(3);
+            shelf.reload();
+            boolean committed = writes == 3;
+            var expected = committed ? MarketTradeCoordinator.Result.COMMITTED : MarketTradeCoordinator.Result.CANCELLED;
+            for (int repeat = 0; repeat < 2; repeat++) {
+                assertEquals(expected, f.coordinator(shelf).reconcile(f.quote.id()));
+                assertEquals(committed ? 90 + f.quote.price() : 90, f.balance());
+                assertEquals(committed ? 8 : 40, f.bag.getItem(0).getCount());
+                var trader = f.kingdoms.markets().visit(TOWN).orElseThrow().traders().getFirst();
+                assertEquals(committed ? marketBudget - f.quote.price() : marketBudget, trader.budget());
+                assertEquals(committed ? 1 : 0, trader.goods().getFirst().bought());
+                assertEquals(17, f.quests.getPlayerData(other).getCurrencyBalance());
+            }
+        }
+    }
+
     @Test void preparedStoryContextIsWrittenBeforeAnyInventoryOrMoneyMutationAndNotRecreatedOnReplay() {
         var f=new Fixture(); var shelf=new Shelf(f); shelf.failCall=1; shelf.writes=3;
         var called=new int[1];

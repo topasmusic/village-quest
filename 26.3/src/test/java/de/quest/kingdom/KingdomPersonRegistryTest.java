@@ -19,6 +19,29 @@ final class KingdomPersonRegistryTest {
     private static final UUID OWNER=UUID.randomUUID(),HOME=UUID.randomUUID(),OTHER=UUID.randomUUID();
     private static final BlockPos ANCHOR=new BlockPos(0,64,0),STAND=ANCHOR.north();
     @BeforeAll static void registries() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
+    @Test void everyVillageGetsIndependentSpecialistIdentitiesWithoutConsumingStaffSlots() {
+        var state = new LivingKingdomsState();
+        var owner = UUID.randomUUID();
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        state.registerCustom(first, owner, VillageKey.overworld(0, 0),
+                new BlockPos(0, 64, 0), "Millbank").orElseThrow();
+        state.registerCustom(second, owner, VillageKey.overworld(100, 0),
+                new BlockPos(100, 64, 0), "Millbank").orElseThrow();
+        var original = state.people().ensure(first, KingdomPersonRegistry.Role.STOREKEEPER, 0).orElseThrow();
+        for (var role : java.util.List.of(KingdomPersonRegistry.Role.NELA, KingdomPersonRegistry.Role.TARIN, KingdomPersonRegistry.Role.BERA)) {
+            var local = state.people().ensure(first, role, 0).orElseThrow();
+            var other = state.people().ensure(second, role, 0).orElseThrow();
+            assertNotEquals(local.id(), other.id());
+            assertEquals(local.name(), other.name());
+            assertEquals(local.id(), state.people().ensure(first, role, 0).orElseThrow().id());
+            assertNotEquals(original.id(), local.id());
+            var reloaded = LivingKingdomsState.fromNbt(LivingKingdomsState.toNbt(state));
+            assertEquals(local.id(), reloaded.people().ensure(first, role, 0).orElseThrow().id());
+            assertEquals(other.id(), reloaded.people().ensure(second, role, 0).orElseThrow().id());
+            assertEquals(original.id(), reloaded.people().staff(first, KingdomPersonRegistry.Role.STOREKEEPER).orElseThrow().id());
+        }
+    }
     @Test void onePersonPerVillageRoleAndPromotionPreserveIdentityFaceAndNameAcrossReload() {
         var state=state(); var registry=state.people();
         var leader=registry.ensure(HOME,KingdomPersonRegistry.Role.LEADER,0).orElseThrow();

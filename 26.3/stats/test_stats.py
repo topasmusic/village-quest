@@ -27,6 +27,14 @@ class StatsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({"ip": "127.0.0.1"}, 20000)
 
+    def test_local_testing_collects_fixed_27_events(self):
+        report = {"id": "11111111-1111-4111-8111-111111111111", "day": 20000,
+                  "version": "2.7.0-unreleased.17+testing", "mode": "single",
+                  "counts": {"funnel.daily_wheat_harvest.bake": 1, "funnel.living_kingdoms_1.council": 1}}
+        self.assertEqual(validate(report, 20000), report)
+        with self.assertRaises(ValueError):
+            validate({**report, "counts": {"funnel.living_kingdoms_1.player_alice": 1}}, 20000)
+
     def test_http_transport_and_active_sessions(self):
         with tempfile.TemporaryDirectory() as path, HTTPServer(("127.0.0.1", 0), Handler) as server:
             server.store = Store(Path(path) / "stats.db")
